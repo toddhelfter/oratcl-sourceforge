@@ -286,8 +286,8 @@ see [ADOPTERS.md](ADOPTERS.md)):
 
 - [HammerDBLtd/Oratcl](https://github.com/HammerDBLtd/Oratcl) — HammerDB's own
   actively-maintained fork (originally `sm-shaw/Oratcl` by Steve Shaw, later transferred to
-  the HammerDB GitHub organization), with its own independent Tcl 9 modernization work. See
-  [TODO.md](TODO.md) Story 9.
+  the HammerDB GitHub organization), with its own independent Tcl 9 modernization work, reviewed for 5.0.1 (nothing adopted; see
+  [CHANGELOG.md](CHANGELOG.md)).
 - [bagnongithub/oratcl](https://github.com/bagnongithub/oratcl) — an independent,
   MIT-licensed reimplementation of the classic Oratcl API on top of ODPI-C 5.6.4, by Miguel
   Bañón, targeting Tcl 9 with built-in cross-interpreter thread safety and inline LOB
