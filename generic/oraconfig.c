@@ -16,6 +16,36 @@
 #include "oratclExtern.h"
 
 /*
+ * Option names, in the order oraconfig lists them. The enum values index
+ * this table, so the two must stay in the same order.
+ */
+static const char *options[] = {"longsize",
+				"bindsize",
+				"nullvalue",
+				"fetchrows",
+				"lobpsize",
+				"longpsize",
+				"utfmode",
+				"numbsize",
+				"datesize",
+				"unicode",
+				"suppresserrorurl",
+				NULL};
+
+enum optindex {OPT_LONG,
+	       OPT_BIND,
+	       OPT_NULL,
+	       OPT_CACHE,
+	       OPT_LOBP,
+	       OPT_LONGP,
+	       OPT_UTFMODE,
+	       OPT_NUMB,
+	       OPT_DATE,
+	       OPT_UNICODE,
+	       OPT_SUPPRESSURL,
+	       OPT_COUNT};
+
+/*
  * Oratcl_GetSuppressUrl --
  *    Reads OCI_ATTR_SUPPRESS_ERROR_URL from the logon's environment handle.
  *    Returns 0 when the client does not know the attribute.
@@ -38,6 +68,42 @@ Oratcl_GetSuppressUrl(OratclLogs *LogPtr)
 }
 
 /*
+ * Oratcl_ConfigGetValue --
+ *    Returns a new Tcl_Obj holding the current value of one option. Used by
+ *    both the list-everything and the single-option forms of oraconfig.
+ */
+
+static Tcl_Obj *
+Oratcl_ConfigGetValue(OratclStms *StmPtr, OratclLogs *LogPtr, int option)
+{
+	switch (option) {
+	case OPT_LONG:
+		return Tcl_NewIntObj(StmPtr->longsize);
+	case OPT_BIND:
+		return Tcl_NewIntObj(StmPtr->bindsize);
+	case OPT_NULL:
+		return Tcl_DuplicateObj(StmPtr->nullvalue);
+	case OPT_CACHE:
+		return Tcl_NewIntObj(StmPtr->fetchrows);
+	case OPT_LOBP:
+		return Tcl_NewIntObj(StmPtr->lobpsize);
+	case OPT_LONGP:
+		return Tcl_NewIntObj(StmPtr->longpsize);
+	case OPT_UTFMODE:
+		return Tcl_NewBooleanObj(StmPtr->utfmode);
+	case OPT_NUMB:
+		return Tcl_NewIntObj(StmPtr->numbsize);
+	case OPT_DATE:
+		return Tcl_NewIntObj(StmPtr->datesize);
+	case OPT_UNICODE:
+		return Tcl_NewBooleanObj(StmPtr->unicode);
+	case OPT_SUPPRESSURL:
+		return Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr));
+	}
+	return Tcl_NewObj();
+}
+
+/*
  *----------------------------------------------------------------------
  *
  * Oratcl_Config --
@@ -57,32 +123,6 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 	OratclState	*OratclStatePtr = (OratclState *) clientData;
 	Tcl_HashEntry	*stmHashPtr;
 	OratclStms	*StmPtr;
-
-	static const char *options[] = {"longsize",
-				   "bindsize",
-				   "nullvalue",
-				   "fetchrows",
-				   "lobpsize",
-				   "longpsize",
-				   "utfmode",
-				   "numbsize",
-				   "datesize",
-				   "unicode",
-				   "suppresserrorurl",
-				   NULL};
-
-	enum		optindex {OPT_LONG,
-				  OPT_BIND,
-				  OPT_NULL,
-				  OPT_CACHE,
-				  OPT_LOBP,
-				  OPT_LONGP,
-				  OPT_UTFMODE,
-				  OPT_NUMB,
-				  OPT_DATE,
-				  OPT_UNICODE,
-				  OPT_SUPPRESSURL};
-	int		optlength = 22;
 
 	int		option;
 	int		value;
@@ -123,31 +163,12 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 
 	if (objc == 2) {
 		/* return list of alternating option names and values */
-		/* should use a Tcl_DString for this */
-		infoObjv = (Tcl_Obj **) ckalloc (optlength * sizeof(*infoObjv));
+		infoObjv = (Tcl_Obj **) ckalloc (2 * OPT_COUNT * sizeof(*infoObjv));
 		infoObjc = 0;
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[0], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->longsize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[1], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->bindsize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[2], -1);
-		infoObjv[infoObjc++] = Tcl_DuplicateObj(StmPtr->nullvalue);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[3], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->fetchrows);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[4], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->lobpsize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[5], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->longpsize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[6], -1);
-		infoObjv[infoObjc++] = Tcl_NewBooleanObj(StmPtr->utfmode);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[7], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->numbsize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[8], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->datesize);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[9], -1);
-		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->unicode);
-		infoObjv[infoObjc++] = Tcl_NewStringObj(options[10], -1);
-		infoObjv[infoObjc++] = Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr));
+		for (i = 0; i < OPT_COUNT; i++) {
+			infoObjv[infoObjc++] = Tcl_NewStringObj(options[i], -1);
+			infoObjv[infoObjc++] = Oratcl_ConfigGetValue(StmPtr, LogPtr, i);
+		}
 		Tcl_SetObjResult(interp, Tcl_NewListObj(infoObjc, infoObjv));
 		ckfree((char *) infoObjv);
 		tcl_return = TCL_OK;
@@ -166,50 +187,8 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 			goto common_exit;
 		}
 
-		if (option == OPT_LONG) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->longsize));
-		}
-		if (option == OPT_BIND) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->bindsize));
-		}
-		if (option == OPT_NULL) {
-			Tcl_SetObjResult(interp,
-					 Tcl_DuplicateObj(StmPtr->nullvalue));
-		}
-		if (option == OPT_CACHE) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->fetchrows));
-		}
-		if (option == OPT_LOBP) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->lobpsize));
-		}
-		if (option == OPT_LONGP) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->longpsize));
-		}
-		if (option == OPT_UTFMODE) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewBooleanObj(StmPtr->utfmode));
-		}
-		if (option == OPT_NUMB) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->numbsize));
-		}
-		if (option == OPT_DATE) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewIntObj(StmPtr->datesize));
-		}
-		if (option == OPT_UNICODE) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewBooleanObj(StmPtr->unicode));
-		}
-		if (option == OPT_SUPPRESSURL) {
-			Tcl_SetObjResult(interp,
-					 Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr)));
-		}
+		Tcl_SetObjResult(interp,
+				 Oratcl_ConfigGetValue(StmPtr, LogPtr, option));
 		tcl_return = TCL_OK;
 		goto common_exit;
 	}
