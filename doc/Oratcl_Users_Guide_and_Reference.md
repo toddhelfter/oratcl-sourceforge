@@ -733,7 +733,7 @@ oratcl1
 
 The optional -async argument specifies that all commands allowing asynchronous (nonblocking) operation will do so. The commands affected by this advanced option are the Oratcl DML primitives: oraparse, oraexec, orafetch and those macro functions that make use of the primitives such as orasql, orabindexec and oraplexec. See the chapter on Asynchronous Transaction Handling for more details as coding in the asynchronous mode requires a variety of script changes.
 
-The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. Here is an example.
+The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. The procedure is called with the logon handle, the failover type and the failover event, on the thread that owns the interpreter. Its result is not passed back to Oracle, so it cannot ask for a failover to be retried. TAF support has not been verified against a RAC database in this release. Here is an example.
 
 #### Error codes and handling.
 

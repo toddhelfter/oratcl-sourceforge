@@ -224,13 +224,13 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
   `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
   first, and a result set bigger than the client's prefetch so the next fetch has to call the server
-- [ ] **TAF did not complete on the single-instance Free database:** the failover began and then aborted
-  (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, no `OCI_FO_END`), and the fetch failed with `ORA-03113`. `callback_fn` ignores
-  what the Tcl procedure returns and always returns 0; for `OCI_FO_ERROR` the client needs `OCI_FO_RETRY` (25410) to
-  retry, so a script cannot ask for one. Find out why the failover aborts (the same attempt on a RAC or a service
-  with failover configured on the server would tell), then pass the procedure's integer result back to OCI, add
-  `OCI_FO_RETRY` to `::oratcl::codes`, document the callback's arguments (`handle type event`), and add a test.
-  Candidate for Story 22
+- [ ] **TAF cannot be verified here:** there is no RAC database to test against, and on the single-instance Free
+  database the failover began and then aborted (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, no `OCI_FO_END`, then `ORA-03113`),
+  for a reason not found. For 5.0.2 the man pages and Users Guide now say that TAF has not been verified against RAC
+  and that the callback's result is not passed back. `callback_fn` always returns 0; for `OCI_FO_ERROR` the client
+  needs `OCI_FO_RETRY` (25410) to retry, so a script cannot ask for one. Passing the procedure's integer result back,
+  adding `OCI_FO_RETRY` to `::oratcl::codes` and testing it is only worth doing if someone with a RAC (or a
+  service with server-side failover) can confirm it; Story 22 candidate, otherwise leave as documented
 - [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
   through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
   the getter already did. The one remaining difference: a change another thread made after this interpreter

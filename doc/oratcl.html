@@ -73,7 +73,13 @@
           provide  a  TAF  failover functionality to Oratcl.  The
           given  procname  is  invoked  on a TAF failover.  It is
           often  used  to  re-execute  "alter session" statements
-          after the automatic reconnect to another RAC node.
+          after the automatic reconnect to another RAC node.  The
+          procedure is called with the logon handle, the failover
+          type and the failover event, on the thread that owns the
+          interpreter.  Its result is not passed back to Oracle,
+          so it cannot ask for a failover to be retried.  TAF
+          support has not been verified against a RAC database in
+          this release.
 
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
           Logoff from the  Oracle  server  connection  associated

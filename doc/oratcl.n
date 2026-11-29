@@ -69,7 +69,11 @@ returned.   See the section below on ASYNCHRONOUS TRANSACTION HANDLING.
 The optional \fI-failovercallback <procname>\fR arguments provide a TAF
 failover functionality to Oratcl.  The given procedure is called on a TAF
 failover.  It is often used to re-execute "alter session" statements after
-the automatic reconnect to another RAC node.
+the automatic reconnect to another RAC node.  The procedure is called with the
+logon handle, the failover type and the failover event, on the thread that
+owns the interpreter.  Its result is not passed back to Oracle, so it cannot
+ask for a failover to be retried.  TAF support has not been verified against
+a RAC database in this release.
 .TP
 .B oralogoff \fIlogon\-handle\fR
 .br
