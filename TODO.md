@@ -626,6 +626,28 @@ tests. `orainfo release` reported `23.0.0.0.0` on 26ai because `OCIServerRelease
 alias stays. **Also look for:** an output parameter
 declared as a pointer instead of a value; an OCI call whose return code is ignored before its output is used.
 
+Found in `oralong.c` (analyzers: four sign-compare warnings and two narrowing conversions; the bugs below came from
+reading and were reproduced live). **Security:** the SQL templates were `update %s set %s = :lng where rowid = '%s'` and
+`select %s from %s where rowid = '%s'` with the *rowid* pasted in unchecked (unlike `oralob`, where the rowid is a bind
+variable), so `oralong alloc ... -rowid "x' or '1'='1"` followed by `oralong write` updated more than one row (it also left
+the session in `ORA-03127`, because a piecewise bind cannot run on several rows), and `-rowid "$rid' or id = 3 --"` read or
+wrote a row the caller never named. Fixed by validating the rowid (letters, digits, `+`, `/`) and the table name in
+`long_alloc`. Other bugs: an empty LONG (stored as NULL) failed to read with `ORA-01405`, raised on the *second* fetch inside
+the piece loop; `OCI_NEED_DATA` was passed to `Oratcl_Checkerr` on every piece, so `oramsg` held `ORA-03130` after every
+successful read and the text grew with the number of pieces; a read of a missing row returned an empty message;
+`[oramsg $handle error]` used the LONG handle (`oralong.0`) where the statement handle `$stm` is needed, so every error was
+replaced by `oramsg: handle oralong.0 not valid`; `longpsize` 0 looped forever; `longwrite` crashed on a variable that does
+not exist (`Tcl_GetStringFromObj(NULL)`); `Tcl_ObjSetVar2` was unchecked. Checked and correct: the piece arithmetic of the
+write loop (round trips at every size around 1, 2 and 3 pieces, for LONG and LONG RAW, match). Fixed with 9 new tests.
+**Also look for:** a result code that is a normal *continue* signal (`OCI_NEED_DATA`) being handled as an error;
+user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'`.
+
+- [ ] **`orafetch` silently truncates `LONG` and `LONG RAW` to `longsize`** (default 40960 bytes): found while answering
+  whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up to
+  `longsize` -- but a 100,000-character LONG came back as exactly 40,960 characters with no error. Either raise an error
+  when the value is longer than `longsize`, or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
+  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
+  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
 - [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
   in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
   described the table and the column has matched a described column, so every injection attempt tried (`where`,
@@ -656,7 +678,7 @@ declared as a pointer instead of a value; an OCI call whose return code is ignor
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **21 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **22 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -679,7 +701,7 @@ declared as a pointer instead of a value; an OCI call whose return code is ignor
   - [x] `orabind.c` (534)
   - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
   - [x] `orainfo.c` (890)
-  - [ ] `oralong.c` (903)
+  - [x] `oralong.c` (903; embedded Tcl kept as data between `clang-format off`/`on`)
   - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
 - [ ] Compiler warnings: the files ticked above are clean under `-Wall -Wextra` (`make lint`
   checks this); once every file is, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to

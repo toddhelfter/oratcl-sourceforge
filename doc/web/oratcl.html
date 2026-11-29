@@ -721,6 +721,15 @@ Oratcl
                     ment  handle  previously created with <B>oraopen</B>
                     and will be used implicitly by the other <B>ora-</B>
                     <B>long</B> sub-commands that operate on this LONG.
+                    $<I>rowid</I> must be a ROWID as Oracle returns it (letters,
+                    digits, + and /), and $<I>table</I> a plain table name, a
+                    double-quoted name, or either of those qualified as
+                    <I>owner.name</I>; anything else is an error. The options of
+                    every sub-command are checked: an unknown option is an
+                    error, and -<I>datavariable</I> is required for <B>read</B>
+                    and <B>write</B>. An empty LONG (a NULL value) reads as the
+                    empty string, and a read or write of a row that does not
+                    exist is an error.
 
 
                <B>free</B> <I>LONG</I>-<I>handle</I>

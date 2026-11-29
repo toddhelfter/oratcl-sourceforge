@@ -104,10 +104,11 @@ Oralong_Init(Tcl_Interp *interp)
 		"			return -code error $err_txt ; "
 		"		}; "
 		"		set value [lindex $argv $argx]; "
-		"		if {[regexp ^- $option]} { "
-		"			set index [string range $option 1 end]; "
-		"			set ::oratcl::oralong($index) $value ; "
+		"		set index [string range $option 1 end]; "
+		"		if {[string index $option 0] ne \"-\" || $index ni [list rowid table column datavariable]} { "
+		"			return -code error \"oralong: unknown option '$option'.\"; "
 		"		}; "
+		"		set ::oratcl::oralong($index) $value; "
 		"	}; "
 		"} ",
 
@@ -133,6 +134,14 @@ Oralong_Init(Tcl_Interp *interp)
 		"	}; "
 		"	if {[string is space $oralong(column)]} { "
 		"		set err_txt \"oralong $fn: invalid column value.\"; "
+		"		return -code error $err_txt; "
+		"	}; "
+		"	if {![regexp {^[A-Za-z0-9+/]+$} $oralong(rowid)]} { "
+		"		set err_txt \"oralong $fn: invalid rowid value.\"; "
+		"		return -code error $err_txt; "
+		"	}; "
+		"	if {![regexp {^(?:[A-Za-z][A-Za-z0-9_$#]*|\"[^\"]+\")(?:\\.(?:[A-Za-z][A-Za-z0-9_$#]*|\"[^\"]+\"))?$} $oralong(table)]} { "
+		"		set err_txt \"oralong $fn: invalid table value, use a table name or an owner.table name.\"; "
 		"		return -code error $err_txt; "
 		"	}; "
 		"	set tcl_rc [catch {orainfo logonhandle $handle} tcl_res]; "
@@ -209,13 +218,17 @@ Oralong_Init(Tcl_Interp *interp)
 		"	set column [lindex $longlst($handle) 2]; "
 		"	set rowid [lindex $longlst($handle) 3]; "
 		"	set longtype [lindex $longlst($handle) 4]; "
+		"	if {[string is space $oralong(datavariable)]} { "
+		"		set err_txt \"oralong $fn: -datavariable is required.\"; "
+		"		return -code error $err_txt; "
+		"	}; "
 		"	upvar 2 $oralong(datavariable) read_res; "
 		"	set read_res {}; "
 		"	set sql [format $::oratcl::sql(${longtype}_read) $column $table $rowid]; "
 		"	set tcl_rc [catch {::oratcl::longread $stm  $sql  read_res  $longtype}  tcl_res]; "
 		"	if {$tcl_rc} { "
 		"		set info $errorInfo; "
-		"		set err_txt \"oralong $fn: [oramsg $handle error] $info\"; "
+		"		set err_txt \"oralong $fn: [oramsg $stm error] $info\"; "
 		"		return -code error $err_txt; "
 		"	}; "
 		"	return -code ok $oralong(oratcl_ok); "
@@ -241,13 +254,21 @@ Oralong_Init(Tcl_Interp *interp)
 		"	set column [lindex $longlst($handle) 2]; "
 		"	set rowid [lindex $longlst($handle) 3]; "
 		"	set longtype [lindex $longlst($handle) 4]; "
+		"	if {[string is space $oralong(datavariable)]} { "
+		"		set err_txt \"oralong $fn: -datavariable is required.\"; "
+		"		return -code error $err_txt; "
+		"	}; "
 		"	upvar 2 $oralong(datavariable) datavariable; "
 		"	set writevar $datavariable; "
 		"	set sql [format $::oratcl::sql(${longtype}_write) $table $column $rowid]; "
 		"	set tcl_rc [catch {::oratcl::longwrite $stm  $sql  writevar  $longtype}  tcl_res]; "
 		"	if {$tcl_rc} { "
 		"		set info $errorInfo; "
-		"		set err_txt \"oralong $fn: [oramsg $handle error] $info\"; "
+		"		set err_txt \"oralong $fn: [oramsg $stm error] $info\"; "
+		"		return -code error $err_txt; "
+		"	}; "
+		"	if {[oramsg $stm rows] < 1} { "
+		"		set err_txt \"oralong $fn: no row found for that rowid.\"; "
 		"		return -code error $err_txt; "
 		"	}; "
 		"	return -code ok $oralong(oratcl_ok); "
@@ -286,14 +307,125 @@ Oralong_Init(Tcl_Interp *interp)
 }
 
 /*
+ * Oratcl_LongSetVar --
+ *    Store value in the Tcl variable named by nameObj, and report failure (for
+ *    example when the name is an array) instead of ignoring it.
+ */
+
+static int
+Oratcl_LongSetVar(Tcl_Interp *interp, Tcl_Obj *nameObj, Tcl_Obj *value)
+{
+    Tcl_Obj *stored;
+
+    Tcl_IncrRefCount(value);
+    stored = Tcl_ObjSetVar2(interp, nameObj, NULL, value, TCL_LEAVE_ERR_MSG);
+    Tcl_DecrRefCount(value);
+    return stored != NULL ? TCL_OK : TCL_ERROR;
+}
+
+/* an OCI call that completed, with or without a warning */
+static int
+Oratcl_LongOk(sword rc)
+{
+    return rc == OCI_SUCCESS || rc == OCI_SUCCESS_WITH_INFO;
+}
+
+/*
+ * ORA-01405: the column is NULL, which is how an empty LONG is stored. If the
+ * failure Oratcl_LongFail just recorded was that, it is not an error: clear it.
+ */
+static int
+Oratcl_LongIsNull(Tcl_Interp *interp, OratclStms *StmPtr)
+{
+    if (StmPtr->ora_rc != 1405) {
+        return 0;
+    }
+    Tcl_ResetResult(interp);
+    StmPtr->ora_rc = 0;
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
+    return 1;
+}
+
+/* Record a failed OCI call in the statement handle and leave its message as the result. */
+static int
+Oratcl_LongFail(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr, sword rc)
+{
+    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+    return TCL_ERROR;
+}
+
+/*
+ * Oratcl_LongArgs --
+ *    The checks that oralong read and write have in common: the statement
+ *    handle, the piece size and the data type (SQLT_LNG or SQLT_LBI).
+ */
+
+static int
+Oratcl_LongArgs(Tcl_Interp *interp, const OratclState *OratclStatePtr, Tcl_Obj *const objv[],
+                OratclStms **StmPtrPtr, OratclLogs **LogPtrPtr, ub2 *bindTypePtr)
+{
+    Tcl_HashEntry *stmHashPtr;
+    OratclStms *StmPtr;
+    const char *type;
+
+    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetString(objv[1]));
+    if (stmHashPtr == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
+        return TCL_ERROR;
+    }
+    StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+
+    if (StmPtr->longpsize < 1) {
+        Oratcl_ErrorMsg(interp, objv[0], ": longpsize must be at least 1", (Tcl_Obj *) NULL,
+                        (char *) NULL);
+        return TCL_ERROR;
+    }
+
+    type = Tcl_GetString(objv[4]);
+    if (strcmp(type, "longraw") == 0) {
+        *bindTypePtr = SQLT_LBI;
+    } else if (strcmp(type, "long") == 0) {
+        *bindTypePtr = SQLT_LNG;
+    } else {
+        Oratcl_ErrorMsg(interp, objv[0], ": data_type '", objv[4], "' must be long or longraw");
+        return TCL_ERROR;
+    }
+
+    *StmPtrPtr = StmPtr;
+    *LogPtrPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+    return TCL_OK;
+}
+
+/* Set the statement's row count (rows processed) from OCI after an execute. */
+static int
+Oratcl_LongRowCount(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr,
+                    const OratclLogs *LogPtr)
+{
+    ub4 rowcnt = 0;
+    sword rc;
+
+    rc = OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub4 *) &rowcnt, NULL,
+                     OCI_ATTR_ROW_COUNT, LogPtr->errhp);
+    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &StmPtr->ora_rc, &StmPtr->ora_err);
+    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
+        Oratcl_ErrorMsg(interp, cmdObj, ": OCIAttrGet failed", (Tcl_Obj *) NULL, (char *) NULL);
+        return TCL_ERROR;
+    }
+
+    /* set "rows" to rpc (rows processed count) */
+    StmPtr->ora_row = (int) rowcnt;
+    return TCL_OK;
+}
+
+/*
  *----------------------------------------------------------------------
  *
  * Oratcl_LongRead --
  *    Implements the ::oratcl::longread command:
- *    usage: oradesc stm_handle sql_stmt data_var data_type
+ *    usage: ::oratcl::longread stm_handle sql_stmt data_var data_type
  *
  *    results:
- * table information
+ *    the LONG or LONG RAW value is stored in data_var
  *      TCL_OK -
  *      TCL_ERROR -
  *----------------------------------------------------------------------
@@ -303,157 +435,119 @@ int
 Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
-    Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
     OratclLogs *LogPtr;
-
-    OCIDefine *defnp; /* define pointer */
-
-    char *sql;
-    Tcl_Size sql_len = 0;
-
-    char *btype;
-    Tcl_Size btype_len = 0;
-
-    int rc, frc, prc;
-
-    ub4 type;
-    ub4 p_type;
-    ub4 iteration;
-    ub4 table;
-
-    int rowcnt;
-
-    ub1 piece;
-    ub2 piece_size;
-
-    char *piece_data = NULL;
+    OCIDefine *defnp = NULL;
+    const char *sql;
+    char *piece_data;
     ub4 piece_len;
-    ub2 piece_rcode;
-
+    ub2 piece_size = 0;
+    ub2 piece_rcode = 0;
     ub2 bind_type = SQLT_LNG;
-
-    Tcl_DString uniStr;
     Tcl_DString resStr;
     Tcl_Obj *res_obj;
+    sword rc;
+    int tcl_return = TCL_ERROR;
 
-    int tcl_return = TCL_OK;
-
-    if (objc < 5) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle sql_str datavariable");
+    if (objc != 5) {
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle sql_str datavariable data_type");
         return TCL_ERROR;
     }
 
+    if (Oratcl_LongArgs(interp, OratclStatePtr, objv, &StmPtr, &LogPtr, &bind_type) != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    piece_data = Tcl_AttemptAlloc((size_t) StmPtr->longpsize + 1);
+    if (piece_data == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": cannot allocate longpsize bytes", (Tcl_Obj *) NULL,
+                        (char *) NULL);
+        return TCL_ERROR;
+    }
+    piece_data[StmPtr->longpsize] = '\0';
     Tcl_DStringInit(&resStr);
 
-    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
+    StmPtr->ora_rc = 0;
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
-    if (stmHashPtr == NULL) {
-        Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
-    }
-
-    StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-    LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
-
-    sql = Tcl_GetStringFromObj(objv[2], &sql_len);
-    btype = Tcl_GetStringFromObj(objv[4], &btype_len);
-    if (*btype == 'l' && strcmp(btype, "longraw") == 0) {
-        bind_type = SQLT_LBI;
-    }
-
-    piece_data = ckalloc(StmPtr->longpsize + 1);
-
-    piece_data[StmPtr->longpsize] = '\0';
-    piece_size = StmPtr->longpsize;
-    piece_len = StmPtr->longpsize;
+    sql = Tcl_GetString(objv[2]);
 
     rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
                          (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
-
-    Tcl_DStringInit(&StmPtr->ora_err);
-    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
-        tcl_return = TCL_ERROR;
+    if (!Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
     rc = OCI_DefineByPos(StmPtr->stmhp, &defnp, LogPtr->errhp, (ub4) 1, (dvoid *) 0, (sb4) INT_MAX,
                          (ub2) bind_type, (dvoid *) 0, (ub2 *) &piece_size, (ub2 *) &piece_rcode,
                          (ub4) OCI_DYNAMIC_FETCH);
-
-    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
-        tcl_return = TCL_ERROR;
+    if (!Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
     rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 0, (ub4) 0,
                          (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT);
-
-    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
-        tcl_return = TCL_ERROR;
+    if (!Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
-    frc = OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
-
-    Oratcl_Checkerr(interp, LogPtr->errhp, frc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (frc != OCI_NEED_DATA && frc != 0) {
-        tcl_return = TCL_ERROR;
+    rc = OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
+    if (rc == OCI_NO_DATA) {
+        StmPtr->ora_rc = 1403;
+        Tcl_DStringAppend(&StmPtr->ora_err, "ORA-01403: no data found", -1);
+        Oratcl_ErrorMsg(interp, objv[0], ": no row found for that rowid", (Tcl_Obj *) NULL,
+                        (char *) NULL);
         goto common_exit;
     }
+    if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
+        if (!Oratcl_LongIsNull(interp, StmPtr)) {
+            goto common_exit;
+        }
+    }
 
-    while (frc == OCI_NEED_DATA) {
+    while (rc == OCI_NEED_DATA) {
+        ub4 type;
+        ub1 p_type;
+        ub4 iteration;
+        ub4 table;
+        ub1 piece;
 
-        prc = OCI_StmtGetPieceInfo(StmPtr->stmhp, LogPtr->errhp, (dvoid *) &defnp, (ub4 *) &type,
-                                   (ub1 *) &p_type, (ub4 *) &iteration, (ub4 *) &table,
-                                   (ub1 *) &piece);
-
-        Oratcl_Checkerr(interp, LogPtr->errhp, prc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-        if (prc == OCI_ERROR || prc == OCI_INVALID_HANDLE) {
-            tcl_return = TCL_ERROR;
+        rc = OCI_StmtGetPieceInfo(StmPtr->stmhp, LogPtr->errhp, (dvoid *) &defnp, &type, &p_type,
+                                  &iteration, &table, &piece);
+        if (!Oratcl_LongOk(rc)) {
+            (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             goto common_exit;
         }
 
-        prc = OCI_StmtSetPieceInfo(defnp, OCI_HTYPE_DEFINE, LogPtr->errhp, (dvoid *) piece_data,
-                                   (ub4 *) &piece_len, (ub1) piece,
-                                   (CONST dvoid *) 0, /* no indicator */
-                                   (ub2 *) NULL);
-
-        Oratcl_Checkerr(interp, LogPtr->errhp, prc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-        if (prc == OCI_ERROR || prc == OCI_INVALID_HANDLE) {
-            tcl_return = TCL_ERROR;
+        /* piece_len is updated with the bytes received, so reset it for every piece */
+        piece_len = (ub4) StmPtr->longpsize;
+        rc = OCI_StmtSetPieceInfo(defnp, OCI_HTYPE_DEFINE, LogPtr->errhp, (dvoid *) piece_data,
+                                  &piece_len, piece, (CONST dvoid *) 0, (ub2 *) NULL);
+        if (!Oratcl_LongOk(rc)) {
+            (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             goto common_exit;
         }
 
-        frc =
+        rc =
             OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
-
-        piece_data[piece_len] = '\0';
-
-        Tcl_DStringAppend(&resStr, piece_data, piece_len);
-
-        Oratcl_Checkerr(interp, LogPtr->errhp, frc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-        if (frc != OCI_NEED_DATA && frc != 0) {
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+        if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
+            (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
+            if (!Oratcl_LongIsNull(interp, StmPtr)) {
+                goto common_exit;
+            }
+            break;
         }
+        Tcl_DStringAppend(&resStr, piece_data, (Tcl_Size) piece_len);
     }
 
-    /*
-     * Convert the result to UTF from external encoding
-     */
+    /* Convert the result to UTF from external encoding */
     if (StmPtr->utfmode) {
+        Tcl_DString uniStr;
+
         Tcl_DStringInit(&uniStr);
         Tcl_ExternalToUtfDString(NULL, Tcl_DStringValue(&resStr), Tcl_DStringLength(&resStr),
                                  &uniStr);
@@ -462,45 +556,33 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CO
     } else {
         res_obj = Tcl_NewStringObj(Tcl_DStringValue(&resStr), Tcl_DStringLength(&resStr));
     }
-    Tcl_ObjSetVar2(interp, objv[3], NULL, res_obj, TCL_LEAVE_ERR_MSG);
-
-    rowcnt = 0;
-    rc = (OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub4 *) &rowcnt, NULL,
-                      OCI_ATTR_ROW_COUNT, LogPtr->errhp));
-
-    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
-        Oratcl_ErrorMsg(interp, objv[0], ": OCIAttrGet failed", (Tcl_Obj *) NULL, (char *) NULL);
-        tcl_return = TCL_ERROR;
+    if (Oratcl_LongSetVar(interp, objv[3], res_obj) != TCL_OK) {
         goto common_exit;
     }
 
-    /* set "rows" to rpc (rows processed count) */
-    StmPtr->ora_row = rowcnt;
+    if (Oratcl_LongRowCount(interp, objv[0], StmPtr, LogPtr) != TCL_OK) {
+        goto common_exit;
+    }
+    tcl_return = TCL_OK;
 
 common_exit:
 
     Tcl_DStringFree(&resStr);
-
-    if (piece_data != NULL) {
-        ckfree((char *) piece_data);
-    }
+    ckfree(piece_data);
 
     return tcl_return;
 }
-
-#define ORATCL_LONGWRITE_DEBUG 0
 
 /*
  *----------------------------------------------------------------------
  *
  * Oratcl_LongWrite --
  *    Implements the ::oratcl::longwrite command:
- *    usage: oradesc stm_handle sql_stmt data_var data_type
+ *    usage: ::oratcl::longwrite stm_handle sql_stmt data_var data_type
  *
  *    results:
- * table information
+ *    the value of data_var is written with the statement, whose :lng bind
+ *    variable receives it
  *      TCL_OK -
  *      TCL_ERROR -
  *----------------------------------------------------------------------
@@ -510,62 +592,43 @@ int
 Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
-    Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
     OratclLogs *LogPtr;
-
-    OCIBind *bindp; /* bind pointer */
-
-    int rc;
-
-    char *sql;
-    Tcl_Size sql_len = 0;
-
+    OCIBind *bindp = NULL;
+    const char *sql;
+    Tcl_Obj *dataObj;
+    const char *pre_data;
+    Tcl_Size pre_data_len;
     Tcl_DString outStr;
-    char *pre_data;
-    Tcl_Size pre_data_len = 0;
-
-    char *type;
-    Tcl_Size type_len = 0;
-
-    int offset, sofar;
-    char *wherebuf;
-    char *pData;
-    ub4 pSize, pLen;
-
-    int rowcnt;
-
-    ub1 piece;
-
+    const char *pData;
+    ub4 pLen;
+    ub4 sent = 0;
+    ub4 piece_max;
     ub2 bind_type = SQLT_LNG;
+    sword rc;
+    int tcl_return = TCL_ERROR;
 
-    int tcl_return = TCL_OK;
-
-    if (objc < 5) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle sql_str datavariable");
+    if (objc != 5) {
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle sql_str datavariable data_type");
         return TCL_ERROR;
     }
 
-    Tcl_DStringInit(&outStr);
-
-    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
-
-    if (stmHashPtr == NULL) {
-        Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+    if (Oratcl_LongArgs(interp, OratclStatePtr, objv, &StmPtr, &LogPtr, &bind_type) != TCL_OK) {
+        return TCL_ERROR;
     }
 
-    StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-    LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
-    Tcl_DStringInit(&StmPtr->ora_err);
-    Tcl_DStringInit(&LogPtr->ora_err);
+    dataObj = Tcl_ObjGetVar2(interp, objv[3], NULL, TCL_LEAVE_ERR_MSG);
+    if (dataObj == NULL) {
+        return TCL_ERROR;
+    }
 
-    sql = Tcl_GetStringFromObj(objv[2], &sql_len);
+    StmPtr->ora_rc = 0;
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
+    sql = Tcl_GetString(objv[2]);
+    piece_max = (ub4) StmPtr->longpsize;
 
-    pre_data = Tcl_GetStringFromObj(Tcl_ObjGetVar2(interp, objv[3], NULL, TCL_LEAVE_ERR_MSG),
-                                    &pre_data_len);
-
+    pre_data = Tcl_GetStringFromObj(dataObj, &pre_data_len);
+    Tcl_DStringInit(&outStr);
     if (pre_data_len > 0) {
         if (StmPtr->utfmode) {
             Tcl_UtfToExternalDString(NULL, pre_data, pre_data_len, &outStr);
@@ -573,134 +636,83 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *C
             Tcl_DStringAppend(&outStr, pre_data, pre_data_len);
         }
     }
-
-    type = Tcl_GetStringFromObj(objv[4], &type_len);
-    if (*type == 'l' && strcmp(type, "longraw") == 0) {
-        bind_type = SQLT_LBI;
-    }
+    pData = Tcl_DStringValue(&outStr);
+    pLen = (ub4) Tcl_DStringLength(&outStr);
 
     rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
                          (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
-
-    if (rc != OCI_SUCCESS) {
-        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-        tcl_return = TCL_ERROR;
+    if (!Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
-    pData = Tcl_DStringValue(&outStr);
-    pLen = Tcl_DStringLength(&outStr);
-
     if (pLen == 0) {
-
-        /*
-         * if assigning the empty string,
-         * then piecewise operations are not needed
-         */
-        rc = OCI_BindByName((OCIStmt *) StmPtr->stmhp, (OCIBind **) &bindp,
-                            (OCIError *) LogPtr->errhp, (text *) ":lng", (sb4) 4, (dvoid *) pData,
-                            (sb4) pLen, (ub2) SQLT_STR, (dvoid *) 0, (ub2 *) 0, (ub2 *) 0, (ub4) 0,
-                            (ub4 *) 0, (ub4) OCI_DEFAULT);
-
+        /* if assigning the empty string, then piecewise operations are not needed */
+        rc = OCI_BindByName((OCIStmt *) StmPtr->stmhp, &bindp, (OCIError *) LogPtr->errhp,
+                            (text *) ":lng", (sb4) 4, (dvoid *) pData, (sb4) 0, (ub2) SQLT_STR,
+                            (dvoid *) 0, (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0,
+                            (ub4) OCI_DEFAULT);
     } else {
-
-        rc = OCI_BindByName((OCIStmt *) StmPtr->stmhp, (OCIBind **) &bindp,
-                            (OCIError *) LogPtr->errhp, (text *) ":lng", (sb4) 4, (dvoid *) 0,
-                            (sb4) INT_MAX, (ub2) bind_type, (dvoid *) 0, (ub2 *) 0, (ub2 *) 0,
-                            (ub4) 0, (ub4 *) 0, (ub4) OCI_DATA_AT_EXEC);
+        rc = OCI_BindByName((OCIStmt *) StmPtr->stmhp, &bindp, (OCIError *) LogPtr->errhp,
+                            (text *) ":lng", (sb4) 4, (dvoid *) 0, (sb4) INT_MAX, (ub2) bind_type,
+                            (dvoid *) 0, (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0,
+                            (ub4) OCI_DATA_AT_EXEC);
     }
-
-    if (rc != OCI_SUCCESS) {
-        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-        tcl_return = TCL_ERROR;
+    if (!Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
     rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
                          (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT);
-
-    if (rc != OCI_SUCCESS && rc != OCI_NEED_DATA) {
-        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-        tcl_return = TCL_ERROR;
+    if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
+        (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
-    if (pLen <= StmPtr->longpsize) {
-        pSize = pLen;
-        piece = OCI_ONE_PIECE;
-    } else {
-        pSize = StmPtr->longpsize;
-        piece = OCI_FIRST_PIECE;
-    }
+    /* the data goes to Oracle one piece of at most longpsize bytes at a time */
+    while (sent < pLen) {
+        ub4 chunk = pLen - sent < piece_max ? pLen - sent : piece_max;
+        ub1 piece;
 
-    offset = 1;
-    sofar = 0;
-
-    while (sofar < pLen) {
-
-        wherebuf = &pData[offset - 1];
-
-        rc =
-            OCI_StmtSetPieceInfo((dvoid *) bindp, OCI_HTYPE_BIND, LogPtr->errhp, (dvoid *) wherebuf,
-                                 (ub4 *) &pSize, (ub1) piece, (CONST dvoid *) 0, (ub2 *) 0);
-
-        if (rc != OCI_SUCCESS) {
-            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &LogPtr->ora_rc, &LogPtr->ora_err);
-            tcl_return = TCL_ERROR;
-            goto common_exit;
-        }
-
-#if ORATCL_LONGWRITE_DEBUG
-        if (piece == OCI_ONE_PIECE)
-            fprintf(stderr, "OCI_ONE_PIECE\n");
-        if (piece == OCI_FIRST_PIECE)
-            fprintf(stderr, "OCI_FIRST_PIECE\n");
-        if (piece == OCI_NEXT_PIECE)
-            fprintf(stderr, "OCI_NEXT_PIECE\n");
-        if (piece == OCI_LAST_PIECE)
-            fprintf(stderr, "OCI_LAST_PIECE\n");
-#endif
-
-        rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
-                             (CONST OCISnapshot *) NULL, (OCISnapshot *) NULL, (ub4) OCI_DEFAULT);
-
-        if (rc != OCI_SUCCESS && rc != OCI_NEED_DATA) {
-            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-            tcl_return = TCL_ERROR;
-            goto common_exit;
-        }
-
-        if (pSize < StmPtr->longpsize)
-            sofar += pSize;
-        else if (pSize == pLen)
-            sofar = pLen;
-        else
-            sofar += StmPtr->longpsize;
-
-        if (pLen <= sofar + StmPtr->longpsize) {
+        if (pLen <= piece_max) {
+            piece = OCI_ONE_PIECE;
+        } else if (sent == 0) {
+            piece = OCI_FIRST_PIECE;
+        } else if (pLen - sent <= piece_max) {
             piece = OCI_LAST_PIECE;
-            pSize = pLen - sofar;
         } else {
             piece = OCI_NEXT_PIECE;
         }
 
-        offset += StmPtr->longpsize;
+        rc = OCI_StmtSetPieceInfo((dvoid *) bindp, OCI_HTYPE_BIND, LogPtr->errhp,
+                                  (dvoid *) (pData + sent), &chunk, piece, (CONST dvoid *) 0,
+                                  (ub2 *) 0);
+        if (!Oratcl_LongOk(rc)) {
+            (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
+            goto common_exit;
+        }
+
+        rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
+                             (CONST OCISnapshot *) NULL, (OCISnapshot *) NULL, (ub4) OCI_DEFAULT);
+        if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
+            (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
+            goto common_exit;
+        }
+
+        sent += chunk;
     }
 
-    rowcnt = 0;
-    rc = (OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub4 *) &rowcnt, NULL,
-                      OCI_ATTR_ROW_COUNT, LogPtr->errhp));
-
-    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-    if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
-        Oratcl_ErrorMsg(interp, objv[0], ": OCIAttrGet failed", (Tcl_Obj *) NULL, (char *) NULL);
-        tcl_return = TCL_ERROR;
+    if (rc == OCI_NEED_DATA) {
+        Oratcl_ErrorMsg(interp, objv[0], ": Oracle asked for more data than was sent",
+                        (Tcl_Obj *) NULL, (char *) NULL);
         goto common_exit;
     }
 
-    /* set "rows" to rpc (rows processed count) */
-    StmPtr->ora_row = rowcnt;
+    if (Oratcl_LongRowCount(interp, objv[0], StmPtr, LogPtr) != TCL_OK) {
+        goto common_exit;
+    }
+    tcl_return = TCL_OK;
 
 common_exit:
 
