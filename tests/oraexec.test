@@ -143,6 +143,21 @@ namespace eval ::tcl::test::oraexec {
 	    return [oramsg $::ora_cur rc]
 	} {1403}
 
+	# the bound handle used to be freed under the pending statement, and the
+	# next oraexec then crashed Tcl
+	test oraexec-3.1 {oraexec: closing a bound REF CURSOR handle first is an error, not a crash} {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    set cur [oraopen $lda]
+	    oraparse $stm {begin open :c for select 1 from dual; end;}
+	    orabind $stm :c $cur
+	    oraclose $cur
+	    set res [list [catch {oraexec $stm} err] $err]
+	    oraclose $stm
+	    oralogoff $lda
+	    set res
+	} {1 {oraexec: the REF CURSOR handle bound to :c was closed; parse and bind the statement again}}
+
 	oraplexec $::ora_cur "DROP TRIGGER oratcl___tests"
 
     cleanupTests

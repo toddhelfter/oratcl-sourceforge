@@ -539,6 +539,27 @@ every extra argument; `oraparse` leaked `ora_err`; stray `;;` and a heap array w
 compile-time constant. **Also look for:** a free or cleanup routine called on a struct that
 is only partly initialized, and struct fields that no constructor sets.
 
+Found in `oraexec.c` (the analyzers found one `-Wextra` sign-compare warning; everything else
+came from reading, then confirmed against the live database): closing a REF CURSOR handle that
+is bound to a pending PL/SQL block, then executing the block, **segfaulted Tcl** (`orabind`
+binds the address of a field inside the cursor handle's own struct and keeps its hash-entry
+pointer; `oraclose` freed both and `oraexec` dereferenced the dead entry); every array DML
+error text was a 3072-character string padded with NULs and stale bytes, because the length
+passed to `Tcl_NewStringObj` was `sizeof(errbuf)`; a handle stayed in array DML mode for good
+after one `orabind -arraydml`, so an ordinary statement that failed on it reported
+`ORA-24381: error(s) in array DML` (and rc 24381) instead of its real error; `oramsg
+arraydml_errors` kept reporting the errors of an earlier execute, and each execute leaked the
+previous list. Fixed in `oraexec.c`, `oraclose.c` (clears the binding of a closing handle) and
+`oraparse.c` (a re-parsed statement is ordinary again). Also restructured so an array DML
+execute that fails with no batch errors falls into the normal error path instead of being
+treated as success (by reading; I could not construct a case that reaches it). **A lesson
+worth keeping:** I first removed the `OCI_HandleAlloc` of the batch-error handle, reasoning
+that `OCI_ParamGet` overwrites the pointer, and the error entries came back empty (row 0, code
+0, no text). `OCI_ParamGet` fills in a *pre-allocated* handle, so the allocation is required;
+`arraydml-2.1` now guards it. **Also look for:** a hash-entry or handle pointer stored in one
+object (`bindPtr`) that outlives the object it points to, and state set by one command
+(`array_dml`) that no later command resets.
+
 - [x] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
   to the interpreter's result list instead of setting it, so `oramsg $stm error` returned the
   message wrapped in braces whenever it contained spaces or newlines (visible as
@@ -554,7 +575,7 @@ is only partly initialized, and struct fields that no constructor sets.
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **15 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **16 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -571,7 +592,7 @@ is only partly initialized, and struct fields that no constructor sets.
   - [x] `oraparse.c` (181)
   - [x] `oramsg.c` (190)
   - [x] `orafetch.c` (246)
-  - [ ] `oraexec.c` (356)
+  - [x] `oraexec.c` (356)
   - [ ] `oralob2.c` (376)
   - [ ] `oradesc.c` (465)
   - [ ] `orabind.c` (534)

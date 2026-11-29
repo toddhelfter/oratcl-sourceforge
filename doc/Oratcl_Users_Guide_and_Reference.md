@@ -96,6 +96,8 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **orasql with -commit** now commits only a statement that executed. Before, it committed after a failed statement as well, and the error you saw was just the number 0 instead of the Oracle message.
 
+**Array DML** (orabind -arraydml, oraexec and oramsg arraydml_errors) behaves more consistently. Each entry in oramsg arraydml_errors now holds the message text itself; it used to be padded out to 3072 characters with NUL bytes, so scripts that trimmed it can stop. A statement handle now returns to ordinary mode when you parse a new statement on it; before, it stayed in array DML mode, so an ordinary statement that failed on a handle used earlier for array DML reported ORA-24381 instead of its own error. oramsg arraydml_errors is cleared by each oraexec and oraparse, so it no longer repeats the errors of an earlier execute. Closing a REF CURSOR handle that is still bound to a pending PL/SQL block, and then running the block, is now an error instead of a crash.
+
 The text of several wrong # args messages also changed: they no longer repeat the arguments you passed, so a script that matches that text needs updating.
 
 Getting Started with Oratcl

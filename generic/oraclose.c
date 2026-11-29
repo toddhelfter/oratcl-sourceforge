@@ -15,6 +15,32 @@
 #include "oratclExtern.h"
 
 /*
+ * Oratcl_ForgetRefCursor --
+ *    A statement that has the handle stmHashPtr bound as a REF CURSOR keeps a
+ *    pointer to that handle's hash entry. Clear it before the handle is freed
+ *    so oraexec can refuse to run such a statement instead of using freed memory.
+ */
+
+static void
+Oratcl_ForgetRefCursor(OratclState *OratclStatePtr, const Tcl_HashEntry *stmHashPtr)
+{
+    Tcl_HashSearch search;
+    Tcl_HashEntry *entryPtr;
+    OratclStms *otherPtr;
+    OratclCols *col;
+
+    for (entryPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search); entryPtr != NULL;
+         entryPtr = Tcl_NextHashEntry(&search)) {
+        otherPtr = (OratclStms *) Tcl_GetHashValue(entryPtr);
+        for (col = otherPtr->bind_list; col != NULL; col = col->next) {
+            if (col->bindPtr == stmHashPtr) {
+                col->bindPtr = NULL;
+            }
+        }
+    }
+}
+
+/*
  *----------------------------------------------------------------------
  * Oratcl_Close --
  *    Implements the oraclose command:
@@ -51,6 +77,7 @@ Oratcl_Close(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
 
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
 
+    Oratcl_ForgetRefCursor(OratclStatePtr, stmHashPtr);
     Oratcl_StmFree(StmPtr);
     StmPtr = NULL;
     Tcl_DeleteHashEntry(stmHashPtr);

@@ -266,6 +266,73 @@ test arraydml-1.5 {orabind arraydml OCI_STMT_INSERT code == 4} {
 	-result {20}
 }
 
+test arraydml-2.1 {orabind arraydml: error entries carry the message, not a padded buffer} {
+	-constraints {testoraparse testorabind testoraexec}
+	-setup {
+		set tst2_1(lda) [oralogon $::ora_constr]
+		set tst2_1(stm) [oraopen $tst2_1(lda)]
+		oraparse $tst2_1(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+		orabind $tst2_1(stm) -arraydml :vn [list 1 100 2]
+	}
+	-body {
+		catch {oraexec $tst2_1(stm)}
+		set err [lindex [oramsg $tst2_1(stm) arraydml_errors] 0]
+		set text [lindex $err 2]
+		list [lindex $err 0] [lindex $err 1] [string match ORA-01438* $text] \
+			[expr {[string length $text] < 1000}] [expr {[string first \0 $text] < 0}]
+	}
+	-cleanup {
+		oraclose $tst2_1(stm)
+		oralogoff $tst2_1(lda)
+		array unset tst2_1
+	}
+	-result {1 1438 1 1 1}
+}
+
+test arraydml-2.2 {orabind arraydml: a re-parsed handle is an ordinary statement again} {
+	-constraints {testoraparse testorabind testoraexec}
+	-setup {
+		set tst2_2(lda) [oralogon $::ora_constr]
+		set tst2_2(stm) [oraopen $tst2_2(lda)]
+		oraparse $tst2_2(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+		orabind $tst2_2(stm) -arraydml :vn [list 1 100 2]
+		catch {oraexec $tst2_2(stm)}
+		oraparse $tst2_2(stm) {insert into oratcl___arraydml (v_number) values (1/0)}
+	}
+	-body {
+		catch {oraexec $tst2_2(stm)} err
+		list [string match ORA-01476* $err] [oramsg $tst2_2(stm) rc]
+	}
+	-cleanup {
+		oraclose $tst2_2(stm)
+		oralogoff $tst2_2(lda)
+		array unset tst2_2
+	}
+	-result {1 1476}
+}
+
+test arraydml-2.3 {orabind arraydml: errors of an earlier execute are not reported again} {
+	-constraints {testoraparse testorabind testoraexec}
+	-setup {
+		set tst2_3(lda) [oralogon $::ora_constr]
+		set tst2_3(stm) [oraopen $tst2_3(lda)]
+		oraparse $tst2_3(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+		orabind $tst2_3(stm) -arraydml :vn [list 1 100 2]
+		catch {oraexec $tst2_3(stm)}
+		oraparse $tst2_3(stm) {select 1 from dual}
+		oraexec $tst2_3(stm)
+	}
+	-body {
+		llength [oramsg $tst2_3(stm) arraydml_errors]
+	}
+	-cleanup {
+		oraclose $tst2_3(stm)
+		oralogoff $tst2_3(lda)
+		array unset tst2_3
+	}
+	-result {0}
+}
+
 oratcl_arraydml_final
 
 ::tcltest::configure -verbose b

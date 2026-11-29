@@ -83,6 +83,17 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
         StmPtr->bind_list = NULL;
         StmPtr->ora_fcd = 0;
 
+        /*
+         * A newly parsed statement is an ordinary one; orabind -arraydml turns
+         * array DML on again. Without this the handle stayed in array DML mode
+         * for good and kept the errors of its last array execute.
+         */
+        StmPtr->array_dml = 0;
+        if (StmPtr->array_dml_errors != NULL) {
+            Tcl_DecrRefCount(StmPtr->array_dml_errors);
+            StmPtr->array_dml_errors = NULL;
+        }
+
         /* prepare the new statement */
         rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp,
                              (text *) Tcl_DStringValue(&stmStr), (ub4) Tcl_DStringLength(&stmStr),
