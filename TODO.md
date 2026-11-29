@@ -546,3 +546,63 @@ no-argument path; the logon's `ora_err` buffer was never freed.
   document only the env var and drop the option; a per-logon flag that strips the
   `Help:` line in `Oratcl_Checkerr` (truly per-connection, any client version, but
   depends on Oracle's message format); a handle-less command or an `oralogon` option
+
+## Story 20: Thread safety for Tcl 9 (target: 5.0.2, high priority)
+
+Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
+in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
+it on several threads. Thread safety should be treated as a correctness requirement, not an
+option. Raised while reviewing `oralogon.c` for 5.0.1; deferred to 5.0.2.
+
+**What was checked (2026-11-29):**
+- Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
+  generated Makefile defines `-DTCL_THREADS=1 -DUSE_THREAD_ALLOC=1 -D_REENTRANT=1 -D_THREAD_SAFE=1`.
+- Per-interpreter state is correct: `OratclState` is the command `clientData`, so each
+  interpreter (and so each thread) has its own logon and statement handle tables. Handles are
+  therefore not shareable between threads.
+- A `Thread`-package stress test (each thread: load package, `oralogon`, `orasql`/`orafetch`,
+  a failing parse, `orainfo server`, `oralogoff`) passed with 1, 2 and 4 threads against
+  Oracle 26AI (`FREE`), with correct results. With 8 simultaneous threads every logon failed
+  with `ORA-12516`: the Free listener refusing a connection burst, not an Oratcl fault, so
+  keep the test at 4 threads or fewer.
+- The object files show only two mutable file-scope buffers besides the `OCI_*`
+  function-pointer table (`nm *.o`).
+
+**Findings, and the four tasks that fix them:**
+
+- [ ] 1. `generic/oralogon.c` requests `OCI_THREADED` only under `#ifdef TCL_THREADS`. With
+  Tcl 9 that is a vestige: always set `OCI_THREADED` (the `OCI_EnvCreate` mode is built in
+  `envmode`, so this is a two-line change) and drop the `#ifdef`. Decide what
+  `--disable-threads` should do now that threads cannot be disabled in Tcl 9: `TEA_ENABLE_THREADS`
+  still honors it, which would build a non-threaded OCI environment inside a threaded Tcl
+- [ ] 2. Replace the two `static` buffers that every thread shares with local buffers:
+  `static text svr[ORA_MSG_SIZE]` in `generic/orainfo.c` (used by `orainfo server`, `version`
+  and `release`; all threads currently write the same server text, so it is invisible today
+  but still a data race) and `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c`
+  (the array-DML error path, where threads can genuinely overwrite each other's messages)
+- [ ] 3. `Oratcl_Init` (`generic/oratcl.c`) runs the `dlopen` and rewrites the process-wide
+  `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
+  be calling through the table. Resolve the library and symbols exactly once under a
+  `Tcl_Mutex` (or equivalent once-flag), keep the per-interpreter setup per-interpreter,
+  and decide how a failed load is remembered (and that a later interpreter must not
+  `dlclose` a handle another interpreter is using)
+- [ ] 4. Add `tests/threads.test` (registered in `tests/all.tcl`): N threads (4 or fewer, see
+  `ORA-12516` above) each load Oratcl, log on, run a query and check the fetched value, run a
+  failing parse, call `orainfo server`/`version`/`release`, and log off; assert every thread
+  got correct results. Use a tcltest constraint that skips it when `package require Thread`
+  fails. The stress script used for this review is the model
+
+**Follow-ups found along the way:**
+
+- [ ] Run the threaded test under ThreadSanitizer. It could not be run during the review:
+  GCC 11's `libtsan` aborts with "unexpected memory mapping" on this WSL2 kernel
+  (6.18, `setarch -R` does not help). It needs `sudo sysctl vm.mmap_rnd_bits=28` or a newer
+  compiler. Build the library with `-fsanitize=thread` and run `tclsh` with `libtsan` preloaded.
+  Related to the ASan/UBSan item in Story 19
+- [ ] Check the TAF failover callback (`callback_fn` in `generic/oralogon.c`): it evaluates a
+  Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
+  on the interpreter's own thread, which is believed but not verified; if OCI can call it
+  from another thread it must hand off with `Tcl_ThreadQueueEvent`
+- [ ] Document the threading rules in the Users Guide and man page: one Oratcl interpreter per
+  thread, logon and statement handles belong to the interpreter that created them and cannot
+  be passed between threads, and each thread opens its own connections
