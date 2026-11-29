@@ -78,7 +78,25 @@ My own efforts were a little vague in my own mind. However, having found my old 
 
 ## Oratcl Release History
 
-Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 Version 2.11, April, 1994 Version 2.2, October, 1994 Version 2.3, August, 1995 Version 2.4, September 1996 Version 2.41, December 1996 Version 2.5, November 1997 Version 2.6 September, 1999 Version 2.7 August, 1999 Version 3.0 June, 2000 Version 3.0.1 August, 2000 Version 3.1 October, 2000 Version 3.2 March, 2001 Version 3.3 August, 2001 Version 4.3 November, 2004 Version 4.4 March, 2005
+Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 Version 2.11, April, 1994 Version 2.2, October, 1994 Version 2.3, August, 1995 Version 2.4, September 1996 Version 2.41, December 1996 Version 2.5, November 1997 Version 2.6 September, 1999 Version 2.7 August, 1999 Version 3.0 June, 2000 Version 3.0.1 August, 2000 Version 3.1 October, 2000 Version 3.2 March, 2001 Version 3.3 August, 2001 Version 4.3 November, 2004 Version 4.4 March, 2005 Version 5.0 October, 2026 Version 5.0.1
+
+## Upgrading to Oratcl 5.0.1
+
+Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, but the ones below change behavior that existing scripts may have relied on, so look for them when you upgrade from 5.0 or earlier.
+
+**oramsg** returns plain values. Oratcl 5.0 and earlier wrapped every result in an extra one-element list: an error message containing spaces came back in braces, for example {ORA-00904: "C": invalid identifier}, and oramsg all returned a list that held the list of values. Each option now returns the plain value and all returns a flat list of seven values (rc, error, rows, peo, ocicode, sqltype, arraydml_errors). Remove any lindex that was only unwrapping the result, such as lindex [oramsg $cur error] 0, because on a plain message it now returns just the first word. Numeric values such as rc and rows are unchanged.
+
+**oralogon** recognizes every option, wherever it appears. Before, only the option immediately after the connect string was honored, so oralogon $conn -sysdba -async logged on in the default blocking mode. That call now enables asynchronous mode. If a script passed -async that way and relied on blocking calls, remove the option or add the polling loop asynchronous mode requires. -failovercallback without a procedure name is now an error.
+
+**oraconfig** requires the full option name (oraconfig $cur lobp is now an error; use lobpsize). When several options are set in one call, every value is checked before any is applied, so a bad value leaves the statement unchanged, and the error names the option and its allowed range. The new suppresserrorurl option turns the Help: URL that Oracle 26ai appends to error messages off or on for the whole process.
+
+**oraautocom** raises a Tcl error for a value that is not a Tcl boolean. Before, a value such as onn was accepted and stored an undefined autocommit setting.
+
+**orafetch** raises an error when -datavariable, -dataarray or -command is given without its argument. Before, the option was silently ignored.
+
+**orasql with -commit** now commits only a statement that executed. Before, it committed after a failed statement as well, and the error you saw was just the number 0 instead of the Oracle message.
+
+The text of several wrong # args messages also changed: they no longer repeat the arguments you passed, so a script that matches that text needs updating.
 
 Getting Started with Oratcl
 
@@ -1664,7 +1682,7 @@ oraclose $cur1
 oralogoff $lda
 [thelfter@dl320 chapter10]$ tclsh8.6 example10_3.tcl 
 rc = 904
-error = {ORA-00904: "C": invalid identifier}
+error = ORA-00904: "C": invalid identifier
 peo = 11
 select a,b,c from emp
            ^
@@ -1743,6 +1761,8 @@ oramsg  statement-handle all
 Invoking oramsg with the all parameter has oramsg return all values as a list of values in the following order: rc, error, rows, peo, ocicode, sqltype, arraydml. With this feature, a programmer can call oramsg once and use lindex to pull out the particular values of interest. This can be more efficient than invoking oramsg multiple times (see example10_3.tcl). The time saving is marginal in either case.
 
 Oramsg raises a TCL error if the statement-handle is invalid.
+
+Each option returns the plain value, and all returns a flat list of the seven values. Oratcl 5.0 and earlier wrapped every oramsg result in an extra one-element list, so an error message containing spaces came back in braces (for example {ORA-00904: "C": invalid identifier}) and all returned a list that contained the list of values. Scripts that unwrapped the result with lindex (for example lindex [oramsg $cur1 error] 0) need that call removed. Numeric values such as rc and rows are unchanged.
 
 ```
 [thelfter@dl320 chapter10]$ tclsh8.6

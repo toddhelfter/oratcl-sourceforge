@@ -35,11 +35,10 @@ namespace eval ::tcl::test::oramsg {
                 set tst(rc)    [oramsg $tst(stm) rc]
                 set tst(error) [oramsg $tst(stm) error]
                 set tst(embedded) 0
-                
-                # Allow matching even if "ORA-" is omitted
+
                 list [string is integer -strict $tst(rc)] \
                      [expr {$tst(rc) > 0}] \
-                     [regexp {(?:ORA-0*)?([0-9]+)} $tst(error) -> tst(embedded)] \
+                     [regexp {^ORA-0*([0-9]+):} $tst(error) -> tst(embedded)] \
                      [expr {$tst(embedded) == $tst(rc)}]
         }
 	-cleanup {
@@ -60,20 +59,10 @@ namespace eval ::tcl::test::oramsg {
         }
         -body {
                 set tst(all) [oramsg $tst(stm) all]
-                if {[llength $tst(all)] == 1} {
-                    set tst(all) [lindex $tst(all) 0]
-                }
-
-                set rc    [oramsg $tst(stm) rc]
-                set error [oramsg $tst(stm) error]
-
-                # Normalize both by trimming and removing any wrapping braces if present
-                set all_error [string trim [lindex $tst(all) 1] "{}"]
-                set ind_error [string trim $error "{}"]
 
                 list [llength $tst(all)] \
-                     [string equal [lindex $tst(all) 0] $rc] \
-                     [string equal $all_error $ind_error]
+                     [string equal [lindex $tst(all) 0] [oramsg $tst(stm) rc]] \
+                     [string equal [lindex $tst(all) 1] [oramsg $tst(stm) error]]
         }
         -cleanup {
                 oraclose $tst(stm)
@@ -92,9 +81,7 @@ namespace eval ::tcl::test::oramsg {
 	}
 	-body {
 		oraparse $tst(stm) {select * from oratcl___tests where v_number = 0}
-                # Retrieve and normalize the error result to prevent double-bracing issues
-                set err [string trim [oramsg $tst(stm) error] "{}"]
-                list [oramsg $tst(stm) rc] $err
+		list [oramsg $tst(stm) rc] [oramsg $tst(stm) error]
 	}
 	-cleanup {
                 oraclose $tst(stm)
@@ -102,6 +89,43 @@ namespace eval ::tcl::test::oramsg {
 		array unset tst
 	}
 	-result {0 {}}
+    }
+
+    test oramsg-3.1 {oramsg: extra arguments are not echoed in the usage message} {
+	-constraints testoramsg
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oramsg $tst(stm) rc extra more
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {wrong # args: should be "oramsg stm_handle ?-option?"}
+    }
+
+    test oramsg-4.1 {oramsg: error is the plain message text, not a wrapped list} {
+	-constraints testoramsg
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		catch {oraparse $tst(stm) {select * oratcl___tests where v_number = 0}}
+	}
+	-body {
+		set err [oramsg $tst(stm) error]
+		list [string match ORA-* $err] [string match \{* $err]
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result {1 0}
     }
 
     cleanupTests

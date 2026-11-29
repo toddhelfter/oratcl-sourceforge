@@ -106,6 +106,24 @@ namespace eval ::tcl::test::oraparse {
 	-result {ORA-*}
     }
 
+    test oraparse-3.1 {oraparse: a missing sql string names only the command in the usage message} {
+	-constraints testoraparse
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oraparse $tst(stm)
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {wrong # args: should be "oraparse stm_handle sql_str"}
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::oraparse

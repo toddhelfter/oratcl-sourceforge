@@ -207,8 +207,8 @@ namespace eval ::tcl::test::oraplexec {
 			oraclose $stm
 			oralogoff $lda
 		}
-		-match regexp
-		-result {\{ORA-01008:.*\}}
+		-match glob
+		-result {ORA-01008:*}
 		-returnCodes {0}
 	}
 
@@ -244,15 +244,15 @@ namespace eval ::tcl::test::oraplexec {
 			catch {
 				oraplexec $stm $pls :my_result {} :in1 22 :in2 22
 			}
-			string equal \
-				[oramsg $stm error] \
-				[format "ORA-06550: line 1, column 45:\nPLS-00201: identifier 'ORATCL___TEST' must be declared"]
+			string match \
+				{ORA-06550:*PLS-00201: identifier 'ORATCL___TEST' must be declared*} \
+				[oramsg $stm error]
 		}
 		-cleanup {
 			oraclose $stm
 			oralogoff $lda
 		}
-		-result {0}
+		-result {1}
 		-returnCodes {0}
 	}
 

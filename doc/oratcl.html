@@ -195,8 +195,9 @@
 
      <B>oramsg</B> <I>handle</I> <I>option</I>
 
-          <I>all</I>       returns all values as a list  in  the  format
-                    {rc error rows peo ocicode sqltype}
+          <I>all</I>       returns all values as a single flat list in the
+                    format
+                    {rc error rows peo ocicode sqltype arraydml_errors}
 
           <I>rc</I>        returns the  result  code  of  the  last  OCI
                     library  function  called by Oratcl with this
@@ -248,6 +249,14 @@
           <B>Oramsg</B> raises a Tcl  error  if  the  <I>handle</I>  cannot  be
           located  in  the set of open statement-handles and con-
           nected logon-handle.
+
+          Each option returns the plain value, and <I>all</I> returns a
+          flat list.  Oratcl 5.0 and earlier wrapped every result in an
+          extra one-element list, so an error message containing spaces
+          came back in braces and <I>all</I> returned a list that held the
+          list of values.  Scripts that unwrapped a result with
+          <B>lindex</B> need that call removed.  Numeric values such as
+          <I>rc</I> and <I>rows</I> are unchanged.
 
 
      <B>oraparse</B> <I>statement</I>-<I>handle</I> <I>statement</I>-<I>text</I>

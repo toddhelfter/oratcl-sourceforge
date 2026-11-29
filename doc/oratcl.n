@@ -176,8 +176,8 @@ open.
 .B oramsg \fIhandle option\fR
 .RS .5i
 .IP \fIall\fR 1i
-returns all values as a list in the format
-{rc error rows peo ocicode sqltype}
+returns all values as a single flat list in the format
+{rc error rows peo ocicode sqltype arraydml_errors}
 .IP \fIrc\fR
 returns the result code of the last OCI library function called by Oratcl
 with this handle.  This code is a numeric value that often corresponds to
@@ -237,6 +237,14 @@ error code, and the sql error text.
 .RS .5i
 \fBOramsg\fR raises a Tcl error if the \fIhandle\fR cannot be located
 in the set of open statement-handles and connected logon-handle.
+.RE
+.sp
+.RS .5i
+Each option returns the plain value, and \fIall\fR returns a flat list.  Oratcl
+5.0 and earlier wrapped every result in an extra one-element list, so an error
+message containing spaces came back in braces and \fIall\fR returned a list that
+held the list of values.  Scripts that unwrapped a result with \fBlindex\fR need
+that call removed.  Numeric values such as \fIrc\fR and \fIrows\fR are unchanged.
 .RE
 .sp
 .TP
