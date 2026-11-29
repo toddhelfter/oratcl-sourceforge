@@ -135,11 +135,6 @@ Oralob_Init(Tcl_Interp *interp)
 		},
 		{
 			"::oratcl::oralob",
-			"script",
-			"oralob2c.tcl",
-		},
-		{
-			"::oratcl::oralob",
 			"oratcl_ok",
 			"0",
 		},

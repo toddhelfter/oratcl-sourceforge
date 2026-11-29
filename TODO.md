@@ -70,10 +70,12 @@ all depend on what becomes of the PL/SQL-wrapper commands and on fetching LONG a
   but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
   `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
   `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
-- [ ] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` are stale: the
-  generators target `tclsh8.4` and `$HOME/work/oratcl-head`, emit an older C layout than `generic/oralob.c` and
-  `generic/oralong.c` now have, and `library/oralob.tcl` has no `writeappend`. The C files are in effect hand
-  maintained. Delete the four files, or make one source of truth (Story 8 may replace `oralob` anyway)
+- [x] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` were stale: the
+  generators targeted `tclsh8.4` and `$HOME/work/oratcl-head`, emitted an older C layout than `generic/oralob.c` and
+  `generic/oralong.c` now have, and `library/oralob.tcl` had no `writeappend`, so the C files were in effect hand
+  maintained. **Deleted in 5.0.1**, together with the `::oratcl::oralob(script)` variable in `generic/oralob.c` that
+  named the generator; nothing built, installed or documented them. The Tcl source of `oralob` and `oralong` now lives
+  only in `generic/oralob.c` and `generic/oralong.c`
 - [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
   double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
   links (`table@link`); a view or synonym is the workaround. Revisit if users ask
