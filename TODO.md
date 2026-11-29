@@ -471,3 +471,26 @@ made yet — Todd wants to think it over):
    Tk's stub table at all introduces a real dependency that has to be explicitly guarded
    wherever it's used, not just deferred like options 1 and 2 get automatically from the
    current Tcl-level design.
+
+## Story 19: Modernize code standards and development process
+
+Raised during the `oraconfig.c` review for 5.0.1, which fixed that file (single option
+table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). What's
+left is project-wide, plus two `oraconfig` follow-ups:
+
+- [ ] Compiler warnings: build with `-Wall -Wextra` (currently `-Wall` only) and fix what
+  it reports; `generic/oraconfig.c` is already clean under `-Wall -Wextra -Wshadow -Wconversion`
+- [ ] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`)
+- [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
+  lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
+- [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
+  full suite against an Oracle Free container, the same edition as the `FREE` database
+  used for 26AI validation, so tests no longer only run by hand
+- [ ] Apply the `oraconfig.c` cleanups elsewhere: `goto common_exit` single-exit pattern,
+  `ckalloc`'d arrays whose size is known at compile time, hand-counted buffer sizes,
+  copy-pasted validation blocks, and the `CONST` macro (`oratypes.h`) in favor of `const`
+- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
+  library shouldn't write to stderr directly, route it through Tcl's channel/log API
+- [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
+  (the OCI client ignores the per-environment scope), while every other option is per
+  statement handle, so a handle-less, package-level setting may be a better home

@@ -9,9 +9,12 @@
 - Release Oratcl 5.0.1: the 5.0 release predates the Oracle 26AI validation fixes.
 - `generic/oratclInt.h`: `ORA_MSG_SIZE` raised from 1000 to 3072 (`OCI_ERROR_MAXMSG_SIZE2`) so Oracle 26AI error messages, which append a "Help: <url>" line, are not truncated.
 - `generic/oraconfig.c`, `generic/oradefs.h`: new `suppresserrorurl` option wrapping `OCI_ATTR_SUPPRESS_ERROR_URL` to turn the 26AI "Help: <url>" line off or on. The OCI client applies it process-wide, so it affects every logon, not just the statement handle used to set it. Setting it true raises a Tcl error on clients that lack the attribute.
+- `generic/oraconfig.c`: restructured around a single option table (`configOpts`) that drives reading, validation and setting. Fixes: `nullvalue` no longer leaks the previous value and now holds a proper reference; a multi-option `oraconfig` call validates every value before applying any, so a bad value leaves the statement unchanged; error messages now name the option and the allowed range (`oraconfig: option numbsize: expected integer between 1 and 4000 but got "abc"`). Behavior change: option names must now be given in full (`TCL_EXACT`); abbreviations such as `lobp` are rejected. Removed a dead `#if 0` bindsize check.
+- `generic/oratcl.c`, `generic/oratclExtern.h`: `Oratcl_ErrorMsg` takes `const char *` message arguments.
+- `tests/oraconfig.test` (new, registered in `tests/all.tcl`): tests for oraconfig, including `suppresserrorurl`.
 - `generic/oradefs.h`: audited against the Oracle Client 23.26 SDK headers: 561 of 573 `OCI*` macros match; `OCI_HTYPE_LAST`, `OCI_DTYPE_LAST`, `OCI_NON_BLOCKING` and `OCI_DIRPATH_INPUT_UNKNOWN` differ and five (`OCI_CACHE`, `OCI_NO_CACHE`, `OCI_KEEP_FETCH_STATE`, `OCI_STMT_SCROLLABLE_READONLY`, `OCI_ATTR_NO_CACHE`) are gone, but Oratcl's C code uses none of them, so no change was needed.
 - `tests/orabindexec.test`, `tests/oradesc.test`, `tests/oraparse.test`: fixes for Oracle 23c / 26AI behavior changes.
-- `tests/oramsg.test`: new tests; error matching tolerates a missing `ORA-` prefix and brace wrapping; new tests for `suppresserrorurl`.
+- `tests/oramsg.test`: new tests; error matching tolerates a missing `ORA-` prefix and brace wrapping.
 - `doc/oratcl.n`, `doc/oratcl.html`, `doc/Oratcl_Users_Guide_and_Reference.md`: document `suppresserrorurl`.
 - `doc/web/FAQ.html`: add a 26ai column to the version compatibility table.
 - `doc/web/CHANGELOG.html`: add a 5.0.1 summary.
