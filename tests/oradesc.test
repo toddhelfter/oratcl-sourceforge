@@ -59,7 +59,7 @@ namespace eval ::tcl::test::oradesc {
 		if {$cres} {
 			puts stderr "[string repeat - 70]"
 			puts stderr "[string trim $sql]"
-			puts stderr "[lindex [oramsg $stm error] 0]"
+			puts stderr "[oramsg $stm error]"
 			puts stderr "[string repeat - 70]\n"
 			testConstraint $obj false
 		} else {

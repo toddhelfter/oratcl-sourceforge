@@ -43,7 +43,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
 
     int oColsc;
     Tcl_Obj *oCols[OMSG_COLS];
-    Tcl_Obj *oResult;
 
     enum optindex { OPT_ALL, OPT_RC, OPT_ERR, OPT_ROW, OPT_PEO, OPT_FCD, OPT_SQL, OPT_ARRAY_DML };
 
@@ -83,8 +82,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
 
         StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
     }
-
-    oResult = Tcl_GetObjResult(interp);
 
     oColsc = 0;
     if (mode == OPT_ALL || mode == OPT_RC) {
@@ -145,10 +142,15 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
         }
     }
 
+    /*
+     * Set the result instead of appending to the current one. Appending made
+     * every value a one-element list, so a message with spaces came back as
+     * {ORA-00942: ...} and `all` as a list holding a single list.
+     */
     if (mode == OPT_ALL) {
-        Tcl_ListObjAppendElement(interp, oResult, Tcl_NewListObj(OMSG_COLS, oCols));
+        Tcl_SetObjResult(interp, Tcl_NewListObj(OMSG_COLS, oCols));
     } else if (oColsc > 0) {
-        Tcl_ListObjAppendElement(interp, oResult, oCols[0]);
+        Tcl_SetObjResult(interp, oCols[0]);
     }
 
     return TCL_OK;
