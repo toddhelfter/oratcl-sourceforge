@@ -285,7 +285,14 @@ pairs, but no binding will occur.
 When using the \fI-arraydml\fR option, each value should contain a list of
 values.  Each \fI:varname value\fR pair should have the same number of elements
 in their lists.  The \fBorabind\fR command will raise an error if they are not.
-The \fI-arraydml\fR option can only be used for updates and inserts.
+The \fI-arraydml\fR option can only be used for insert, update, delete and merge
+statements, and stays in effect for the statement until it is parsed again.
+.sp
+When \fBorabind\fR is called again on a statement that is already bound, it only
+replaces the values: every \fI:varname\fR must be one that the first call bound, and
+a value must fit in the \fIbindsize\fR the statement had when it was first bound.
+A \fI:varname\fR without a value is an error.  With \fI-arraydml\fR each call binds
+the lists again.
 .sp
 \fBOrabind\fR will return "0" when bindings are successful; 
 "1003" if a previous SQL has not been parsed with \fBoraparse\fR;

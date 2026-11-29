@@ -331,8 +331,14 @@ Oratcl
  	  contain  a  list  of values.  Each :varname  value pair
 	  should have the same number of elements in their lists.
 	  The <B>orabind</B> command will raise an error if they are not.
-	  The  <I>-arraydml</I>  option can only be used for updates and
-	  inserts.
+	  The  <I>-arraydml</I>  option can only be used for insert, update, delete and
+	  merge statements, and stays in effect for the statement until it is parsed again.
+
+	  When <B>orabind</B> is called again on a statement that is already bound, it only
+	  replaces the values: every :<I>varname</I> must be one that the first call bound, and
+	  a value must fit in the <I>bindsize</I> the statement had when it was first bound.
+	  A :<I>varname</I> without a value is an error.  With <I>-arraydml</I> each call binds
+	  the lists again.
 
           <B>Orabind</B> will return "0" when bindings  are  successful;
           "1003"  if a previous SQL has not been parsed with <B>ora-</B>

@@ -83,6 +83,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	  and a statement handle returns to ordinary mode when a new statement is parsed on it
 	* `oradesc` with no table name no longer crashes Tcl, a loop of synonyms is an error instead of a hang, and a
 	  synonym of a view or one whose target has a mixed-case name is now described
+	* `orabind`: rebinding a value longer than `bindsize` no longer crashes Tcl, a REF CURSOR from another logon handle is
+	  refused, `-arraydml` works for `DELETE` and `MERGE`, and binding new lists on a statement that already has them now
+	  uses the new lists. **Behavior change:** a `:name` with no value, or a rebind of a name that was never bound, is an error
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

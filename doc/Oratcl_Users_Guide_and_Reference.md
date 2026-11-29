@@ -102,6 +102,8 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **oradesc** is stricter and more reliable. It now requires exactly a logon handle and a table name; before, extra arguments were ignored and a missing table name crashed Tcl. A synonym chain is followed to the table or view at the end of it, including a synonym of a view and a target with a mixed-case name, and a loop of synonyms fails with ORA-01775 instead of never returning. oramsg after oradesc now reports only the last call, not the failed lookups that came before it.
 
+**orabind** is stricter, and several silent failures are now errors. A :name with no value after it is an error (before, the last name was dropped, and the statement then failed with ORA-01008 at oraexec, or ran with the old value). When a statement is bound again, every name must be one the first orabind bound; before, an unknown name was ignored. A value that does not fit the statement's bindsize is an error on a rebind, as it already was on the first bind. -arraydml now works for DELETE and MERGE as well as INSERT and UPDATE. Calling orabind -arraydml again on a statement now binds the new lists; in 5.0 it was ignored and the first lists ran again. The unicode option now binds correctly, but it is deprecated and the fetch side still does not work under Tcl 9, so use NLS_LANG=.AL32UTF8 instead.
+
 The text of several wrong # args messages also changed: they no longer repeat the arguments you passed, so a script that matches that text needs updating.
 
 Getting Started with Oratcl

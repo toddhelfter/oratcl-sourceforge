@@ -587,6 +587,23 @@ was never freed. Fixed, with 12 new tests. Not a bug, checked: the column descri
 8000 describes of a 100-column table). **Also look for:** `objc` checked with `<` when the code indexes
 `objv[n]`; a retry loop whose exit depends on the database eventually answering differently.
 
+Found in `orabind.c` (analyzers: three `-Wextra` warnings and a clang-tidy "garbage value" that pointed at a real
+uninitialized read; everything below came from reading, and all but the last four items were then reproduced live): a rebind copied the new value into the
+buffer with no length check, so a value longer than `bindsize` overflowed the heap and killed Tcl (the first bind
+checked, the rebind did not); the "cursor from the same login handle" test compared `StmPtr->logid` with
+`LogPtr->logid`, where `LogPtr` is derived from `StmPtr` (always equal), so it never fired -- it now compares the
+cursor's `logid`; the array DML check allowed only UPDATE and INSERT, and set `array_dml = 1` *before* the check, so a
+refused `-arraydml` left the statement stuck in array mode; a second `orabind -arraydml` hit `else if (!array_dml)` and
+did nothing, so `oraexec` ran the first lists again (rows inserted twice); an unbalanced name and a rebind of an unknown
+name were silently ignored; on a failed bind the columns were freed while the OCI bind handles still pointed at
+them; `arg_pcp_len` was read uninitialized in array mode; the `unicode` copy used `Tcl_GetUnicodeFromObj` (32-bit
+`Tcl_UniChar` in Tcl 9) as 16-bit `utext`; `OCI_ATTR_MAXDATA_SIZE` was set from a `ub2` (truncates above 32 K).
+A dead `Tcl_DecrRefCount` in the array callback would have been a double free (the column already releases the
+list). Fixed with 11 new tests. The three `oraplexec` tests that passed a trailing name with no value now omit it.
+**Also look for:** a check that compares a value with something derived from it; a flag set before the validation that
+can refuse it; a "first time only" branch that makes the repeat call do nothing; handles Oracle still holds after the
+memory behind them is freed.
+
 - [ ] `oralob.c` builds anonymous **PL/SQL blocks** from `-table` and `-column` with `%s`
   (`generic/oralob.c`, the `declare lob_loc ...; begin select %s into lob_loc from %s ...`
   templates), so an injected value runs arbitrary PL/SQL, not just a SELECT. Validate both
@@ -612,7 +629,7 @@ was never freed. Fixed, with 12 new tests. Not a bug, checked: the column descri
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **18 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **19 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -632,7 +649,7 @@ was never freed. Fixed, with 12 new tests. Not a bug, checked: the column descri
   - [x] `oraexec.c` (356)
   - [x] `oralob2.c` (376)
   - [x] `oradesc.c` (465)
-  - [ ] `orabind.c` (534)
+  - [x] `orabind.c` (534)
   - [ ] `oralob.c` (844)
   - [ ] `orainfo.c` (890)
   - [ ] `oralong.c` (903)
@@ -733,3 +750,46 @@ stay small and reviewable. The release that carries this work is to be decided t
 - [ ] Document the threading rules in the Users Guide and man page: one Oratcl interpreter per
   thread, logon and statement handles belong to the interpreter that created them and cannot
   be passed between threads, and each thread opens its own connections
+
+## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`)
+
+Tcl strings are UTF-8, but Oratcl hands them to OCI as raw bytes and lets the *client*
+character set decide what they mean. That set comes from `NLS_LANG`, and when `NLS_LANG` is
+unset the Oracle client falls back to `US7ASCII`, which was also the database default when
+Oratcl was first written. Oracle 26ai databases default to `AL32UTF8`, so the old default no
+longer matches. Found while reviewing `orabind.c` for 5.0.1.
+
+**What was seen (2026-11-29, Oracle 26ai `FREE`, Instant Client 23.26, `NLS_LANG` unset):**
+`orabind $s :a héllo` on `select :a from dual` returned `h??llo` (6 characters); the same
+script with `NLS_LANG=.AL32UTF8` returned `héllo` (5). `select userenv('language') from dual`
+reports `AMERICAN_AMERICA.AL32UTF8` either way, because it describes the database, not the
+client, so it does not show the problem. Any non-ASCII text silently becomes `?` unless the
+user knows to set `NLS_LANG`.
+
+- [ ] Decide the approach. Leading option: create the OCI environment in `Oratcl_Logon`
+  (`generic/oralogon.c`, the `OCI_EnvCreate` call) with `OCIEnvNlsCreate` and the UTF-8
+  character set ids (`OCI_UTF8ID`, 873) so Oratcl always talks UTF-8 to Oracle and ignores
+  `NLS_LANG`, since Tcl strings are UTF-8 anyway. Alternative: use UTF-8 only when `NLS_LANG`
+  is unset, so an explicit setting still wins. `OCIEnvNlsCreate` must be loaded the same way
+  as `OCIEnvCreate` (`DLSYM` in `generic/oratcl.c`, typedef in `generic/oratcl.h`)
+- [ ] Decide what the deprecated `oraconfig utfmode` and `unicode` options do afterwards.
+  `utfmode` converts a bound value with `Tcl_UtfToExternalDString` (the system encoding), which
+  is wrong once the client is UTF-8; `unicode` binds UTF-16 and is already deprecated.
+  **`unicode` is broken on the fetch side under Tcl 9**: with `oraconfig $s unicode 1`,
+  `select 'abc' from dual` returns `U+FFFD U+FFFD c`, because `oratcl.c` (around lines
+  1112-1160 and 1371) reads Oracle's 16-bit `utext` as Tcl's `Tcl_UniChar`, which is 32 bits
+  wide in Tcl 9 (`typedef int Tcl_UniChar`). The bind side was fixed in 5.0.1 (`orabind.c` now
+  converts with `Tcl_UtfToChar16DString`); the simplest fix for the fetch side is to remove
+  the option, since it is deprecated
+- [ ] Check every place that converts text on the way in or out: `orabind.c`, `orafetch.c`
+  and the column buffers, `oraexec.c` (array DML passes the Tcl UTF-8 bytes unconverted),
+  `oralong.c`, `oralob.c` and `oralob2.c` (`oralob2` counts CLOB characters, so it depends on
+  the client character set), and the error text from `OCIErrorGet`
+- [ ] Byte versus character lengths: with a multi-byte client character set a `VARCHAR2(10)`
+  column can need up to 40 bytes, so check the fetch buffer sizes (`orafetch`, `oracols`)
+  and `bindsize`
+- [ ] Tests that put non-ASCII text through bind, fetch, CLOB and error messages; they must not
+  depend on the caller's `NLS_LANG`
+- [ ] Document it in the Users Guide and man page, and in the "Upgrading to Oratcl 5.0.x"
+  section as a behavior change (CLAUDE.md rule), because a script written against a
+  single-byte client character set will now see UTF-8
