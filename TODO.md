@@ -761,8 +761,6 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   the things it releases have been acquired (`orabindexec.c` did, and crashed), and (b)
   where the label only does `return tcl_return;` (as in most of the small files) prefer a
   plain `return`
-- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
-  library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
   (the OCI client ignores the per-environment scope), while every other option is per
   statement handle, so a handle-less, package-level setting may be a better home —
@@ -870,6 +868,8 @@ user knows to set `NLS_LANG`.
   `U+FFFD U+FFFD c` and a bound `h\u00e9llo` arrived as `h`. **Both are fixed in 5.0.1** (they now convert with
   `Tcl_UtfToChar16DString`/`Tcl_Char16ToUtfDString`, and a test round-trips `h\u00e9llo \u2603`), so the option works again; whether
   to keep it, given that it is deprecated and a UTF-8 client makes it unnecessary, is still open
+- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
+  library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Check every place that converts text on the way in or out: `orabind.c`, `orafetch.c`
   and the column buffers, `oraexec.c` (array DML passes the Tcl UTF-8 bytes unconverted),
   `oralong.c`, `oralob.c` and `oralob2.c` (`oralob2` counts CLOB characters, so it depends on
