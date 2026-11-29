@@ -642,10 +642,11 @@ write loop (round trips at every size around 1, 2 and 3 pieces, for LONG and LON
 **Also look for:** a result code that is a normal *continue* signal (`OCI_NEED_DATA`) being handled as an error;
 user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'`.
 
-- [ ] **`orafetch` silently truncates `LONG` and `LONG RAW` to `longsize`** (default 40960 bytes): found while answering
-  whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up to
-  `longsize` -- but a 100,000-character LONG came back as exactly 40,960 characters with no error. Either raise an error
-  when the value is longer than `longsize`, or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
+- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
+  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
+  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
+  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
+  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
   `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
   `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
 Found in `oratcl.c` part 1 (setup and lifecycle code; analyzers: unused parameters, wide multiplications, a `sizeof` of a
@@ -663,6 +664,26 @@ running a test (a stale table from my own interrupted probe run showed it). Fixe
 a test harness that can exit 0 without having run anything. **Note for part 2:** `Oratcl_ColDescribe` allocates the LOB
 `valuep` buffer without zeroing it, and `Oratcl_ColFree` now frees the locator in every slot that is not NULL, so part 2 must
 zero that buffer (or a failed descriptor allocation frees garbage).
+
+Found in `oratcl.c` part 2 (the column code: `Oratcl_ColAppend`, `Oratcl_ColDescribe`, `Oratcl_Cols`, `Oratcl_Attributes`;
+analyzers: sign and widening warnings, two variable scopes, and clang-tidy null-dereference warnings that were false positives
+on a path `Oratcl_ColAlloc` already guarded). **Reproduced live:** `BINARY_FLOAT` and `BINARY_DOUBLE` were fetched into a buffer
+of their *storage* size (4 and 8 bytes) although their text is longer, so `1.5` came back as `1.5E` and `2.25` as `2.25E+00`,
+silently; a BLOB fetched with `orafetch` was built with `strlen`, so a value starting with a NUL byte was empty and any NUL cut
+it short; the `unicode` option returned half of every value under Tcl 9 (`Tcl_UniChar` is 32 bits). **By reading:** every
+error return in `Oratcl_ColAppend` leaked the result list and the LOB buffer, and none set a message (`orafetch` raised an error
+with an empty text; `oraexec` checked only `== -1`); the results of `Tcl_ObjSetVar2` were ignored, so `-datavariable` naming an
+array "succeeded"; `Oratcl_ColDescribe` allocated the LOB locator slots without zeroing them and did not give them to the
+column until after the allocation loop, so a failure freed garbage and leaked the locators made so far; every early `return -1`
+leaked the column list; `(longsize + 1) * fetchrows` was computed in `int`, so a large `longsize` with a large `fetchrows`
+under-allocated the fetch buffer (`longsize` goes up to 2147483647); a statement with no columns would have been freed and
+then stored in `col_list` (use after free; not reachable today, since only SELECT statements are described);
+`Oratcl_Cols` appended to the interpreter's shared result object. **Checked and correct:** multi-byte CLOBs larger than
+`lobpsize` (100,000 two-byte characters at `lobpsize` 1000), and LOB columns with `fetchrows` 5. Not changed:
+`oracols $stm` without an option returns the names (`mode = 1`), not `all`; the `longsize` cap (see the item below).
+Fixed, with 6 new tests in `tests/orafetch.test`, four of which fail on the old code. **Also look for:** a buffer sized from
+a type's *storage* size where the *text* form is what is fetched; a C string function (`strlen`, `strcpy`) applied to binary
+data; arithmetic on `int` sizes that are multiplied before they are widened.
 
 - [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
   in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
@@ -694,7 +715,7 @@ zero that buffer (or a failed descriptor allocation frees garbage).
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **22 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **23 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -718,12 +739,12 @@ zero that buffer (or a failed descriptor allocation frees garbage).
   - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
   - [x] `orainfo.c` (890)
   - [x] `oralong.c` (903; embedded Tcl kept as data between `clang-format off`/`on`)
-  - [ ] `oratcl.c` (1769): **part 1 of 2 done** (formatted; setup and lifecycle code: library loading, `Oratcl_Init`,
-    `Oratcl_Delete`, `Oratcl_Checkerr`, `Oratcl_ColAlloc`/`ColFree`); part 2 is the column code
-    (`Oratcl_ColAppend`, `Oratcl_ColDescribe`, `Oratcl_Cols`, `Oratcl_Attributes`), after which the file goes into `LINT_FILES`
-- [ ] Compiler warnings: the files ticked above are clean under `-Wall -Wextra` (`make lint`
-  checks this); once every file is, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to
-  `-Wall -Wextra`
+  - [x] `oratcl.c` (1769; done in two parts: setup and lifecycle code, then the column code)
+- [ ] Compiler warnings: **every one of the 23 `generic/*.c` files is now clean under `-Wall -Wextra`** (checked
+  2026-11-29, and `make lint` checks 22 of them with `-Wshadow` too). The remaining step is to build with `-Wextra`: it
+  cannot be done in `Makefile.in`, because `CFLAGS_WARNING` is substituted from the shared TEA macro (`tclconfig/tcl.m4`,
+  `-Wall`, and empty for a non-GCC compiler). Add `-Wextra` when `$GCC = yes` in `configure.in` and regenerate
+  `configure`
 - [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
   **done** (see above); both run through `make lint`
 - [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
@@ -842,12 +863,11 @@ user knows to set `NLS_LANG`.
 - [ ] Decide what the deprecated `oraconfig utfmode` and `unicode` options do afterwards.
   `utfmode` converts a bound value with `Tcl_UtfToExternalDString` (the system encoding), which
   is wrong once the client is UTF-8; `unicode` binds UTF-16 and is already deprecated.
-  **`unicode` is broken on the fetch side under Tcl 9**: with `oraconfig $s unicode 1`,
-  `select 'abc' from dual` returns `U+FFFD U+FFFD c`, because `oratcl.c` (around lines
-  1112-1160 and 1371) reads Oracle's 16-bit `utext` as Tcl's `Tcl_UniChar`, which is 32 bits
-  wide in Tcl 9 (`typedef int Tcl_UniChar`). The bind side was fixed in 5.0.1 (`orabind.c` now
-  converts with `Tcl_UtfToChar16DString`); the simplest fix for the fetch side is to remove
-  the option, since it is deprecated
+  `unicode` was broken under Tcl 9 on both sides: `oratcl.c` and `orabind.c` read and wrote Oracle's 16-bit `utext` as Tcl's
+  `Tcl_UniChar`, which is 32 bits wide in Tcl 9 (`typedef int Tcl_UniChar`), so `select 'abc' from dual` returned
+  `U+FFFD U+FFFD c` and a bound `h\u00e9llo` arrived as `h`. **Both are fixed in 5.0.1** (they now convert with
+  `Tcl_UtfToChar16DString`/`Tcl_Char16ToUtfDString`, and a test round-trips `h\u00e9llo \u2603`), so the option works again; whether
+  to keep it, given that it is deprecated and a UTF-8 client makes it unnecessary, is still open
 - [ ] Check every place that converts text on the way in or out: `orabind.c`, `orafetch.c`
   and the column buffers, `oraexec.c` (array DML passes the Tcl UTF-8 bytes unconverted),
   `oralong.c`, `oralob.c` and `oralob2.c` (`oralob2` counts CLOB characters, so it depends on

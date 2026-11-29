@@ -67,6 +67,95 @@ namespace eval ::tcl::test::orafetch {
 		-result {wrong # args: should be "orafetch statement-handle ?options ...?"}
 	}
 
+	# helper: run a query on a new statement and return its first row (a list)
+	proc fetch_row {sql {config {}}} {
+		set lda [oralogon $::ora_constr]
+		set stm [oraopen $lda]
+		foreach {opt val} $config {
+			oraconfig $stm $opt $val
+		}
+		oraparse $stm $sql
+		oraexec $stm
+		orafetch $stm -datavariable row
+		oraclose $stm
+		oralogoff $lda
+		return $row
+	}
+
+	test orafetch-3.0 {orafetch: BINARY_FLOAT and BINARY_DOUBLE are not truncated} {
+		-body {
+			set row [fetch_row {select to_binary_float(1.5) f, to_binary_double(-2.25) d,
+				to_binary_float(1.17549435E-38) tiny from dual}]
+			list [expr {[lindex $row 0] == 1.5}] [expr {[lindex $row 1] == -2.25}] \
+			     [expr {[lindex $row 2] > 0 && [lindex $row 2] < 1e-37}]
+		}
+		-result {1 1 1}
+	}
+
+	test orafetch-3.1 {orafetch: a BLOB keeps its NUL and high bytes} {
+		-body {
+			set row [fetch_row {select to_blob(hextoraw('00FF10800A')) b from dual}]
+			binary scan [lindex $row 0] H* hex
+			set hex
+		}
+		-result {00ff10800a}
+	}
+
+	test orafetch-3.2 {orafetch: an empty BLOB and a NULL BLOB} {
+		-body {
+			set row [fetch_row {select empty_blob() e, to_blob(cast(null as raw(1))) n from dual}]
+			list [string length [lindex $row 0]] [string length [lindex $row 1]]
+		}
+		-result {0 0}
+	}
+
+	test orafetch-3.3 {orafetch: a CLOB larger than lobpsize is read in pieces} {
+		-body {
+			set row [fetch_row {select to_clob(rpad('x', 4000, 'x')) || to_clob(rpad('y', 4000, 'y')) c from dual} \
+				{lobpsize 1000}]
+			string length [lindex $row 0]
+		}
+		-result {8000}
+	}
+
+	test orafetch-3.4 {orafetch: unicode mode returns the text, not half of it} {
+		-body {
+			# the UTF-16 path does not depend on the client's NLS_LANG
+			set text "h\u00e9llo \u2603"
+			set lda [oralogon $::ora_constr]
+			set stm [oraopen $lda]
+			oraconfig $stm unicode 1
+			oraparse $stm {select :v v, 'abc' a, null n from dual}
+			orabind $stm :v $text
+			oraexec $stm
+			orafetch $stm -datavariable row
+			oraclose $stm
+			oralogoff $lda
+			list [expr {[lindex $row 0] eq $text}] [lindex $row 1] [string length [lindex $row 2]]
+		}
+		-result {1 abc 0}
+	}
+
+	test orafetch-3.5 {orafetch: -datavariable that names an array is an error} {
+		-setup {
+			array set fetch_arr {a 1}
+		}
+		-body {
+			set lda [oralogon $::ora_constr]
+			set stm [oraopen $lda]
+			oraparse $stm {select 1 from dual}
+			oraexec $stm
+			set rc [catch {orafetch $stm -datavariable fetch_arr} msg]
+			oraclose $stm
+			oralogoff $lda
+			list $rc [string match {*array*} $msg]
+		}
+		-cleanup {
+			array unset fetch_arr
+		}
+		-result {1 1}
+	}
+
 	oraroll $::ora_lda
 
         cleanupTests
