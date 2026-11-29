@@ -10,7 +10,6 @@
  *
  */
 
-
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
@@ -22,7 +21,7 @@
  *    usage: oraautocom lda_handle on|off
  *
  *    results:
- *	null string
+ *    null string
  *      TCL_OK - auto commit set on or off
  *      TCL_ERROR - wrong # args, or handle not opened,
  *----------------------------------------------------------------------
@@ -31,40 +30,35 @@
 int
 Oratcl_Autocom(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
-	OratclState	*OratclStatePtr = (OratclState *) clientData;
-	Tcl_HashEntry	*logHashPtr;
-	OratclLogs	*LogPtr;
+    OratclState *OratclStatePtr = (OratclState *) clientData;
+    Tcl_HashEntry *logHashPtr;
+    OratclLogs *LogPtr;
 
-	int		boolval;
-	int		tcl_return = TCL_OK;
+    int boolval;
+    int tcl_return = TCL_OK;
 
-	if (objc < 3) {
-		Tcl_WrongNumArgs(interp, objc, objv, "lda_handle on|off");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    if (objc < 3) {
+        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle on|off");
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
 
-	logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash,
-				       Tcl_GetStringFromObj(objv[1], NULL));
+    logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
-	if (logHashPtr == NULL) {
-		Oratcl_ErrorMsg(interp,
-				objv[0],
-				": lda_handle ",
-				objv[1],
-				" not valid");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    if (logHashPtr == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
 
-	LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
+    LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
 
-	Tcl_GetBooleanFromObj(interp, objv[2], &boolval);
-	LogPtr->autocom = boolval;
+    Tcl_GetBooleanFromObj(interp, objv[2], &boolval);
+    LogPtr->autocom = boolval;
 
-	Tcl_SetObjResult(interp, Tcl_NewIntObj(boolval));
+    Tcl_SetObjResult(interp, Tcl_NewIntObj(boolval));
 
 common_exit:
 
-	return tcl_return;
+    return tcl_return;
 }
