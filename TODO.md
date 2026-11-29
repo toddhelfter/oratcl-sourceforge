@@ -277,170 +277,6 @@ succeed — see Story 7). Only Linux/WSL2 has run the *full* `tests/all.tcl` sui
 - [ ] Once both are running, update the top-of-file test status line to reflect combined
   pass/fail counts across all three platforms
 
-## Story 16: Update and version-control the `oratcl.sourceforge.net` project website
-
-`oratcl.sourceforge.net` is SourceForge's separate "Project Web" static-hosting service
-(distinct from the Files area and from this git repo) — content is uploaded via
-SFTP/SCP/rsync to `web.sourceforge.net:/home/project-web/oratcl/htdocs/`. It's badly
-stale: the homepage still says "LATEST VERSION: ORATCL 4.5" (2009), and `manpage.html` is
-the man2html-converted man page for Oratcl 4.4 (2006) — neither reflects the 5.0 work
-(Tcl 9, Oracle 23c, `oralob2`, etc.). None of this site's HTML sources (`index.html`,
-`changelog.html`, `manpage.html`) currently live in this repo, so there's no
-version-controlled way to regenerate or diff them; only `doc/FAQ.html` and `doc/oratcl.html`
-(the current 5.0 man page, man2html-converted from `doc/oratcl.n`) exist here, and it's
-unclear whether `doc/FAQ.html` matches what's actually live on the site.
-
-- [x] Pull down the current live site content (`index.html`, `changelog.html`, any other
-  pages/images referenced in its sub-menu) and add it to the repo (e.g. under a new
-  `doc/web/` directory) so it's version-controlled going forward — **done**: pulled via
-  SFTP into `doc/web/`, renamed to match repo conventions (`manpage.html` → `oratcl.html`,
-  `changelog.html` → `CHANGELOG.html`, `OraTcl_Users_Guide_and_Reference.pdf` →
-  `Oratcl_Users_Guide_and_Reference.pdf`), `css/` and `images/` (including `backgrounds/`)
-  carried over as-is
-- [x] Update `index.html`'s "latest version" banner and body text for 5.0 (Tcl 9 port,
-  Oracle 23c compatibility, new `oralob2` command, security hardening — see `CHANGELOG.md`)
-  — **done**, also fixed dead links (`wiki.tcl.tk` → `wiki.tcl-lang.org`), repointed
-  bug/feature links at SourceForge Tickets, added a GitHub repo link
-- [x] Regenerate `manpage.html` from the current `doc/oratcl.n`/`doc/oratcl.html` (5.0,
-  includes `oralob2`) instead of the stale 4.4 version — **done**, `doc/web/oratcl.html`
-  wraps the already-current `doc/oratcl.html` body in the site's nav/CSS template
-- [x] Verify `doc/FAQ.html` is current and republish it; update `changelog.html` to point
-  at/mirror `CHANGELOG.md` — **done**: the live FAQ.html (pulled from the server) turned
-  out to be more current than the in-repo `doc/FAQ.html` despite an older `$Id` tag
-  (confirms the site was hand-edited post-2009 without keeping that tag in sync) — used it
-  as the baseline, added a Tcl 9/Oracle 23c/5.0 row to the compatibility matrix, and fixed
-  several dead/stale links (old CVS, SourceForge forum/bugs/patch URLs, bad email
-  addresses). `CHANGELOG.html` now opens with a 5.0/4.6 summary linking to the full
-  `CHANGELOG.md` on GitHub, with the original 4.5-and-earlier log preserved below.
-- [x] Publish the updated site via SFTP/SCP/rsync per SourceForge's Project Web docs
-  (`sftp <user>@web.sourceforge.net`, upload to `/home/project-web/oratcl/htdocs/`) —
-  **done**: [`doc/web/deploy.sh`](doc/web/deploy.sh) removes the old stale filenames and
-  uploads the renamed content via `sftp`
-- [x] Post-publish visual pass (prompted by live screenshots of the deployed site on a
-  widescreen monitor) — **done**:
-  - The original CSS pinned `#header`/`#content` to 720/750px, leaving huge empty margins
-    on widescreen displays; widened to `width:94%; max-width:1600px` (sidebar/mainbar
-    split is margin-based, not percentage-based, so this didn't require touching that math)
-  - Added `<meta name="viewport">` to all four pages (was missing entirely), bumped base
-    font-size from `0.74em` to `1em`, added a `@media (max-width:700px)` breakpoint to
-    stack the sidebar below mainbar instead of overflowing on narrow viewports, and
-    removed `index.html`'s defunct W3C XHTML validator badge
-  - A follow-up `max-width:75ch` added to `#mainbar p` for readability was reverted after
-    a live screenshot showed it mismatched against the full-width `<h1>` heading
-    underlines — confirmed looking right afterward and redeployed
-- [ ] Decide whether to keep this a manual per-release publish step, or automate it (e.g.
-  a GitHub Actions step triggered on release, alongside Story 4's GitHub→SourceForge
-  Files sync)
-
-## Story 17: Validate Oratcl 5.0 against Oracle 26AI
-
-Oracle 26AI has just been released. We already track Oracle 12c/19c/21c/23c compatibility
-(4.6/5.0, per the FAQ's compatibility matrix) — need to confirm 5.0 also works against
-this newest release, download the [Instant Client](https://www.oracle.com/database/technologies/instant-client/downloads.html)
-for it, and update the compatibility matrix/docs accordingly.
-
-- [x] Run Oratcl 5.0's live-database test suite (`make test`) against a live Oracle 26AI
-  server — **done**, from WSL2/Ubuntu (Tcl 9.1.0) using the existing Oracle 23c Instant
-  Client (23.26) against a remote 26AI (`FREE`) database — confirms the existing 23c
-  client is forward-compatible with a 26AI server; no new Instant Client download was
-  actually needed for this pass. Nearly everything passed; two pre-existing tests broke
-  due to 26AI wording/behavior changes, not build or connectivity issues:
-  - `oradesc-2.0`/`oradesc-2.1` (`tests/oradesc.test`): 26AI capitalizes the error text —
-    `ORA-04043: Object ... does not exist` (capital `O`) vs. the lowercase `object` the
-    regexes still expect. Needs a test fix (case-insensitive match or updated literal).
-  - `oraparse-2.1` (`tests/oraparse.test`): the second bad-SQL case
-    (`select * from oratcl___tests v_number = 0`) now raises `ORA-03048` ("SQL reserved
-    word '=' is not syntactically valid...") instead of the `ORA-00933` ("SQL command not
-    properly ended") a 23c-era server reports for the same statement — a genuine
-    server-side parser behavior change in 26AI, not an Oratcl bug. Also reconfirmed the
-    existing `# TMH` note in that test: `oraparse` still requires wrapping in `catch` to
-    get a usable return code instead of raising a bare Tcl error, which the test works
-    around rather than exercises.
-  - `orabindexec-1.4` ("too few bind values") newly **fails** against 26AI: binding only
-    2 of 3 `:varname` placeholders now returns `0` (success) instead of raising
-    `ORA-01008: not all variables bound` — looks like a real behavior change (either in
-    26AI's OCI parse/bind validation, or a latent Oratcl bug this exposes) and needs
-    investigation in `generic/orabindexec.c`/`generic/orabind.c`, not just a test update.
-  - Also noted in passing: `generic/oratcl.c`'s `Oratcl_Checkerr` allocates a fixed
-    `ORA_MSG_SIZE` (1000 bytes, `generic/oratclInt.h`) buffer for `OCIErrorGet` — 26AI
-    error messages now append a `Help: https://docs.oracle.com/error-help/db/ora-NNNNN/`
-    line, making messages meaningfully longer than older Oracle versions produced; worth
-    checking whether any real-world message now gets silently truncated by that fixed
-    buffer (`OCIErrorGet` gives no truncation indication) and bumping it if so.
-- [x] Fix `tests/oradesc.test`'s `oradesc-2.0`/`-2.1` expected-error text for 26AI's
-  capitalized `Object` wording — **done**: switched both from `-match regexp` to
-  `-match glob` with the literal (now correctly-cased) `Object` text plus a trailing `*`
-  to tolerate 26AI's appended `Help: ...` URL line, rather than reaching for a
-  case-insensitive regex — a direct string/glob comparison is simpler and was all that
-  was actually needed here
-- [x] Decide how to handle `oraparse.test`'s version-dependent error codes (`ORA-00933`
-  on older servers vs. `ORA-03048` on 26AI for the same malformed SQL) — **done**: split
-  the old `tst(1)`/`tst(2)` loop (one test asserting an exact list of hardcoded codes)
-  into two separate tests, `oraparse-2.1`/`oraparse-2.2`, one SQL string each, each
-  asserting only `-returnCodes {1}` and `-match glob -result {ORA-*}` — no exact code or
-  wording pinned down, since that's the server's business, not Oratcl's. Along the way,
-  found the `catch` wrapping (and the `# TMH` comment claiming it was needed) was already
-  stale: `generic/oraparse.c` has returned `TCL_ERROR` directly on a bad `OCI_StmtPrepare`
-  since before this investigation, so both new tests call `oraparse` directly with no
-  `catch`. Exact rc/error-text self-consistency is now covered separately in the new
-  `oramsg.test` (below), which doesn't depend on which specific code a given server
-  version assigns to a given malformed statement either.
-- [x] Investigate the `orabindexec-1.4` regression (too-few-bind-values no longer errors)
-  against 26AI — **done (5.0.1): not an Oratcl bug, Oracle behavior; the tests are fixed and no longer skipped.**
-  Reproduced on the live 26ai `FREE` database: the *first* execute of a SELECT whose text was just
-  hard-parsed, with a placeholder left unbound, returns success; every later execute of the same cursor (the same
-  handle, a new handle, or another session) raises `ORA-01008`. `oraparse` describes a SELECT with
-  `OCI_DESCRIBE_ONLY` before it is executed, and **a 40-line plain OCI program does the same**: with a
-  `OCI_DESCRIBE_ONLY` execute first, the first `OCIStmtExecute` of a new SQL text succeeds and the next two sessions
-  fail; without the describe-only call all three fail. The old test only passed on earlier servers, and on 26ai it
-  depended on whether another test had already hard-parsed the text. `orabindexec-1.4`/`-1.5` now give the
-  statement a unique text and run it once with every value bound before running it with one missing, so they pass
-  whatever is in the shared pool (suite: 285 tests, 0 skipped; three consecutive runs). Practical effect for
-  scripts: on 26ai a missing bind value in the *first* run of a new SELECT may not be reported; the next run is.
-  The old `knownBug_orabindexec14` constraint is gone. Whether `orabindexec` should be retired is still open (it is
-  legacy Oratcl 2.x syntax, superseded by `orabind`/`oraexec` and `oraplexec`)
-- [x] Check whether `ORA_MSG_SIZE` (`generic/oratclInt.h`, 1000 bytes at the time) needs to
-  be increased given 26AI's longer `Help:`-URL-suffixed error messages, and confirm
-  `Oratcl_Checkerr` doesn't need to handle/detect truncation — **done**: bumped
-  `ORA_MSG_SIZE` to Oracle's own `OCI_ERROR_MAXMSG_SIZE2` (3072 bytes, added as a new
-  constant in `generic/oratclInt.h`), matching Oracle's documented recommendation for
-  buffers passed to `OCIErrorGet()` since 26AI's `Help:` URL suffix was introduced.
-  `Oratcl_Checkerr` itself doesn't need a code change — 3072 bytes is large enough in
-  practice, and the existing code already just takes whatever `OCIErrorGet()` returns
-- [x] Add a Tcl-level switch for the 26AI `Help:` URL suffix (`OCI_ATTR_SUPPRESS_ERROR_URL`, the same effect as the
-  `ORA_SUPPRESS_ERROR_URL` environment variable), since some callers may want the shorter message back, or match on
-  exact error text the way `tests/oradesc.test`/`oraparse.test` do — **done** for 5.0.1 as
-  `oraclient suppresserrorurl ?bool?` (first built as `oraconfig $stm suppresserrorurl`, then moved: the OCI client
-  applies the attribute **process-wide** even when it is set on one logon's environment handle, so a per-handle
-  `oraconfig` option was the wrong home). `oralogon` applies the setting before it attaches, so it also covers the
-  errors of `oralogon` itself (ORA-01017). Tests are in `tests/oraclient.test`; docs in the man page and the Users
-  Guide. Tested against live 26AI (`FREE`): the `Help:` line appears by default and is dropped when set, and the
-  environment variable gives the same result. Setting it true raises a Tcl error on a client that lacks the
-  attribute; setting it false is a silent no-op there
-
-- [x] Consider moving the bad-SQL/error-message tests out of `oraparse.test` into a
-  dedicated `oramsg.test`, since they're really exercising `oramsg`'s error reporting more
-  than `oraparse` itself — **done**: added `tests/oramsg.test` (registered in
-  `tests/all.tcl`), asserting self-consistency rather than hardcoded codes — `rc` is a
-  positive integer, the numeric prefix embedded in `error`'s `ORA-NNNNN:` text matches
-  `rc` regardless of which code it is, `all`'s first two elements agree with the `rc`/
-  `error` single-option accessors, and `rc`/`error` reset to `0`/`{}` after a subsequent
-  successful parse on the same statement handle
-- [x] Note any OCI-level incompatibilities or deprecations introduced in 26AI that affect
-  `generic/oradefs.h`'s type/constant definitions (same category of work as the 23c SDK
-  updates already done) — **done**: compared every `OCI*` macro in `generic/oradefs.h`
-  (573) against the Oracle Client 23.26 SDK headers. 561 match. Four differ
-  (`OCI_HTYPE_LAST` 29→40, `OCI_DTYPE_LAST` 86→87, `OCI_NON_BLOCKING` `0x40`→`0x80000000`,
-  `OCI_DIRPATH_INPUT_UNKNOWN` `0x04`→`0x08`) and five no longer exist
-  (`OCI_CACHE`, `OCI_NO_CACHE`, `OCI_KEEP_FETCH_STATE`, `OCI_STMT_SCROLLABLE_READONLY`,
-  `OCI_ATTR_NO_CACHE`). None of the nine is referenced by any `generic/*.c` file, so no
-  code change was needed; `OCI_ATTR_SUPPRESS_ERROR_URL` (676) was added for the new option
-- [x] Once verified, add a 26AI column to the compatibility matrix in `doc/web/FAQ.html`
-  (and the in-repo `doc/FAQ.html` if still tracked separately) and mention it in
-  `CHANGELOG.md`/`doc/web/CHANGELOG.html` — **done** for 5.0.1: `doc/web/FAQ.html` has a
-  `26ai` column (Tcl 9 → Oratcl 5.0.1; Tcl 8.4–8.6 left `Unknown` since only Tcl 9.1 was
-  tested against 26AI). `doc/FAQ.html` has no matrix, so it needed no change
-
 ## Story 20: Thread safety for Tcl 9 (high priority)
 
 Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
@@ -662,3 +498,33 @@ whoever does them, from running the suite many times during it:
 - [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
   full suite against an Oracle Free container, the same edition as the `FREE` database
   used for 26AI validation, so tests no longer only run by hand
+
+## Story 24: Oratcl 5.0.2
+
+The next patch release. Two items so far.
+
+- [ ] **Retire `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
+  syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
+  Tcl libraries calls it (`generic/orabindexec.c` is a thin wrapper around `Oratcl_Bind` and `Oratcl_Exec`).
+  To do:
+  - remove `generic/orabindexec.c`, its entry in the command table (`generic/oratcl.c`), the declaration in
+    `generic/oratcl.h`, `configure.in`/`configure` (`TEA_ADD_SOURCES`), `LINT_FILES` in `Makefile.in`, and
+    `tests/orabindexec.test` (and its line in `tests/all.tcl`); keep the `orabind` + `oraexec` coverage, and check that
+    the 26ai "first execute of a new SELECT" note in `tests/orabindexec.test` is still covered somewhere (the
+    behavior is Oracle's, see CHANGELOG 5.0.1);
+  - remove it from the man page and its HTML copies, and from the Users Guide (the command reference, the `bindsize`,
+    `utfmode` and `longsize` option text that names it, the `oralob` example near the end and the history note can stay as
+    history), pointing at `orabind` + `oraexec` and `oraplexec` instead;
+  - this is a **behavior change**: record it in the CHANGELOG, the Users Guide "Upgrading to ..." section and the man
+    page (CLAUDE.md), with the replacement for each form (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2`
+    then `oraexec $s`; `-commit` becomes `oraexec $s -commit`);
+  - decide whether to deprecate first (a warning in 5.0.2, removal in 5.1) or to remove outright, and check the users
+    in `ADOPTERS.md` for use of the command before removing it
+- [ ] **Deploy the website from GitHub Actions** (this is what remained of the old Story 16: the site is published by
+  hand with `doc/web/deploy.sh <user>`, which prompts for a SourceForge password). Add a workflow that uploads
+  `doc/web/` (and the Users Guide PDF) when a release is published or `doc/web/` changes on `main`, alongside the
+  GitHub-to-SourceForge file sync. Needs a SourceForge deploy key (the maintainer's key is not registered with
+  SourceForge today: key login to `web.sourceforge.net` is refused), stored as a repository secret; never in the
+  repository. The workflow should also run `doc/guide2pdf.py` so the PDF on the site matches the release, and should
+  mind the CDN cache (the old PDF stayed in the cache for up to a day, `max-age=86400`). A first workflow in `.github/`
+  is also what Story 23 (CI) needs, so decide the layout together
