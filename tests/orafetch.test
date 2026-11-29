@@ -36,6 +36,37 @@ namespace eval ::tcl::test::orafetch {
 		set rc
 	} {0}
 
+	test orafetch-2.1 {orafetch: an option without its argument is an error} {
+		-body {
+			orafetch $::ora_cur -datavariable
+		}
+		-returnCodes error
+		-result {orafetch: option -datavariable requires an argument}
+	}
+
+	test orafetch-2.2 {orafetch: a repeated option uses the last value} {
+		-setup {
+			unset -nocomplain first second
+			orasql $::ora_cur {select v_number from oratcl___tests where v_number = 0}
+		}
+		-body {
+			orafetch $::ora_cur -datavariable first -datavariable second
+			list [info exists first] [expr {[info exists second] ? $second : {}}]
+		}
+		-cleanup {
+			unset -nocomplain first second
+		}
+		-result {0 0}
+	}
+
+	test orafetch-2.3 {orafetch: no arguments names only the command in the usage message} {
+		-body {
+			orafetch
+		}
+		-returnCodes error
+		-result {wrong # args: should be "orafetch statement-handle ?options ...?"}
+	}
+
 	oraroll $::ora_lda
 
         cleanupTests

@@ -19,7 +19,7 @@
  *
  * Oratcl_Open --
  *    Implements the oraopen command:
- *    usage: oralogon lda_handle
+ *    usage: oraopen lda_handle
  *
  *    results:
  *    stm_handle
@@ -41,22 +41,18 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     sword rc;
     int new;
-    char buf[25];
-
-    int tcl_return = TCL_OK;
+    char buf[48];
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle");
+        return TCL_ERROR;
     }
 
     logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (logHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
@@ -66,15 +62,14 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     /* generate an lda name and put it in the hash table. */
     OratclStatePtr->stmid++;
-    sprintf(buf, "%s.%d", logHashKey, OratclStatePtr->stmid);
+    (void) snprintf(buf, sizeof(buf), "%s.%d", logHashKey, OratclStatePtr->stmid);
     stmHashPtr = Tcl_CreateHashEntry(OratclStatePtr->stmHash, buf, &new);
 
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": no statement handles available", (Tcl_Obj *) NULL,
                         (char *) NULL);
         ckfree((char *) StmPtr);
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     Tcl_SetHashValue(stmHashPtr, StmPtr);
@@ -92,19 +87,23 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &StmPtr->ora_rc, &StmPtr->ora_err);
 
     if (rc != OCI_SUCCESS) {
-        Oratcl_StmFree(StmPtr);
-        StmPtr = NULL;
+        /*
+         * The struct is only partly initialized and owns no OCI handle yet, so
+         * Oratcl_StmFree, which releases every pointer field, is not safe here.
+         */
+        Tcl_DStringFree(&StmPtr->ora_err);
+        ckfree((char *) StmPtr);
         Tcl_DeleteHashEntry(stmHashPtr);
 
         Oratcl_ErrorMsg(interp, objv[0], ": handle allocation failed", (Tcl_Obj *) NULL,
                         (char *) NULL);
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     /* cursor open ok */
     StmPtr->col_list = NULL;
     StmPtr->bind_list = NULL;
+    StmPtr->iters = 0;
     StmPtr->fetchrows = ORA_FETCH_ROWS;
     StmPtr->fetchmem = ORA_FETCH_ROWS;
     StmPtr->longsize = ORA_LONG_SIZE;
@@ -129,7 +128,5 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     Tcl_SetObjResult(interp, Tcl_NewStringObj(buf, -1));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

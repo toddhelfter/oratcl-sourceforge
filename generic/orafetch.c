@@ -51,12 +51,13 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     Tcl_Obj *dvarObjPtr = NULL;
     Tcl_Obj *avarObjPtr = NULL;
     Tcl_Obj *evalObjPtr = NULL;
+    Tcl_Obj **target;
 
     int objix;
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "statement-handle ?options ...?");
+        Tcl_WrongNumArgs(interp, 1, objv, "statement-handle ?options ...?");
         return TCL_ERROR;
     }
 
@@ -85,25 +86,22 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
             hashType = 0;
             break;
         case OPT_DVAR:
-            objix++;
-            if (objix < objc) {
-                dvarObjPtr = objv[objix];
-                Tcl_IncrRefCount(dvarObjPtr);
-            }
-            break;
         case OPT_DARR:
-            objix++;
-            if (objix < objc) {
-                avarObjPtr = objv[objix];
-                Tcl_IncrRefCount(avarObjPtr);
-            }
-            break;
         case OPT_EVAL:
-            objix++;
-            if (objix < objc) {
-                evalObjPtr = objv[objix];
-                Tcl_IncrRefCount(evalObjPtr);
+            if (objix + 1 >= objc) {
+                Oratcl_ErrorMsg(interp, objv[0], ": option ", objv[objix], " requires an argument");
+                tcl_return = TCL_ERROR;
+                goto common_exit;
             }
+            target = (option == OPT_DVAR)   ? &dvarObjPtr
+                     : (option == OPT_DARR) ? &avarObjPtr
+                                            : &evalObjPtr;
+            /* a repeated option replaces the earlier value and releases its reference */
+            if (*target) {
+                Tcl_DecrRefCount(*target);
+            }
+            *target = objv[++objix];
+            Tcl_IncrRefCount(*target);
             break;
         default:
             /*NOTREACHED*/
@@ -121,7 +119,7 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     }
 
     StmPtr->ora_rc = 0;
-    Tcl_DStringInit(&StmPtr->ora_err);
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
     /* check if already exhausted */
 

@@ -104,6 +104,24 @@ namespace eval ::tcl::test::oramsg {
 	-result {0 {}}
     }
 
+    test oramsg-3.1 {oramsg: extra arguments are not echoed in the usage message} {
+	-constraints testoramsg
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oramsg $tst(stm) rc extra more
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {wrong # args: should be "oramsg stm_handle ?-option?"}
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::oramsg

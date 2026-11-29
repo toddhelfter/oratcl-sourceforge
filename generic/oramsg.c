@@ -14,12 +14,15 @@
 #include "oratclTypes.h"
 #include "oratclExtern.h"
 
+/* the values `oramsg stm all` reports: rc, error, rows, peo, ocicode, sqltype, arraydml_errors */
+enum { OMSG_COLS = 7 };
+
 /*
  *----------------------------------------------------------------------
  *
  * Oratcl_Message --
  *    Implements the oramsg command:
- *    usage: oramsg stm_handle
+ *    usage: oramsg stm_handle ?-option?
  *
  *    results:
  *    oracle message information
@@ -32,7 +35,6 @@ int
 Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
-    Tcl_HashEntry *logHashPtr;
     Tcl_HashEntry *stmHashPtr;
     OratclLogs *LogPtr = NULL;
     OratclStms *StmPtr = NULL;
@@ -40,27 +42,22 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
     int mode = 1;
 
     int oColsc;
-    Tcl_Obj **oCols = NULL;
-    int oColslen = 7;
+    Tcl_Obj *oCols[OMSG_COLS];
     Tcl_Obj *oResult;
-
-    static const char *options[] = {"all",     "rc",      "error",           "rows", "peo",
-                                    "ocicode", "sqltype", "arraydml_errors", NULL};
 
     enum optindex { OPT_ALL, OPT_RC, OPT_ERR, OPT_ROW, OPT_PEO, OPT_FCD, OPT_SQL, OPT_ARRAY_DML };
 
-    int tcl_return = TCL_OK;
-
     if (objc == 1 || objc > 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle ?-option?");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-option?");
+        return TCL_ERROR;
     }
 
     if (objc == 3) {
+        static const char *options[] = {"all",     "rc",      "error",           "rows", "peo",
+                                        "ocicode", "sqltype", "arraydml_errors", NULL};
+
         if (Tcl_GetIndexFromObj(interp, objv[2], (const char **) options, "option", 0, &mode)) {
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
     }
 
@@ -70,14 +67,14 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
     stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (stmHashPtr == NULL) {
+        Tcl_HashEntry *logHashPtr;
 
         logHashPtr =
             Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
         if (logHashPtr == NULL) {
             Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not valid");
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
 
         LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
@@ -88,7 +85,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
     }
 
     oResult = Tcl_GetObjResult(interp);
-    oCols = (Tcl_Obj **) ckalloc(oColslen * sizeof(*oCols));
 
     oColsc = 0;
     if (mode == OPT_ALL || mode == OPT_RC) {
@@ -107,7 +103,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
             oCols[oColsc++] = Tcl_NewStringObj(StmPtr->ora_err.string, StmPtr->ora_err.length);
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
     if (mode == OPT_ALL || mode == OPT_ROW) {
@@ -115,7 +110,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
             oCols[oColsc++] = Tcl_NewLongObj(StmPtr->ora_row);
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
     if (mode == OPT_ALL || mode == OPT_PEO) {
@@ -123,7 +117,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
             oCols[oColsc++] = Tcl_NewIntObj(StmPtr->ora_peo);
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
     if (mode == OPT_ALL || mode == OPT_FCD) {
@@ -131,7 +124,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
             oCols[oColsc++] = Tcl_NewIntObj(StmPtr->ora_fcd);
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
     if (mode == OPT_ALL || mode == OPT_SQL) {
@@ -139,7 +131,6 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
             oCols[oColsc++] = Tcl_NewIntObj(StmPtr->sqltype);
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
     if (mode == OPT_ALL || mode == OPT_ARRAY_DML) {
@@ -148,24 +139,17 @@ Oratcl_Message(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
                 oCols[oColsc++] = StmPtr->array_dml_errors;
             } else {
                 oCols[oColsc++] = Tcl_NewStringObj("", -1);
-                ;
             }
         } else {
             oCols[oColsc++] = Tcl_NewStringObj("", -1);
-            ;
         }
     }
 
     if (mode == OPT_ALL) {
-        Tcl_ListObjAppendElement(interp, oResult, Tcl_NewListObj(oColslen, oCols));
-    } else {
+        Tcl_ListObjAppendElement(interp, oResult, Tcl_NewListObj(OMSG_COLS, oCols));
+    } else if (oColsc > 0) {
         Tcl_ListObjAppendElement(interp, oResult, oCols[0]);
     }
 
-common_exit:
-
-    if (oCols)
-        ckfree((char *) oCols);
-
-    return tcl_return;
+    return TCL_OK;
 }

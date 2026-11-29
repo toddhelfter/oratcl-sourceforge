@@ -45,7 +45,7 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     int tcl_return = TCL_OK;
 
     if (objc < 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle sql_str");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle sql_str");
         return TCL_ERROR;
     }
 
@@ -75,7 +75,7 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
 
         /* clear any previous results */
         StmPtr->ora_rc = 0;
-        Tcl_DStringInit(&StmPtr->ora_err);
+        Tcl_DStringSetLength(&StmPtr->ora_err, 0);
         StmPtr->ora_row = 0;
         Oratcl_ColFree(StmPtr->col_list);
         StmPtr->col_list = NULL;
