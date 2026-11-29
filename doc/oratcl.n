@@ -619,11 +619,16 @@ All five options are required:
 .TP
 .B \-table \fI$table\fR
 .br
-The name of the table containing the LOB column.
+The name of the table containing the LOB column, optionally qualified with
+its owner (\fIowner.table\fR).  The name is placed in the SELECT that fetches
+the LOB, so it must be a plain name: letters, digits, \fB_\fR, \fB$\fR and
+\fB#\fR, or a double-quoted name.  Anything else, such as a space, a quote or
+a parenthesis, raises a Tcl error.
 .TP
 .B \-column \fI$column\fR
 .br
-The name of the LOB column.
+The name of the LOB column, with the same rules as \fI\-table\fR but without
+an owner qualifier.  A NULL LOB sets the variable to an empty string.
 .TP
 .B \-rowid \fI$rowid\fR
 .br
