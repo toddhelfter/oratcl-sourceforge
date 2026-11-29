@@ -508,6 +508,12 @@ Oratcl
                     ment  handle  previously created with <B>oraopen</B>
                     and will be  used  implicitly  by  the  other
                     <B>oralob</B> sub-commands that operate on this LOB.
+                    $<I>table</I> must be a plain table name, a double-quoted
+                    name, or either of those qualified as <I>owner.name</I>;
+                    anything else, such as an alias, a database link or a name
+                    with a comment in it, is an error.  The options of every
+                    sub-command are checked: an option that the sub-command
+                    does not know is an error.
 
 
                <B>free</B> <I>LOB</I>-<I>handle</I>
@@ -556,6 +562,7 @@ Oratcl
                <B>trim</B> <I>LOB</I>-<I>handle</I> -<I>length</I> $<I>length</I>
                     Trims the  LOB  specified  by  <I>LOB</I>-<I>handle</I>  to
                     $<I>length</I> characters or bytes.
+                    The -<I>length</I> option is required.
 
 
                <B>length</B> <I>LOB</I>-<I>handle</I>
