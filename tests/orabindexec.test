@@ -20,9 +20,25 @@ namespace eval ::tcl::test::orabindexec {
 
 	testConstraint testoraplexec [llength [info commands oraplexec]]
 
-	# too-few-bind-values no longer raises ORA-01008 against 26AI (TODO.md
-	# Story 17, not yet root-caused) -- skip rather than guess at new output
-	testConstraint knownBug_orabindexec14 0
+	# The first execute of a freshly hard-parsed SELECT that Oratcl has already
+	# described (OCI_DESCRIBE_ONLY, which oraparse does) skips Oracle's check for
+	# unbound placeholders on 26AI and returns success; a plain OCI program
+	# does the same. Every later execute of that cursor raises ORA-01008. So the
+	# too-few-binds tests run the statement once with all values bound
+	# (primeTooFew) before running it with a value missing.
+	proc primeTooFew {lda sql} {
+		set prime [oraopen $lda]
+		oraparse $prime $sql
+		orabindexec $prime :n1 {10} :n2 {10} :n3 {10%}
+		oraclose $prime
+	}
+	proc tooFewSql {} {
+		return "select v_number /* orabindexec [clock microseconds] */
+			from oratcl___tests
+			where v_char = :n1
+			and v_number = :n2
+			and v_varchar2 like :n3"
+	}
 
 	test orabindexec-1.1 {orabindexec: one bind value} {
 		-constraints testoraplexec
@@ -93,15 +109,12 @@ namespace eval ::tcl::test::orabindexec {
 	}
 
 	test orabindexec-1.4 {orabindexec: too few bind values :: result} {
-		-constraints {testoraplexec knownBug_orabindexec14}
+		-constraints testoraplexec
 		-setup {
 			set lda [oralogon $::ora_constr]
 			set stm [oraopen $lda]
-			set sql {select v_number \
-					from oratcl___tests \
-					where v_char = :n1 \
-					and v_number = :n2 \
-					and v_varchar2 like :n3}
+			set sql [tooFewSql]
+			primeTooFew $lda $sql
 			oraparse $stm $sql
 		}
 		-body { 
@@ -118,15 +131,12 @@ namespace eval ::tcl::test::orabindexec {
 
 
 	test orabindexec-1.5 {orabindexec: too few bind values :: error code} {
-		-constraints {testoraplexec knownBug_orabindexec14}
+		-constraints testoraplexec
 		-setup {
 			set lda [oralogon $::ora_constr]
 			set stm [oraopen $lda]
-			set sql {select v_number \
-					from oratcl___tests \
-					where v_char = :n1 \
-					and v_number = :n2 \
-					and v_varchar2 like :n3}
+			set sql [tooFewSql]
+			primeTooFew $lda $sql
 			oraparse $stm $sql
 		}
 		-body { 
