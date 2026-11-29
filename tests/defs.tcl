@@ -12,7 +12,7 @@ if {[lsearch [namespace children] ::tcltest] == -1} {
 	namespace import ::tcltest::*
 	}
 
-package require -exact Oratcl 5.0
+package require -exact Oratcl 5.0.1
 
 # ensure NLS_LANG is set for proper UTF-8 handling
 if {![info exists env(NLS_LANG)] || $env(NLS_LANG) eq ""} {

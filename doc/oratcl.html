@@ -22,7 +22,7 @@
           <B>Example</B>
 
                package require Oratcl
-               package require -exact Oratcl 5.0
+               package require -exact Oratcl 5.0.1
 
 
 </PRE>
@@ -171,6 +171,21 @@
                     characters)   used to represent a date column. 
                     <I>Datesize</I> defaults to 75 characters and the maximum
                     is 7500 characters.
+
+          <I>suppresserrorurl</I>  Sets or returns whether the Oracle client
+                    omits the "Help: &lt;url&gt;" line it appends to error messages
+                    (Oracle 23c/26AI clients).  Unlike the other options, this
+                    is process-wide: the Oracle client applies it to every
+                    logon, so setting it through any statement handle changes
+                    it for all of them.  It has the same effect as the
+                    ORA_SUPPRESS_ERROR_URL environment variable.  Because it
+                    needs an open statement handle it cannot affect errors
+                    raised by <B>oralogon</B> itself; to suppress those, set the
+                    environment variable first (for example
+                    set ::env(ORA_SUPPRESS_ERROR_URL) TRUE) before calling
+                    <B>oralogon</B>.  Setting it to
+                    true raises a Tcl error if the Oracle client does not
+                    support it.  The default is false.
 
      <B>oraclose</B> <I>statement</I>-<I>handle</I>
           Closes the  cursor  associated  with  <I>statement</I>-<I>handle</I>.
@@ -959,7 +974,7 @@
 
 </PRE>
 <H2>AUTHOR</H2><PRE>
-     Todd Helfter, Version 5.0 not yet released.
+     Todd Helfter, Version 5.0.1
 
      thelfter@gmail.com
 

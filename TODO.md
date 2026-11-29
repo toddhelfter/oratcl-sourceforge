@@ -379,11 +379,19 @@ for it, and update the compatibility matrix/docs accordingly.
   buffers passed to `OCIErrorGet()` since 26AI's `Help:` URL suffix was introduced.
   `Oratcl_Checkerr` itself doesn't need a code change — 3072 bytes is large enough in
   practice, and the existing code already just takes whatever `OCIErrorGet()` returns
-- [ ] Add a connection-level option to `oraconfig` to toggle the 26AI `Help:` URL suffix
+- [x] Add a connection-level option to `oraconfig` to toggle the 26AI `Help:` URL suffix
   on/off per-session (wrapping `OCI_ATTR_SUPPRESS_ERROR_URL` on the environment handle,
   the same effect as the `ORA_SUPPRESS_ERROR_URL` env var but controllable from Tcl) —
   worth doing since some callers may want the shorter message back, or may be parsing/
   matching on exact error text elsewhere the way `tests/oradesc.test`/`oraparse.test` do
+  — **done** for 5.0.1 as `oraconfig $stm suppresserrorurl ?bool?`, with tests in
+  `tests/oramsg.test` (oramsg-3.x) and docs in the man page/Users Guide. Tested against a
+  live 26AI (`FREE`) server: the `Help:` line appears by default and is dropped when set,
+  and the `ORA_SUPPRESS_ERROR_URL` env var gives the same result. Found that the OCI client
+  applies the attribute **process-wide** even though it's set on one logon's environment
+  handle (setting it via one logon changes it for every existing and future logon), so it
+  is documented as process-wide rather than per-connection. Setting it true raises a Tcl
+  error on clients that lack the attribute; setting it false is a silent no-op there
 
 - [x] Consider moving the bad-SQL/error-message tests out of `oraparse.test` into a
   dedicated `oramsg.test`, since they're really exercising `oramsg`'s error reporting more
@@ -393,12 +401,20 @@ for it, and update the compatibility matrix/docs accordingly.
   `rc` regardless of which code it is, `all`'s first two elements agree with the `rc`/
   `error` single-option accessors, and `rc`/`error` reset to `0`/`{}` after a subsequent
   successful parse on the same statement handle
-- [ ] Note any OCI-level incompatibilities or deprecations introduced in 26AI that affect
+- [x] Note any OCI-level incompatibilities or deprecations introduced in 26AI that affect
   `generic/oradefs.h`'s type/constant definitions (same category of work as the 23c SDK
-  updates already done)
-- [ ] Once verified, add a 26AI column to the compatibility matrix in `doc/web/FAQ.html`
+  updates already done) — **done**: compared every `OCI*` macro in `generic/oradefs.h`
+  (573) against the Oracle Client 23.26 SDK headers. 561 match. Four differ
+  (`OCI_HTYPE_LAST` 29→40, `OCI_DTYPE_LAST` 86→87, `OCI_NON_BLOCKING` `0x40`→`0x80000000`,
+  `OCI_DIRPATH_INPUT_UNKNOWN` `0x04`→`0x08`) and five no longer exist
+  (`OCI_CACHE`, `OCI_NO_CACHE`, `OCI_KEEP_FETCH_STATE`, `OCI_STMT_SCROLLABLE_READONLY`,
+  `OCI_ATTR_NO_CACHE`). None of the nine is referenced by any `generic/*.c` file, so no
+  code change was needed; `OCI_ATTR_SUPPRESS_ERROR_URL` (676) was added for the new option
+- [x] Once verified, add a 26AI column to the compatibility matrix in `doc/web/FAQ.html`
   (and the in-repo `doc/FAQ.html` if still tracked separately) and mention it in
-  `CHANGELOG.md`/`doc/web/CHANGELOG.html`
+  `CHANGELOG.md`/`doc/web/CHANGELOG.html` — **done** for 5.0.1: `doc/web/FAQ.html` has a
+  `26ai` column (Tcl 9 → Oratcl 5.0.1; Tcl 8.4–8.6 left `Unknown` since only Tcl 9.1 was
+  tested against 26AI). `doc/FAQ.html` has no matrix, so it needed no change
 
 ## Story 18: `Oratcl::utils` (`library/oratcl_utils.tcl`) packaging gap
 
@@ -414,13 +430,15 @@ macOS runtime test only verified `package require Oratcl` + `oralogon`, not
 `Oratcl50-Windows-x64.zip`, since that was also built via manual copy rather than a
 scripted/automated step) may be missing `oratcl_utils.tcl` entirely.
 
-- [ ] Download and inspect the contents of the already-published `Oratcl50-Darwin-arm64.zip`
+- [x] Download and inspect the contents of the already-published `Oratcl50-Darwin-arm64.zip`
   and `Oratcl50-Windows-x64.zip` from the 5.0 GitHub release / SourceForge Files to confirm
   whether `oratcl_utils.tcl` and `pkgIndex.tcl` (with its `Oratcl::utils` line) are
-  actually present
+  actually present — **done**: both zips contain `oratcl_utils.tcl` and a `pkgIndex.tcl`
+  with the `Oratcl::utils 5.0` line, so the published 5.0 binaries are not missing them
 - [ ] If missing, rebuild and republish corrected zips, and fix the Users Guide's macOS
   section to match the Windows section's explicit file-copy instructions (or to run
-  `make install DESTDIR=...` instead of a manual copy)
+  `make install DESTDIR=...` instead of a manual copy) — the zips need no correction;
+  the Users Guide's macOS section is still unfixed
 
 Three candidate approaches were discussed for permanently closing this gap (no decision
 made yet — Todd wants to think it over):
@@ -453,3 +471,146 @@ made yet — Todd wants to think it over):
    Tk's stub table at all introduces a real dependency that has to be explicitly guarded
    wherever it's used, not just deferred like options 1 and 2 get automatically from the
    current Tcl-level design.
+
+## Story 19: Modernize code standards and development process
+
+Raised during the `oraconfig.c` review for 5.0.1, which fixed that file (single option
+table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). The same
+treatment was then applied to `oralogon.c` and `oralogoff.c`. What's left is applying it to
+the remaining files, plus a few follow-ups. **Story 20 (thread safety) is deliberately
+sequenced after this story.**
+
+**Standards now in the tree** (files are converted one at a time, as they're touched):
+`.clang-format` (4 spaces, no tabs, Linux braces, 100 columns), `.clang-tidy` (the checks
+and why some are disabled), and `make lint`, which runs clang-format, `gcc -Wall -Wextra
+-Wshadow`, cppcheck and clang-tidy over `LINT_FILES` in `Makefile.in`. The files
+converted so far are ticked in the checklist below. A
+formatting-only change should be its own commit, verified by comparing the compiled
+machine code (`objdump -d`, gcc -O2, with and without `TCL_THREADS`) before and after.
+
+What the analyzers and review found in `oralogon.c`/`oralogoff.c` (all fixed for 5.0.1):
+options were matched against `objv[2]` instead of `objv[i]` (so only the first option was
+recognized, and `-failovercallback` could read past the end of `objv`); the password copy
+was zeroed with `memset` right before `ckfree`, which gcc removes at `-O2`, so the 5.0
+binaries never scrubbed it; the `attached` flag was inverted so a failed logon after a
+good attach (e.g. a wrong password) skipped `OCI_ServerDetach`; `memset(NULL, ...)` on the
+no-argument path; the logon's `ora_err` buffer was never freed.
+
+- [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
+  own commit, then fix what `make lint` reports). A file is done when it is formatted,
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **3 of 23
+  done.** Remaining files are listed smallest first (line counts in parentheses):
+  - [x] `oraconfig.c` (265)
+  - [x] `oralogoff.c` (92)
+  - [x] `oralogon.c` (445)
+  - [ ] `oraclose.c` (69)
+  - [ ] `oraautocom.c` (70)
+  - [ ] `oracommit.c` (82)
+  - [ ] `oraroll.c` (82)
+  - [ ] `oraplexec.c` (92)
+  - [ ] `orabreak.c` (107)
+  - [ ] `orasql.c` (118)
+  - [ ] `orabindexec.c` (119)
+  - [ ] `oraopen.c` (155)
+  - [ ] `oraparse.c` (181)
+  - [ ] `oramsg.c` (190)
+  - [ ] `orafetch.c` (246)
+  - [ ] `oraexec.c` (356)
+  - [ ] `oralob2.c` (376)
+  - [ ] `oradesc.c` (465)
+  - [ ] `orabind.c` (534)
+  - [ ] `oralob.c` (844)
+  - [ ] `orainfo.c` (890)
+  - [ ] `oralong.c` (903)
+  - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
+- [ ] Compiler warnings: the three conforming files are clean under `-Wall -Wextra`; once
+  the rest are, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to `-Wall -Wextra`
+- [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
+  **done** (see above); both run through `make lint`
+- [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
+  lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
+- [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
+  full suite against an Oracle Free container, the same edition as the `FREE` database
+  used for 26AI validation, so tests no longer only run by hand
+- [ ] Apply the `oraconfig.c` cleanups elsewhere: `goto common_exit` single-exit pattern,
+  `ckalloc`'d arrays whose size is known at compile time, hand-counted buffer sizes,
+  copy-pasted validation blocks, and the `CONST` macro (`oratypes.h`) in favor of `const`
+- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
+  library shouldn't write to stderr directly, route it through Tcl's channel/log API
+- [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
+  (the OCI client ignores the per-environment scope), while every other option is per
+  statement handle, so a handle-less, package-level setting may be a better home —
+  **decided for 5.0.1: keep it in `oraconfig`**. Findings for a future revisit: the option
+  needs an open statement handle, so it cannot suppress the Help line on `oralogon`'s own
+  errors (e.g. ORA-01017); setting `::env(ORA_SUPPRESS_ERROR_URL)` from Tcl does cover
+  those (tested before the first logon and after a failed one). Alternatives considered:
+  document only the env var and drop the option; a per-logon flag that strips the
+  `Help:` line in `Oratcl_Checkerr` (truly per-connection, any client version, but
+  depends on Oracle's message format); a handle-less command or an `oralogon` option
+
+## Story 20: Thread safety for Tcl 9 (high priority; starts after Story 19)
+
+Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
+in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
+it on several threads. Thread safety should be treated as a correctness requirement, not an
+option. Raised while reviewing `oralogon.c` for 5.0.1.
+
+**Sequencing: start this after Story 19 is finished.** Too many half-finished changes at
+once rarely end well, and tasks 2 and 3 below touch `orainfo.c`, `oraexec.c` and
+`oratcl.c`, which Story 19 has not converted yet. Doing the style conversion first means
+the thread-safety changes land in files that are already formatted and lint-clean, and
+stay small and reviewable. The release that carries this work is to be decided then
+(provisionally 5.0.2).
+
+**What was checked (2026-11-29):**
+- Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
+  generated Makefile defines `-DTCL_THREADS=1 -DUSE_THREAD_ALLOC=1 -D_REENTRANT=1 -D_THREAD_SAFE=1`.
+- Per-interpreter state is correct: `OratclState` is the command `clientData`, so each
+  interpreter (and so each thread) has its own logon and statement handle tables. Handles are
+  therefore not shareable between threads.
+- A `Thread`-package stress test (each thread: load package, `oralogon`, `orasql`/`orafetch`,
+  a failing parse, `orainfo server`, `oralogoff`) passed with 1, 2 and 4 threads against
+  Oracle 26AI (`FREE`), with correct results. With 8 simultaneous threads every logon failed
+  with `ORA-12516`: the Free listener refusing a connection burst, not an Oratcl fault, so
+  keep the test at 4 threads or fewer.
+- The object files show only two mutable file-scope buffers besides the `OCI_*`
+  function-pointer table (`nm *.o`).
+
+**Findings, and the four tasks that fix them:**
+
+- [ ] 1. `generic/oralogon.c` requests `OCI_THREADED` only under `#ifdef TCL_THREADS`. With
+  Tcl 9 that is a vestige: always set `OCI_THREADED` (the `OCI_EnvCreate` mode is built in
+  `envmode`, so this is a two-line change) and drop the `#ifdef`. Decide what
+  `--disable-threads` should do now that threads cannot be disabled in Tcl 9: `TEA_ENABLE_THREADS`
+  still honors it, which would build a non-threaded OCI environment inside a threaded Tcl
+- [ ] 2. Replace the two `static` buffers that every thread shares with local buffers:
+  `static text svr[ORA_MSG_SIZE]` in `generic/orainfo.c` (used by `orainfo server`, `version`
+  and `release`; all threads currently write the same server text, so it is invisible today
+  but still a data race) and `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c`
+  (the array-DML error path, where threads can genuinely overwrite each other's messages)
+- [ ] 3. `Oratcl_Init` (`generic/oratcl.c`) runs the `dlopen` and rewrites the process-wide
+  `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
+  be calling through the table. Resolve the library and symbols exactly once under a
+  `Tcl_Mutex` (or equivalent once-flag), keep the per-interpreter setup per-interpreter,
+  and decide how a failed load is remembered (and that a later interpreter must not
+  `dlclose` a handle another interpreter is using)
+- [ ] 4. Add `tests/threads.test` (registered in `tests/all.tcl`): N threads (4 or fewer, see
+  `ORA-12516` above) each load Oratcl, log on, run a query and check the fetched value, run a
+  failing parse, call `orainfo server`/`version`/`release`, and log off; assert every thread
+  got correct results. Use a tcltest constraint that skips it when `package require Thread`
+  fails. The stress script used for this review is the model
+
+**Follow-ups found along the way:**
+
+- [ ] Run the threaded test under ThreadSanitizer. It could not be run during the review:
+  GCC 11's `libtsan` aborts with "unexpected memory mapping" on this WSL2 kernel
+  (6.18, `setarch -R` does not help). It needs `sudo sysctl vm.mmap_rnd_bits=28` or a newer
+  compiler. Build the library with `-fsanitize=thread` and run `tclsh` with `libtsan` preloaded.
+  Related to the ASan/UBSan item in Story 19
+- [ ] Check the TAF failover callback (`callback_fn` in `generic/oralogon.c`): it evaluates a
+  Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
+  on the interpreter's own thread, which is believed but not verified; if OCI can call it
+  from another thread it must hand off with `Tcl_ThreadQueueEvent`
+- [ ] Document the threading rules in the Users Guide and man page: one Oratcl interpreter per
+  thread, logon and statement handles belong to the interpreter that created them and cannot
+  be passed between threads, and each thread opens its own connections

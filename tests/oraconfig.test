@@ -1,0 +1,227 @@
+# oraconfig.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise oraconfig: reading and setting the per-statement options, the
+# validation of values, and the process-wide suppresserrorurl option.
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+	source [file  join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::oraconfig {
+    namespace import ::tcltest::*
+
+    testConstraint testoraconfig [llength [info commands oraconfig]]
+
+    # suppresserrorurl is an OCI client attribute (23c+/26AI); skip where unsupported
+    proc suppressUrlSupported {} {
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	set rc [catch {oraconfig $stm suppresserrorurl 1}]
+	catch {oraconfig $stm suppresserrorurl 0}
+	oraclose $stm
+	oralogoff $lda
+	expr {!$rc}
+    }
+    testConstraint suppressurl [expr {[llength [info commands oraconfig]] && [suppressUrlSupported]}]
+
+    test oraconfig-1.1 {oraconfig: every option set at once reads back through both forms} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oraconfig $tst(stm) longsize 111 bindsize 222 nullvalue NIL \
+			fetchrows 7 lobpsize 333 longpsize 444 utfmode 1 \
+			numbsize 55 datesize 66
+		set all [oraconfig $tst(stm)]
+		set res {}
+		foreach opt {longsize bindsize nullvalue fetchrows lobpsize longpsize \
+				utfmode numbsize datesize} {
+			lappend res [dict get $all $opt] [oraconfig $tst(stm) $opt]
+		}
+		set res
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result {111 111 222 222 NIL NIL 7 7 333 333 444 444 1 1 55 55 66 66}
+    }
+
+    test oraconfig-1.2 {oraconfig: nullvalue can be replaced repeatedly} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		set res {}
+		foreach v {A B {} <null>} {
+			oraconfig $tst(stm) nullvalue $v
+			lappend res [oraconfig $tst(stm) nullvalue]
+		}
+		set res
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result {A B {} <null>}
+    }
+
+    test oraconfig-2.1 {oraconfig: a bad integer names the option and its range} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oraconfig $tst(stm) numbsize abc
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {oraconfig: option numbsize: expected integer between 1 and 4000 but got "abc"}
+    }
+
+    test oraconfig-2.2 {oraconfig: a bad boolean names the option} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oraconfig $tst(stm) utfmode maybe
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {oraconfig: option utfmode: expected boolean value but got "maybe"}
+    }
+
+    test oraconfig-2.3 {oraconfig: one bad value leaves every option in the command unapplied} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(before) [oraconfig $tst(stm)]
+	}
+	-body {
+		catch {oraconfig $tst(stm) longsize 1234 nullvalue X bindsize bad}
+		expr {[oraconfig $tst(stm)] eq $tst(before)}
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result 1
+    }
+
+    test oraconfig-2.4 {oraconfig: option names must be given in full} {
+	-constraints testoraconfig
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oraconfig $tst(stm) lobp
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-match glob
+	-result {bad optionName "lobp": must be *}
+    }
+
+    test oraconfig-3.1 {oraconfig: suppresserrorurl get/set round trip} {
+	-constraints suppressurl
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		set res [list [oraconfig $tst(stm) suppresserrorurl]]
+		oraconfig $tst(stm) suppresserrorurl 1
+		lappend res [oraconfig $tst(stm) suppresserrorurl]
+		lappend res [dict get [oraconfig $tst(stm)] suppresserrorurl]
+		oraconfig $tst(stm) suppresserrorurl 0
+		lappend res [oraconfig $tst(stm) suppresserrorurl]
+	}
+	-cleanup {
+		oraconfig $tst(stm) suppresserrorurl 0
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result {0 1 1 0}
+    }
+
+    test oraconfig-3.2 {oraconfig: suppresserrorurl removes the Help: line from errors} {
+	-constraints suppressurl
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		oraconfig $tst(stm) suppresserrorurl 1
+	}
+	-body {
+		catch {oraparse $tst(stm) {select * oratcl___tests where v_number = 0}} err
+		string match *Help:* $err
+	}
+	-cleanup {
+		oraconfig $tst(stm) suppresserrorurl 0
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-result 0
+    }
+
+    test oraconfig-3.3 {oraconfig: suppresserrorurl is process-wide, covering other logons} {
+	-constraints suppressurl
+	-setup {
+		set tst(lda1) [oralogon $::ora_constr]
+		set tst(stm1) [oraopen $tst(lda1)]
+		set tst(lda2) [oralogon $::ora_constr]
+		set tst(stm2) [oraopen $tst(lda2)]
+		oraconfig $tst(stm1) suppresserrorurl 1
+	}
+	-body {
+		oraconfig $tst(stm2) suppresserrorurl
+	}
+	-cleanup {
+		oraconfig $tst(stm1) suppresserrorurl 0
+		oraclose $tst(stm1)
+		oraclose $tst(stm2)
+		oralogoff $tst(lda1)
+		oralogoff $tst(lda2)
+		array unset tst
+	}
+	-result 1
+    }
+
+    cleanupTests
+}
+namespace delete ::tcl::test::oraconfig
+return

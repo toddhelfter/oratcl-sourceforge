@@ -15,9 +15,9 @@
 
 extern void	  Oratcl_ErrorMsg(Tcl_Interp *interp,
 				  Tcl_Obj *obj0,
-				  char *msg0,
+				  const char *msg0,
 				  Tcl_Obj *obj1,
-				  char *msg1);
+				  const char *msg1);
 extern void	  Oratcl_Checkerr(Tcl_Interp *interp,
 				  OCIError *errhp,
 				  sword rc,

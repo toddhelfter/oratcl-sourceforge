@@ -1,0 +1,24 @@
+# clang-tidy checks for Oratcl. Run on files that are already clean; see
+# TODO.md Story 19 and `make lint`.
+#
+# Disabled on purpose:
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+#       flags every memcpy/memset as "insecure" (C11 Annex K advice, not a bug)
+#   bugprone-easily-swappable-parameters
+#       the OCI callback signatures are fixed by Oracle
+#   cert-err33-c
+#       asks for every printf/fprintf return value to be checked
+#   performance-no-int-to-ptr
+#       fires on Tcl's hash-value macros
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cert-*,
+  performance-*,
+  readability-misleading-indentation,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -bugprone-easily-swappable-parameters,
+  -cert-err33-c,
+  -performance-no-int-to-ptr
+WarningsAsErrors: ''

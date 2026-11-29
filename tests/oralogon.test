@@ -139,6 +139,49 @@ namespace eval ::tcl::test::oralogon {
         -result 35
     }
 
+    test oralogon-4.1 {oralogon: -failovercallback needs a procedure name} {
+        -constraints testoralogon
+        -body {
+            oralogon $::ora_constr -failovercallback
+        }
+        -returnCodes error
+        -result {oralogon: -failovercallback requires a procedure name}
+    }
+
+    # options are read from every position, not only the first one after the connect string
+    test oralogon-4.2 {oralogon: -failovercallback followed by another option} {
+        -constraints {testoralogon testoralogoff}
+        -setup {
+            proc ::tcl::test::oralogon::focb {args} {}
+        }
+        -body {
+            set lda [oralogon $::ora_constr -failovercallback ::tcl::test::oralogon::focb -async]
+            regexp {^oratcl[0-9]+$} $lda
+        }
+        -cleanup {
+            catch {oralogoff $lda}
+            unset -nocomplain lda
+            rename ::tcl::test::oralogon::focb {}
+        }
+        -result 1
+    }
+
+    test oralogon-4.3 {oralogon: a good logon still works after failed ones} {
+        -constraints {testoralogon testoralogoff}
+        -body {
+            for {set n 0} {$n < 5} {incr n} {
+                catch {oralogon [regsub {^([^/]*)/([^@]*)} $::ora_constr {\1/not_the_password}]}
+            }
+            set lda [oralogon $::ora_constr]
+            regexp {^oratcl[0-9]+$} $lda
+        }
+        -cleanup {
+            catch {oralogoff $lda}
+            unset -nocomplain lda n
+        }
+        -result 1
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::oralogon

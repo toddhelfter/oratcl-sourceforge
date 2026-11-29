@@ -55,6 +55,21 @@ Oratcl
 <h1>Change History</h1>
 <pre>
 
+<b>Version 5.0.1, Production </b>
+
+A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation work). See <a href="https://github.com/toddhelfter/oratcl-sourceforge/blob/main/CHANGELOG.md">CHANGELOG.md</a> on GitHub for the complete, detailed history. Highlights of this release:
+
+	* Oracle 26ai validated: full live-database test suite passes against a 26ai server
+	* Oracle error message buffer raised from 1000 to 3072 bytes so 26ai's appended "Help: &lt;url&gt;" line is not truncated
+	* New `oraconfig suppresserrorurl` option to turn the 26ai "Help: &lt;url&gt;" line off or on (process-wide)
+	* `oraconfig` hardening: multi-option calls are all-or-nothing, error messages name the option and its range,
+	  a `nullvalue` memory leak is fixed, and option names must be given in full (abbreviations are rejected)
+	* `oralogon` fixes: options after the first are now recognized (`-async`, `-failovercallback`), the password
+	  copy is actually scrubbed from memory (the previous scrub was removed by the optimizer), and a failed logon
+	  now always detaches from the server
+	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
+	* 26ai column added to the FAQ version compatibility table
+
 <b>Version 5.0, Production, Oct 18 2026 </b>
 
 See <a href="https://github.com/toddhelfter/oratcl-sourceforge/blob/main/CHANGELOG.md">CHANGELOG.md</a> on GitHub for the complete, detailed history. Highlights of this release:
