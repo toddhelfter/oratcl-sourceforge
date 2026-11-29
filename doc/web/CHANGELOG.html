@@ -86,6 +86,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* `orabind`: rebinding a value longer than `bindsize` no longer crashes Tcl, a REF CURSOR from another logon handle is
 	  refused, `-arraydml` works for `DELETE` and `MERGE`, and binding new lists on a statement that already has them now
 	  uses the new lists. **Behavior change:** a `:name` with no value, or a rebind of a name that was never bound, is an error
+	* `oralob`: `compare` of lobs of different length now reports a difference, `alloc` reports Oracle's error instead of a
+	  Tcl variable error, and `trim` without `-length` is an error instead of emptying the LOB. **Behavior change:**
+	  `-table` must be a plain or double-quoted name and unknown options are errors
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

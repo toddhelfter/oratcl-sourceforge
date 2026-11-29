@@ -604,12 +604,27 @@ list). Fixed with 11 new tests. The three `oraplexec` tests that passed a traili
 can refuse it; a "first time only" branch that makes the repeat call do nothing; handles Oracle still holds after the
 memory behind them is freed.
 
-- [ ] `oralob.c` builds anonymous **PL/SQL blocks** from `-table` and `-column` with `%s`
-  (`generic/oralob.c`, the `declare lob_loc ...; begin select %s into lob_loc from %s ...`
-  templates), so an injected value runs arbitrary PL/SQL, not just a SELECT. Validate both
-  with `Oratcl_IsSqlName` when `oralob.c` is converted, check how `oralong.c` and
-  `library/oralob.tcl`/`oralong.tcl` build theirs, and document the stricter names in the
-  Users Guide upgrade section like `oralob2`
+Found in `oralob.c` (the analyzers reported nothing, and most of the file is Tcl in string literals, so formatting it
+would only rewrap about 1,600 lines of string data; fixed in place instead, as decided with the maintainer): `lob_alloc`
+error paths used an undefined `$stm` (the message was `can't read "stm"` instead of Oracle's); `lob_compare` took the
+second lob's length from the first (`han2_siz` used `han1_len`), so lobs of different length compared equal; `lob_substr`
+was missing a `return -code error` for a lob handle that is not open; `lob_trim` without `-length` trimmed to zero; `lob_write`
+and `lob_substr` left `bindsize` changed on an error path; `lob_read` looped forever if a read returned nothing;
+`oralob` options were not checked (`-oratcl_ok 5` would have replaced a constant). Fixed with 10 new tests; 8 of them fail
+on the old code. **Also look for:** an error path that references a variable of another proc; a `return -code error`
+missing after `set err_txt`; configuration changed before a step that can fail and restored only on success.
+
+- [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
+  in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
+  described the table and the column has matched a described column, so every injection attempt tried (`where`,
+  `;`, a subquery, `@dblink`, a union in the column) was refused. The earlier note that an injected value ran
+  arbitrary PL/SQL was wrong for `oralob`. What remains: Oracle accepts a comment or whitespace around a name
+  (`oratcl_lob/**/`), so the text was not strictly a plain name; `lob_alloc` now also checks `-table` with the
+  `oralob2` rule
+- [ ] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` are stale: the
+  generators target `tclsh8.4` and `$HOME/work/oratcl-head`, emit an older C layout than `generic/oralob.c` and
+  `generic/oralong.c` now have, and `library/oralob.tcl` has no `writeappend`. The C files are in effect hand
+  maintained. Delete the four files, or make one source of truth (Story 8 may replace `oralob` anyway)
 - [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
   double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
   links (`table@link`); a view or synonym is the workaround. Revisit if users ask
@@ -629,7 +644,7 @@ memory behind them is freed.
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **19 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **20 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -650,7 +665,7 @@ memory behind them is freed.
   - [x] `oralob2.c` (376)
   - [x] `oradesc.c` (465)
   - [x] `orabind.c` (534)
-  - [ ] `oralob.c` (844)
+  - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
   - [ ] `orainfo.c` (890)
   - [ ] `oralong.c` (903)
   - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)

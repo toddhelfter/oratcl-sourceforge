@@ -449,6 +449,80 @@ namespace eval ::tcl::test::oralob {
                 -result {1}
         }
 
+	set lob_short hello
+	set lob_long "hello world"
+
+	test oralob-7.0 {oralob alloc: a table that is not a plain name is refused} {
+		catch {oralob alloc $lob_stm -table {oratcl_lob where 1=1 --} -column lob_clob -rowid $rowid1} msg
+		set msg
+	} {oralob alloc: invalid table value, use a table name or an owner.table name.}
+
+	test oralob-7.1 {oralob alloc: a table name with a comment in it is refused} {
+		catch {oralob alloc $lob_stm -table "oratcl_lob/**/" -column lob_clob -rowid $rowid1} msg
+		set msg
+	} {oralob alloc: invalid table value, use a table name or an owner.table name.}
+
+	test oralob-7.2 {oralob alloc: a table that does not exist reports the Oracle error} {
+		catch {oralob alloc $lob_stm -table oratcl_no_such_tbl -column lob_clob -rowid $rowid1} msg
+		string match {*ORA-04043*} $msg
+	} {1}
+
+	test oralob-7.3 {oralob compare: lobs of different length are not equal} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid2} lob2
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob3
+		oralob write $lob2 -datavariable lob_short
+		oralob write $lob3 -datavariable lob_long
+		set res [oralob compare $lob2 $lob3]
+		oralob free $lob2
+		oralob free $lob3
+		expr {$res != 0}
+	} {1}
+
+	test oralob-7.4 {oralob compare: a lob compared with itself is equal} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob3a
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob3b
+		set res [oralob compare $lob3a $lob3b]
+		oralob free $lob3a
+		oralob free $lob3b
+		set res
+	} {0}
+
+	test oralob-7.5 {oralob substr: a lob handle that is not open is an error} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob
+		oralob free $lob
+		catch {oralob substr $lob -start 0 -stop 2 -datavariable lob_part} msg
+		string match "oralob substr: lob handle '$lob' not open." $msg
+	} {1}
+
+	test oralob-7.6 {oralob trim: -length is required} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob
+		catch {oralob trim $lob} msg
+		oralob free $lob
+		string match {*oralob trim: -length is required.*} $msg
+	} {1}
+
+	test oralob-7.7 {oralob read: an unknown option is an error} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob
+		catch {oralob read $lob -bogus 1 -datavariable lob_part} msg
+		oralob free $lob
+		string match {*oralob: unknown option '-bogus'.*} $msg
+	} {1}
+
+	test oralob-7.8 {oralob read: -datavariable is required} {
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob
+		catch {oralob read $lob} msg
+		oralob free $lob
+		string match {*oralob read: -datavariable is required.*} $msg
+	} {1}
+
+	test oralob-7.9 {oralob write: the statement's bindsize is unchanged afterwards} {
+		set before [oraconfig $lob_stm bindsize]
+		catch {oralob alloc $lob_stm -table oratcl_lob -column lob_clob -rowid $rowid3} lob
+		oralob write $lob -datavariable lob_long
+		oralob free $lob
+		expr {[oraconfig $lob_stm bindsize] == $before}
+	} {1}
+
 	orasql $lob_stm $lob_sql(drop_lob_table)
 	oraclose $lob_stm
 	oralogoff $lob_lda

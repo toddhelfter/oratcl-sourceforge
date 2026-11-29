@@ -449,7 +449,11 @@ Create and return a LOB handle that refers to the LOB specified by
 (\fI$table\fR, \fI$column\fR, \fI$rowid\fR).  \fIstatement\-handle\fR
 must be a statement handle previously created with \fBoraopen\fR and
 will be used implicitly by the other \fBoralob\fR sub-commands that
-operate on this LOB.
+operate on this LOB.  \fI$table\fR must be a plain table name, a double-quoted
+name, or either of those qualified as \fIowner.name\fR; anything else, such as
+an alias, a database link or a name with a comment in it, is an error.
+The options of every sub-command are checked: an option that the sub-command
+does not know is an error.
 .RE
 .sp
 .TP
@@ -500,7 +504,7 @@ Overwrites the data in the LOB specified by \fILOB\-handle\fR from
 .B trim \fILOB\-handle \-length $length\fR
 .br
 Trims the LOB specified by \fILOB\-handle\fR to \fI$length\fR characters or
-bytes.
+bytes.  The \fI\-length\fR option is required.
 .sp
 .TP
 .B length \fILOB\-handle\fR
