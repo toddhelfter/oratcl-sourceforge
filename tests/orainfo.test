@@ -105,6 +105,183 @@ namespace eval ::tcl::test::orainfo {
 	-result 1
     }
 
+    test orainfo-2.0 {orainfo: release is five numbers} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		regexp {^\d+\.\d+\.\d+\.\d+\.\d+$} [orainfo release $info_lda]
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-result 1
+    }
+
+    test orainfo-2.5 {orainfo: release is the full version of the database} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+		set info_stm [oraopen $info_lda]
+		set info_ok [expr {![catch {
+			oraparse $info_stm {select version_full from product_component_version where rownum = 1}
+			oraexec $info_stm
+			orafetch $info_stm -datavariable info_full
+		}]}]
+	}
+	-body {
+		# version_full exists from Oracle 18c; the release needs a 18c or later client as well
+		if {!$info_ok || [orainfo release $info_lda] eq "[lindex [split [orainfo client] .] 0].0.0.0.0"} {
+			return skipped
+		}
+		regexp {^\d+\.\d+\.\d+\.\d+\.\d+} $info_full info_five
+		expr {[orainfo release $info_lda] eq $info_five}
+	}
+	-cleanup {
+		oraclose $info_stm
+		oralogoff $info_lda
+		unset -nocomplain info_stm info_lda info_ok info_full info_five
+	}
+	-match regexp
+	-result {^(1|skipped)$}
+    }
+
+    test orainfo-2.1 {orainfo: nlsgetinfo of a text item} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		string length [orainfo nlsgetinfo $info_lda NLS_YES]
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-match regexp
+	-result {^[1-9]\d*$}
+    }
+
+    test orainfo-2.2 {orainfo: nlsgetinfo of a numeric item} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		string is integer -strict [orainfo nlsgetinfo $info_lda NLS_CHARSET_MAXBYTESZ]
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-result 1
+    }
+
+    test orainfo-2.3 {orainfo: nlsgetinfo of an unknown item} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		orainfo nlsgetinfo $info_lda NLS_NO_SUCH_ITEM
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-returnCodes {1}
+	-match glob
+	-result {bad nlsdata "NLS_NO_SUCH_ITEM"*}
+    }
+
+    test orainfo-2.4 {orainfo: nlsgetinfo with an lda_handle that is not open} {
+	-constraints testorainfo
+	-body {
+		orainfo nlsgetinfo oratcl_no_such_lda NLS_YES
+	}
+	-returnCodes {1}
+	-result {orainfo: lda_handle oratcl_no_such_lda not valid}
+    }
+
+    test orainfo-3.0 {orainfo: usage for nlsgetinfo does not repeat the arguments} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		orainfo nlsgetinfo $info_lda
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-returnCodes {1}
+	-result {wrong # args: should be "orainfo nlsgetinfo lda_handle nls_parameter"}
+    }
+
+    test orainfo-3.1 {orainfo: extra arguments are an error} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		set res {}
+		foreach cmd [list \
+			{orainfo version extra} \
+			{orainfo client extra} \
+			[list orainfo server $info_lda extra] \
+			[list orainfo status $info_lda extra] \
+			[list orainfo release $info_lda extra] \
+			[list orainfo nlsgetinfo $info_lda NLS_YES extra]] {
+			lappend res [catch $cmd]
+		}
+		set res
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+		unset res
+	}
+	-result {1 1 1 1 1 1}
+    }
+
+    test orainfo-3.2 {oraldalist and orastmlist: list the open handles} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+		set info_stm [oraopen $info_lda]
+	}
+	-body {
+		list [expr {$info_lda in [oraldalist]}] \
+		     [expr {$info_stm in [orastmlist $info_lda]}]
+	}
+	-cleanup {
+		oraclose $info_stm
+		oralogoff $info_lda
+		unset info_stm info_lda
+	}
+	-result {1 1}
+    }
+
+    test orainfo-3.3 {oraldalist and orastmlist: wrong number of arguments} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+	}
+	-body {
+		list [catch {oraldalist extra} m1] $m1 \
+		     [catch {orastmlist $info_lda extra} m2] $m2 \
+		     [catch {orastmlist} m3] $m3
+	}
+	-cleanup {
+		oralogoff $info_lda
+		unset info_lda
+	}
+	-result {1 {wrong # args: should be "oraldalist"} 1 {wrong # args: should be "orastmlist lda_handle"} 1 {wrong # args: should be "orastmlist lda_handle"}}
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::orainfo

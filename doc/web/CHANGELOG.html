@@ -89,6 +89,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* `oralob`: `compare` of lobs of different length now reports a difference, `alloc` reports Oracle's error instead of a
 	  Tcl variable error, and `trim` without `-length` is an error instead of emptying the LOB. **Behavior change:**
 	  `-table` must be a plain or double-quoted name and unknown options are errors
+	* `orainfo`: `release` now reports the full database version (`23.26.3.0.0`, not `23.0.0.0.0`) through `OCIServerRelease2`, it and the numeric `nlsgetinfo` items no longer depend on byte order, a failed `nlsgetinfo` returns the
+	  Oracle error instead of an unset buffer, and the shared static buffer is gone. **Behavior change:** extra arguments to
+	  `orainfo`, `oraldalist` and `orastmlist` are now errors
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

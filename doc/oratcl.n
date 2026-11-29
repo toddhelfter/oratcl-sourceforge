@@ -837,7 +837,8 @@ Return a list of all opened statement-handles associated with the
 .B orainfo \fIoption ?args?\fR
 .br
 Retrieves information about oratcl.  \fIOption\fR may be either
-"version", "server", "client", "status", "logonhandle", or "nlsgetinfo".  
+"version", "server", "client", "status", "release", "logonhandle", or "nlsgetinfo".
+Each option takes exactly the arguments described below; an extra argument is an error.
 .sp
 "\fBorainfo\fR version" returns the current oratcl version.  
 .sp
@@ -850,6 +851,12 @@ returns the oracle server information.
 "\fBorainfo\fR status" requires a valid logon
 handle previously opened with \fBoralogon\fR as an argument and
 returns the oracle server connection status (1 connected, 0 not connected).  
+.sp
+"\fBorainfo\fR release" requires a valid logon
+handle previously opened with \fBoralogon\fR as an argument and returns the
+oracle server version as five numbers, I.E. 23.26.3.0.0.  With an Oracle client
+older than 18c only the base release is available, I.E. 23.0.0.0.0; the full
+version text is returned by \fBorainfo server\fR.
 .sp
 "\fBorainfo\fR logonhandle" requires
 a statement handle previously opened with \fBoraopen\fR and returns the 

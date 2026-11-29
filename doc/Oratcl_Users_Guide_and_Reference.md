@@ -106,6 +106,8 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **oralob** (the PL/SQL based command) fixes several bugs and checks its input. oralob compare of two lobs of different length without -length used to report them equal and now reports a difference. oralob alloc now reports Oracle's error message; before, a failed alloc only said that a Tcl variable did not exist. oralob trim without -length used to cut the LOB to zero length; the manual always said -length is required, and now it is. The -table value of oralob alloc must be a plain name, a double-quoted name, or either with an owner. prefix, so an alias, a database link or a name with a comment in it is an error, the same rule as oralob2. An option that a sub-command does not know is an error instead of being ignored, and read, substr, write and writeappend now say when -datavariable is missing.
 
+**orainfo, oraldalist and orastmlist** now reject extra arguments; before, `orainfo server $lda anything` and `oraldalist x` quietly ignored the extra word. A failed `orainfo nlsgetinfo` now returns the Oracle error. The usage message of `orainfo nlsgetinfo` no longer repeats the arguments you passed. `orainfo release` now returns the full five-part version of the database (23.26.3.0.0 for Oracle 26ai); before, it returned only the base release (23.0.0.0.0), so a script that compared it with that value must be updated. An Oracle client older than 18c still reports the base release.
+
 The text of several wrong # args messages also changed: they no longer repeat the arguments you passed, so a script that matches that text needs updating.
 
 Getting Started with Oratcl

@@ -614,6 +614,18 @@ and `lob_substr` left `bindsize` changed on an error path; `lob_read` looped for
 on the old code. **Also look for:** an error path that references a variable of another proc; a `return -code error`
 missing after `set err_txt`; configuration changed before a step that can fail and restored only on success.
 
+Found in `orainfo.c` (the analyzers reported only dead `rc` stores, an unused-parameter warning and an odd NULL check
+in the list code; the bugs below came from reading, and the first three were not flagged by any tool): `orainfo release` and the numeric `nlsgetinfo` items declared the
+output as a pointer (`ub4 *rlsnumb = 0`, `sb4 *nlsnumb = NULL`) and then passed `&rlsnumb`/`&nlsnumb`, so OCI wrote 4 bytes into
+an 8-byte pointer and the code read the pointer back as the number; that works only on a little-endian machine (HP-UX,
+Solaris/SPARC and AIX in Story 13 are big-endian); `nlsgetinfo` ignored its return code and returned an uninitialized
+buffer on failure; `orainfo status` ignored its return code; `Tcl_DStringInit` on the logon handle's error string leaked it;
+extra arguments were ignored everywhere; `Tcl_WrongNumArgs(interp, objc, ...)` repeated the arguments. Fixed with 10 new
+tests. `orainfo release` reported `23.0.0.0.0` on 26ai because `OCIServerRelease` predates the 18c numbering; it now calls
+`OCIServerRelease2` (fallback to the old call for a client older than 18c) and reports `23.26.3.0.0`. The `loginhandle` typo
+alias stays. **Also look for:** an output parameter
+declared as a pointer instead of a value; an OCI call whose return code is ignored before its output is used.
+
 - [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
   in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
   described the table and the column has matched a described column, so every injection attempt tried (`where`,
@@ -644,7 +656,7 @@ missing after `set err_txt`; configuration changed before a step that can fail a
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **20 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **21 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -666,7 +678,7 @@ missing after `set err_txt`; configuration changed before a step that can fail a
   - [x] `oradesc.c` (465)
   - [x] `orabind.c` (534)
   - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
-  - [ ] `orainfo.c` (890)
+  - [x] `orainfo.c` (890)
   - [ ] `oralong.c` (903)
   - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
 - [ ] Compiler warnings: the files ticked above are clean under `-Wall -Wextra` (`make lint`
@@ -734,11 +746,10 @@ stay small and reviewable. The release that carries this work is to be decided t
   `envmode`, so this is a two-line change) and drop the `#ifdef`. Decide what
   `--disable-threads` should do now that threads cannot be disabled in Tcl 9: `TEA_ENABLE_THREADS`
   still honors it, which would build a non-threaded OCI environment inside a threaded Tcl
-- [ ] 2. Replace the two `static` buffers that every thread shares with local buffers:
-  `static text svr[ORA_MSG_SIZE]` in `generic/orainfo.c` (used by `orainfo server`, `version`
-  and `release`; all threads currently write the same server text, so it is invisible today
-  but still a data race) and `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c`
-  (the array-DML error path, where threads can genuinely overwrite each other's messages)
+- [ ] 2. Replace the `static` buffer that every thread shares with a local buffer:
+  `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c` (the array-DML error path, where
+  threads can genuinely overwrite each other's messages). The other one, `static text svr` in
+  `generic/orainfo.c`, was removed in 5.0.1 when `orainfo.c` was converted (Story 19)
 - [ ] 3. `Oratcl_Init` (`generic/oratcl.c`) runs the `dlopen` and rewrites the process-wide
   `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
   be calling through the table. Resolve the library and symbols exactly once under a
