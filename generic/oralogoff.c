@@ -10,7 +10,6 @@
  *
  */
 
-
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
@@ -23,7 +22,7 @@
  *       lda_handle should be a valid, open lda handle from oralogon
  *
  *    results:
- *	null string
+ *    null string
  *      TCL_OK - logoff successful
  *      TCL_ERROR - logoff not successful - error message returned
  *----------------------------------------------------------------------
@@ -32,82 +31,62 @@
 int
 Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
-	OratclState	*OratclStatePtr = (OratclState *) clientData;
-	Tcl_HashEntry	*logHashPtr;
-	Tcl_HashEntry	*stmHashPtr;
-	OratclLogs	*LogPtr;
-	OratclStms	*StmPtr;
-	Tcl_HashSearch  search;
-	
-	sword		rc;
-	int		tcl_return = TCL_OK;
+    OratclState *OratclStatePtr = (OratclState *) clientData;
+    Tcl_HashEntry *logHashPtr;
+    Tcl_HashEntry *stmHashPtr;
+    OratclLogs *LogPtr;
+    OratclStms *StmPtr;
+    Tcl_HashSearch search;
 
-	if (objc < 2) {
-		Tcl_WrongNumArgs(interp, objc, objv, "lda_handle");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    sword rc;
+    int tcl_return = TCL_OK;
 
-	logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash,
-				       Tcl_GetStringFromObj(objv[1], NULL));
+    if (objc < 2) {
+        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle");
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
 
-	if (logHashPtr == NULL) {
-		Oratcl_ErrorMsg(interp,
-				objv[0],
-				": lda_handle ",
-				objv[1],
-				" not valid");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
-	LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
-	Tcl_DStringInit(&LogPtr->ora_err);
+    if (logHashPtr == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
 
-	/* close the open statement handles for this connection */
-	stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
-	while (stmHashPtr != NULL) {
-		StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-		if (StmPtr->logid == LogPtr->logid) {
-			Oratcl_StmFree(StmPtr);
-			StmPtr = NULL;
-			Tcl_DeleteHashEntry(stmHashPtr);
-			stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
-		} else {
-			stmHashPtr = Tcl_NextHashEntry(&search);
-		}
-	}
+    LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
+    Tcl_DStringInit(&LogPtr->ora_err);
 
-	rc = OCI_SessionEnd(LogPtr->svchp,
-			    LogPtr->errhp,
-			    LogPtr->usrhp,
-			    OCI_DEFAULT);
+    /* close the open statement handles for this connection */
+    stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
+    while (stmHashPtr != NULL) {
+        StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+        if (StmPtr->logid == LogPtr->logid) {
+            Oratcl_StmFree(StmPtr);
+            StmPtr = NULL;
+            Tcl_DeleteHashEntry(stmHashPtr);
+            stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
+        } else {
+            stmHashPtr = Tcl_NextHashEntry(&search);
+        }
+    }
 
-	Oratcl_Checkerr(interp,
-			LogPtr->errhp,
-			rc,
-			0,
-			&LogPtr->ora_rc,
-			&LogPtr->ora_err);
+    rc = OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT);
 
-	rc = OCI_ServerDetach(LogPtr->srvhp,
-			      LogPtr->errhp,
-			      (ub4) OCI_DEFAULT);
+    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &LogPtr->ora_rc, &LogPtr->ora_err);
 
-	Oratcl_Checkerr(interp,
-			LogPtr->errhp,
-			rc,
-			0,
-			&LogPtr->ora_rc,
-			&LogPtr->ora_err);
+    rc = OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT);
 
-	Oratcl_LogFree(LogPtr);
+    Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &LogPtr->ora_rc, &LogPtr->ora_err);
 
-	Tcl_DeleteHashEntry(logHashPtr);
+    Oratcl_LogFree(LogPtr);
 
-	Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
+    Tcl_DeleteHashEntry(logHashPtr);
+
+    Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
 
 common_exit:
 
-	return tcl_return;
+    return tcl_return;
 }
