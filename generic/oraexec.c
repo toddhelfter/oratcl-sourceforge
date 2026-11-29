@@ -49,7 +49,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle ?-commit?");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-commit?");
         return TCL_ERROR;
     }
 
@@ -65,9 +65,13 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
     StmPtr->ora_rc = 0;
-    Tcl_DStringInit(&StmPtr->ora_err);
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
-    /* cause first orafetch to fetch */
+    /* errors reported by an earlier array DML execute no longer apply */
+    if (StmPtr->array_dml_errors != NULL) {
+        Tcl_DecrRefCount(StmPtr->array_dml_errors);
+        StmPtr->array_dml_errors = NULL;
+    }
     StmPtr->fetchidx = StmPtr->fetchmem;
     StmPtr->fetch_end = 0;  /* try to fetch */
     StmPtr->fetch_cnt = 0;  /* start fetch cnt at zero */
@@ -98,6 +102,21 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
         oci_mode = oci_mode | OCI_BATCH_ERRORS;
     }
 
+    /*
+     * oraclose clears the entry of a REF CURSOR handle that was bound to this
+     * statement. The bind itself still points into the freed handle, so the
+     * block must not be executed (or the entry dereferenced below).
+     */
+    for (tmp_col = StmPtr->bind_list; tmp_col != NULL; tmp_col = tmp_col->next) {
+        if (tmp_col->column.typecode == SQLT_CUR && tmp_col->bindPtr == NULL) {
+            Tcl_SetObjResult(interp,
+                             Tcl_ObjPrintf("%s: the REF CURSOR handle bound to %s was "
+                                           "closed; parse and bind the statement again",
+                                           Tcl_GetString(objv[0]), (char *) tmp_col->column.name));
+            return TCL_ERROR;
+        }
+    }
+
     rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) StmPtr->iters, (ub4) 0,
                          (OCISnapshot *) NULL, (OCISnapshot *) NULL, oci_mode);
 
@@ -114,19 +133,20 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     }
 
     if (rc != OCI_SUCCESS && StmPtr->array_dml) {
-        int num_errs;
+        ub4 num_errs = 0;
 
-        OCI_AttrGet(StmPtr->stmhp, OCI_HTYPE_STMT, (sb4 *) &num_errs, 0, OCI_ATTR_NUM_DML_ERRORS,
+        OCI_AttrGet(StmPtr->stmhp, OCI_HTYPE_STMT, &num_errs, 0, OCI_ATTR_NUM_DML_ERRORS,
                     LogPtr->errhp);
 
         if (num_errs) {
             OCIError *tmp_errhp;
-            int row_offset;
+            int row_offset = 0;
             static char errbuf[ORA_MSG_SIZE];
             ub4 i;
             sb4 errcode = 0;
             Tcl_Obj *err_list;
 
+            /* OCI_ParamGet fills in this handle with the i-th batch error */
             (void) OCI_HandleAlloc((dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &tmp_errhp,
                                    OCI_HTYPE_ERROR, (size_t) 0, (dvoid **) 0);
 
@@ -143,12 +163,13 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
                 OCI_AttrGet(tmp_errhp, OCI_HTYPE_ERROR, &row_offset, 0, OCI_ATTR_DML_ROW_OFFSET,
                             LogPtr->errhp);
 
+                errbuf[0] = '\0';
                 OCI_ErrorGet((dvoid *) tmp_errhp, (ub4) 1, (text *) NULL, &errcode, (text *) errbuf,
                              (ub4) sizeof(errbuf), (ub4) OCI_HTYPE_ERROR);
 
                 Tcl_ListObjAppendElement(interp, err, Tcl_NewIntObj(row_offset));
                 Tcl_ListObjAppendElement(interp, err, Tcl_NewIntObj(errcode));
-                Tcl_ListObjAppendElement(interp, err, Tcl_NewStringObj(errbuf, sizeof(errbuf)));
+                Tcl_ListObjAppendElement(interp, err, Tcl_NewStringObj(errbuf, -1));
                 Tcl_ListObjAppendElement(interp, err_list, err);
             }
 
@@ -163,8 +184,10 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
             tcl_return = TCL_ERROR;
             goto common_exit;
         }
+    }
 
-    } else if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+    /* also reached by an array DML execute that failed without any batch errors */
+    if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         Oratcl_ColFree(StmPtr->col_list);
         StmPtr->col_list = NULL;
@@ -209,7 +232,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
                 if (tmp_col->column.typecode == SQLT_CUR) {
                     if (tmp_col->bindPtr != NULL) {
                         RefPtr = (OratclStms *) Tcl_GetHashValue(tmp_col->bindPtr);
-                        Tcl_DStringInit(&RefPtr->ora_err);
+                        Tcl_DStringSetLength(&RefPtr->ora_err, 0);
 
                         while ((rc = OCI_StmtExecute(LogPtr->svchp, RefPtr->stmhp, LogPtr->errhp,
                                                      (ub4) 0, (ub4) 0, (OCISnapshot *) NULL,
