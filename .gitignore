@@ -26,3 +26,6 @@ teapot.txt
 
 # Temporary local working area, never committed
 /Scratch/
+
+# Release packages
+*.zip
