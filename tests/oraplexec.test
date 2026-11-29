@@ -179,7 +179,7 @@ namespace eval ::tcl::test::oraplexec {
 			set pl4 {declare my_result date; begin :my_result := oratcl___test1(:in1, :in2); end;}
 		}
 		-body {
-			oraplexec $stm $pl4 :my_result {} :in1 22 :in2
+			oraplexec $stm $pl4 :my_result {} :in1 22
 		}
 		-cleanup {
 			oraclose $stm
@@ -199,7 +199,7 @@ namespace eval ::tcl::test::oraplexec {
 		}
 		-body {
 			catch {
-				oraplexec $stm $pls :my_result {} :in1 22 :in2
+				oraplexec $stm $pls :my_result {} :in1 22
 			}
 			oramsg $stm error
 		}
@@ -221,7 +221,7 @@ namespace eval ::tcl::test::oraplexec {
 		}
 		-body {
 			catch {
-				oraplexec $stm $pls :my_result {} :in1 22 :in2
+				oraplexec $stm $pls :my_result {} :in1 22
 			}
 			oramsg $stm rc
 		}

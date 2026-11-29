@@ -20,6 +20,8 @@ namespace eval ::tcl::test::orabind {
 
 	testConstraint testoraparse [llength [info commands oraparse]]
 	testConstraint testorabind [llength [info commands orabind]]
+	testConstraint testoraexec [llength [info commands oraexec]]
+	testConstraint testorafetch [llength [info commands orafetch]]
 
 	test orabind-1.1 {orabind OCI_STMT_SELECT code == 1} {
 		-constraints {testoraparse testorabind}
@@ -185,7 +187,7 @@ namespace eval ::tcl::test::orabind {
 		-result {^ORA-01036:}
 	}
 
-	# this currently does not return an error, only pairs get bound
+	# a name with no value is an error
 	test orabind-2.2 {orabind unbalanced binds} {
 		-constraints {testoraparse testorabind}
 		-setup {
@@ -203,8 +205,8 @@ namespace eval ::tcl::test::orabind {
 			oralogoff $tst2_2(lda)
 			array unset tst2_2
 		}
-		-returnCodes {0}
-		-result {0}
+		-returnCodes {1}
+		-result {wrong # args: should be "orabind stm_handle [ :varname value ] ..."}
 	}
 
 	test orabind-2.3 {orabind missing : delimiter} {
@@ -228,7 +230,6 @@ namespace eval ::tcl::test::orabind {
 		-result {orabind: bind variable 'num' does not begin with ':'}
 	}
 
-	# this currently does not return an error, only pairs get bound
 	test orabind-2.4 {orabind misnamed bind variable} {
 		-constraints {testoraparse testorabind}
 		-setup {
@@ -249,6 +250,148 @@ namespace eval ::tcl::test::orabind {
 		-returnCodes {1}
 		-match regexp
 		-result {^ORA-01036:}
+	}
+
+
+	# helper: parse sql on a new statement of a new logon, leave them in tb(lda), tb(stm)
+	proc orabind_open {arrName sql {bindsize {}}} {
+		upvar $arrName a
+		set a(lda) [oralogon $::ora_constr]
+		set a(stm) [oraopen $a(lda)]
+		if {$bindsize ne {}} {
+			oraconfig $a(stm) bindsize $bindsize
+		}
+		oraparse $a(stm) $sql
+	}
+
+	proc orabind_close {arrName} {
+		upvar $arrName a
+		oraclose $a(stm)
+		oralogoff $a(lda)
+		array unset a
+	}
+
+	proc orabind_value {stm} {
+		oraexec $stm
+		orafetch $stm -datavariable v
+		return $v
+	}
+
+	test orabind-3.0 {orabind: rebinding a value larger than bindsize is an error} {
+		-constraints {testoraparse testorabind}
+		-setup {
+			orabind_open tst3_0 {select :a from dual} 20
+			orabind $tst3_0(stm) :a abc
+		}
+		-body {
+			orabind $tst3_0(stm) :a [string repeat x 100000]
+		}
+		-cleanup {
+			orabind_close tst3_0
+		}
+		-returnCodes {1}
+		-result {orabind: bind value for :a is too large for bindsize}
+	}
+
+	test orabind-3.1 {orabind: a first bind of a value larger than bindsize is an error} {
+		-constraints {testoraparse testorabind}
+		-setup {
+			orabind_open tst3_1 {select :a from dual} 20
+		}
+		-body {
+			orabind $tst3_1(stm) :a [string repeat x 21]
+		}
+		-cleanup {
+			orabind_close tst3_1
+		}
+		-returnCodes {1}
+		-result {orabind: bind value for :a is too large for bindsize}
+	}
+
+	test orabind-3.2 {orabind: rebinding a variable that was never bound is an error} {
+		-constraints {testoraparse testorabind}
+		-setup {
+			orabind_open tst3_2 {select :a from dual}
+			orabind $tst3_2(stm) :a 1
+		}
+		-body {
+			orabind $tst3_2(stm) :nope 2
+		}
+		-cleanup {
+			orabind_close tst3_2
+		}
+		-returnCodes {1}
+		-match glob
+		-result {orabind: bind variable ':nope' was not bound*}
+	}
+
+	test orabind-3.3 {orabind: a rebound value is used by the next exec} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_3 {select :a from dual}
+		}
+		-body {
+			orabind $tst3_3(stm) :a first
+			set r [orabind_value $tst3_3(stm)]
+			orabind $tst3_3(stm) :a second
+			lappend r [orabind_value $tst3_3(stm)]
+		}
+		-cleanup {
+			orabind_close tst3_3
+		}
+		-result {first second}
+	}
+
+	test orabind-3.4 {orabind: a cursor from another logon handle is refused} {
+		-constraints {testoraparse testorabind}
+		-setup {
+			orabind_open tst3_4 {begin open :c for select 1 from dual; end;}
+			set tst3_4(lda2) [oralogon $::ora_constr]
+			set tst3_4(cur) [oraopen $tst3_4(lda2)]
+		}
+		-body {
+			orabind $tst3_4(stm) :c $tst3_4(cur)
+		}
+		-cleanup {
+			oraclose $tst3_4(cur)
+			oralogoff $tst3_4(lda2)
+			orabind_close tst3_4
+		}
+		-returnCodes {1}
+		-match glob
+		-result {orabind: bind cursor for :c not from same login handle*}
+	}
+
+	test orabind-3.5 {orabind: a failed bind leaves the binds made so far usable} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_5 {select :a from dual}
+		}
+		-body {
+			catch {orabind $tst3_5(stm) :a 11 :bogus 2}
+			orabind_value $tst3_5(stm)
+		}
+		-cleanup {
+			orabind_close tst3_5
+		}
+		-result {11}
+	}
+
+	test orabind-3.6 {orabind: a unicode mode bind is stored as UTF-16} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_6 {select :a from dual}
+			oraconfig $tst3_6(stm) unicode 1
+			orabind $tst3_6(stm) :a hello
+			oraconfig $tst3_6(stm) unicode 0
+		}
+		-body {
+			orabind_value $tst3_6(stm)
+		}
+		-cleanup {
+			orabind_close tst3_6
+		}
+		-result {hello}
 	}
 
 	cleanupTests

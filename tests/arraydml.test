@@ -333,6 +333,97 @@ test arraydml-2.3 {orabind arraydml: errors of an earlier execute are not report
 	-result {0}
 }
 
+test arraydml-3.0 {orabind arraydml OCI_STMT_DELETE} {
+	-constraints {testoraparse testorabind testoraexec testorafetch}
+	-setup {
+		set tst3_0(lda) [oralogon $::ora_constr]
+		set tst3_0(stm) [oraopen $tst3_0(lda)]
+		oraparse $tst3_0(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+		orabind $tst3_0(stm) -arraydml :vn [list 71 72 73]
+		oraexec $tst3_0(stm)
+		oraparse $tst3_0(stm) {delete from oratcl___arraydml where v_number = :vn}
+	}
+	-body {
+		orabind $tst3_0(stm) -arraydml :vn [list 71 72]
+		oraexec $tst3_0(stm)
+		oraparse $tst3_0(stm) {select count(*) from oratcl___arraydml where v_number between 71 and 73}
+		oraexec $tst3_0(stm)
+		orafetch $tst3_0(stm) -datavariable tst3_0(n)
+		set tst3_0(n)
+	}
+	-cleanup {
+		oraroll $tst3_0(lda)
+		oraclose $tst3_0(stm)
+		oralogoff $tst3_0(lda)
+		array unset tst3_0
+	}
+	-result {1}
+}
+
+test arraydml-3.1 {orabind arraydml: binding again on the same statement uses the new values} {
+	-constraints {testoraparse testorabind testoraexec testorafetch}
+	-setup {
+		set tst3_1(lda) [oralogon $::ora_constr]
+		set tst3_1(stm) [oraopen $tst3_1(lda)]
+		oraparse $tst3_1(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+	}
+	-body {
+		orabind $tst3_1(stm) -arraydml :vn [list 80 81]
+		oraexec $tst3_1(stm)
+		orabind $tst3_1(stm) -arraydml :vn [list 82 83 84]
+		oraexec $tst3_1(stm)
+		oraparse $tst3_1(stm) {select count(distinct v_number) from oratcl___arraydml where v_number between 80 and 84}
+		oraexec $tst3_1(stm)
+		orafetch $tst3_1(stm) -datavariable tst3_1(n)
+		set tst3_1(n)
+	}
+	-cleanup {
+		oraroll $tst3_1(lda)
+		oraclose $tst3_1(stm)
+		oralogoff $tst3_1(lda)
+		array unset tst3_1
+	}
+	-result {5}
+}
+
+test arraydml-3.2 {orabind arraydml: a refused -arraydml does not leave the statement in array mode} {
+	-constraints {testoraparse testorabind}
+	-setup {
+		set tst3_2(lda) [oralogon $::ora_constr]
+		set tst3_2(stm) [oraopen $tst3_2(lda)]
+		oraparse $tst3_2(stm) {select :a from dual}
+		catch {orabind $tst3_2(stm) -arraydml :a [list 1 2]}
+	}
+	-body {
+		orabind $tst3_2(stm) :a 1
+	}
+	-cleanup {
+		oraclose $tst3_2(stm)
+		oralogoff $tst3_2(lda)
+		array unset tst3_2
+	}
+	-result {0}
+}
+
+test arraydml-3.3 {orabind arraydml: a value that is not a list is an error} {
+	-constraints {testoraparse testorabind}
+	-setup {
+		set tst3_3(lda) [oralogon $::ora_constr]
+		set tst3_3(stm) [oraopen $tst3_3(lda)]
+		oraparse $tst3_3(stm) {insert into oratcl___arraydml (v_number) values (:vn)}
+	}
+	-body {
+		orabind $tst3_3(stm) -arraydml :vn "\{unbalanced"
+	}
+	-cleanup {
+		oraclose $tst3_3(stm)
+		oralogoff $tst3_3(lda)
+		array unset tst3_3
+	}
+	-returnCodes {1}
+	-result {orabind: invalid list}
+}
+
 oratcl_arraydml_final
 
 ::tcltest::configure -verbose b
