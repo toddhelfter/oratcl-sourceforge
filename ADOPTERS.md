@@ -69,8 +69,8 @@ A non-exhaustive list of notable projects and products built on Oratcl.
     original 4.0 thread-safety work.
   - **October 2017** ("Oratcl Windows Build"): Shaw shared his own working Visual C build
     setup for compiling Oratcl 4.6 on 64-bit Windows — the direct origin of the
-    historical `Oratcl46-MSWin32-x64.zip` SourceForge download (see Story 7 in
-    `TODO.md`). The two also diagnosed a Windows-only crash in `OCIStmtExecute` under
+    historical `Oratcl46-MSWin32-x64.zip` SourceForge download (see the 5.0 release
+    packages entry in `CHANGELOG.md`). The two also diagnosed a Windows-only crash in `OCIStmtExecute` under
     multi-threaded use, reproduced directly via HammerDB, and root-caused it to a known
     Oracle client bug (not an Oratcl bug), worked around via a `sqlnet.ora` setting. Shaw
     noted he'd done similar from-scratch Windows builds, never released, for the other
