@@ -24,8 +24,8 @@
  *    usage: orabindexec cur_handle ?-commit? :varname value
  *
  *    results:
- *	bind :varname value pairs, execute sql
- *	sets message array element "rc" with value of exec rcode
+ *    bind :varname value pairs, execute sql
+ *    sets message array element "rc" with value of exec rcode
  *      TCL_OK - handle is opened
  *      TCL_ERROR - wrong # args, or handle not opened
  *----------------------------------------------------------------------
@@ -35,85 +35,82 @@ int
 Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
 
-	int		bindObjc = 0;
-	Tcl_Obj		**bindObjv = NULL;
-	int		execObjc = 0;
-	Tcl_Obj		**execObjv = NULL;
+    int bindObjc = 0;
+    Tcl_Obj **bindObjv = NULL;
+    int execObjc = 0;
+    Tcl_Obj **execObjv = NULL;
 
-	register int	i;
-	char		*p;
+    int i;
+    char *p;
 
-	int		tcl_return = TCL_OK;
+    int tcl_return = TCL_OK;
 
-	if (objc < 2) {
-		Tcl_WrongNumArgs(interp,
-				 objc,
-				 objv,
-				 "stm_handle ?-commit? [ :varname value ] ...");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    if (objc < 2) {
+        /* return before taking any references: the cleanup below releases every argument */
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-commit? [ :varname value ] ...");
+        return TCL_ERROR;
+    }
 
-	for (i = 0; i < objc; i++) {
-		Tcl_IncrRefCount(objv[i]);
-	}
+    for (i = 0; i < objc; i++) {
+        Tcl_IncrRefCount(objv[i]);
+    }
 
-	/* reorganise arguments for Oratcl_Bind and Oratcl_Exec */
-	execObjc = 2;
-	bindObjc = objc;
+    /* reorganise arguments for Oratcl_Bind and Oratcl_Exec */
+    execObjc = 2;
+    bindObjc = objc;
 
-	/* check for option and deprecated keywords */
-	if (objc >= 3) {
-		p = Tcl_GetStringFromObj(objv[2], NULL);
-		if (*p == '-') {
-			p++;
-		}
-		if (strcmp(p,"commit") == 0) {
-			bindObjc--;
-			execObjc++;
-		}
-	}
+    /* check for option and deprecated keywords */
+    if (objc >= 3) {
+        p = Tcl_GetStringFromObj(objv[2], NULL);
+        if (*p == '-') {
+            p++;
+        }
+        if (strcmp(p, "commit") == 0) {
+            bindObjc--;
+            execObjc++;
+        }
+    }
 
-	bindObjv = (Tcl_Obj **) ckalloc(bindObjc * sizeof(Tcl_Obj *));
-	execObjv = (Tcl_Obj **) ckalloc(execObjc * sizeof(Tcl_Obj *));
+    bindObjv = (Tcl_Obj **) ckalloc(bindObjc * sizeof(Tcl_Obj *));
+    execObjv = (Tcl_Obj **) ckalloc(execObjc * sizeof(Tcl_Obj *));
 
-	bindObjv[0] = objv[0];
-	execObjv[0] = objv[0];
-	bindObjv[1] = objv[1];
-	execObjv[1] = objv[1];
+    bindObjv[0] = objv[0];
+    execObjv[0] = objv[0];
+    bindObjv[1] = objv[1];
+    execObjv[1] = objv[1];
 
-	/* pass commit along */
-	if (execObjc == 3) {
-		execObjv[2] = objv[2];
-		for (i = 3;  i < objc;  i++) {
-			bindObjv[i-1] = objv[i];
-		}
-	} else {
-		for (i = 2;  i < objc;  i++) {
-			bindObjv[i] = objv[i];
-		}
-	}
+    /* pass commit along */
+    if (execObjc == 3) {
+        execObjv[2] = objv[2];
+        for (i = 3; i < objc; i++) {
+            bindObjv[i - 1] = objv[i];
+        }
+    } else {
+        for (i = 2; i < objc; i++) {
+            bindObjv[i] = objv[i];
+        }
+    }
 
-	tcl_return = Oratcl_Bind(clientData, interp, bindObjc, bindObjv);
-	if (tcl_return != TCL_OK) {
-		goto common_exit;
-	}
+    tcl_return = Oratcl_Bind(clientData, interp, bindObjc, bindObjv);
+    if (tcl_return != TCL_OK) {
+        goto common_exit;
+    }
 
-	tcl_return = Oratcl_Exec(clientData, interp, execObjc, execObjv);
+    tcl_return = Oratcl_Exec(clientData, interp, execObjc, execObjv);
 
 common_exit:
 
-	for (i = 0; i < objc; i++) {
-		Tcl_DecrRefCount(objv[i]);
-	}
+    for (i = 0; i < objc; i++) {
+        Tcl_DecrRefCount(objv[i]);
+    }
 
-	if (bindObjv) {
-		ckfree ((char *) bindObjv);
-	}
-	
-	if (execObjv) {
-		ckfree ((char *) execObjv);
-	}
+    if (bindObjv) {
+        ckfree((char *) bindObjv);
+    }
 
-	return tcl_return;
+    if (execObjv) {
+        ckfree((char *) execObjv);
+    }
+
+    return tcl_return;
 }

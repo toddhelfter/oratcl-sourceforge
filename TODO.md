@@ -506,11 +506,30 @@ objc, ...)` (the second argument should be the number of leading words to echo, 
 found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratcl.c`); and
 `Tcl_DStringInit` on a buffer that may already hold memory (should be `Tcl_DStringSetLength(...,
 0)`; the call right after allocating the struct is fine; candidates are in `orabind.c`,
-`orabreak.c`, `oradesc.c`, `oraexec.c`, `orafetch.c`, `orainfo.c`, `oralong.c`, `oraparse.c`).
+`oradesc.c`, `oraexec.c`, `orafetch.c`, `orainfo.c`, `oralong.c`, `oraparse.c`).
+
+Found in `oraplexec.c`/`orabreak.c`/`orasql.c`/`orabindexec.c`, again by reading (the
+analyzers reported nothing): `orabindexec` called with too few arguments jumped to its
+cleanup, which does `Tcl_DecrRefCount` on every argument, *before* the matching
+`Tcl_IncrRefCount` calls, so it freed the caller's objects and segfaulted after enough
+repetitions; `orasql ... -commit` ran the commit even when the statement had failed, and
+the commit's `0` replaced the Oracle error message (and the commit's own return code was
+ignored); the usage errors echoed the handle; `orabreak` leaked `ora_err`. **Also look for:**
+an error return that jumps to a cleanup label before the resources it releases exist, and a
+"post-step" (commit, close, free) that runs after a failure and overwrites the result.
+
+The same work found that **`tests/orabindexec.test` had not run any test since `243a732`**
+(the 26AI skip in PR #39): that commit replaced the first test's `test ... {` and
+`-constraints` lines with a comment, so the file failed to load, and `all.tcl` printed the
+error but counted nothing and still exited 0. The file is repaired (its other tests, 1.1 to
+1.3 and 1.6, pass; 1.4 and 1.5 stay skipped for the 26AI behavior in Story 17), and
+`tests/all.tcl` now lists files that fail to load and files with failing tests at the end
+and exits 1, so `make test` fails on either. Worth knowing for Story 17: the claim there that
+the rest of the suite was "unblocked" was based on a run that did not include this file.
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **7 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **11 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -519,10 +538,10 @@ found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratc
   - [x] `oraautocom.c` (70)
   - [x] `oracommit.c` (82)
   - [x] `oraroll.c` (82)
-  - [ ] `oraplexec.c` (92)
-  - [ ] `orabreak.c` (107)
-  - [ ] `orasql.c` (118)
-  - [ ] `orabindexec.c` (119)
+  - [x] `oraplexec.c` (92)
+  - [x] `orabreak.c` (107)
+  - [x] `orasql.c` (118)
+  - [x] `orabindexec.c` (119)
   - [ ] `oraopen.c` (155)
   - [ ] `oraparse.c` (181)
   - [ ] `oramsg.c` (190)
@@ -545,9 +564,13 @@ found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratc
 - [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
   full suite against an Oracle Free container, the same edition as the `FREE` database
   used for 26AI validation, so tests no longer only run by hand
-- [ ] Apply the `oraconfig.c` cleanups elsewhere: `goto common_exit` single-exit pattern,
-  `ckalloc`'d arrays whose size is known at compile time, hand-counted buffer sizes,
-  copy-pasted validation blocks, and the `CONST` macro (`oratypes.h`) in favor of `const`
+- [ ] Apply the `oraconfig.c` cleanups elsewhere: `ckalloc`'d arrays whose size is known at
+  compile time, hand-counted buffer sizes, copy-pasted validation blocks, and the `CONST`
+  macro (`oratypes.h`) in favor of `const`. For `goto common_exit`: it is a fine C idiom
+  *when the label releases something*, so keep it there, but (a) never jump to it before
+  the things it releases have been acquired (`orabindexec.c` did, and crashed), and (b)
+  where the label only does `return tcl_return;` (as in most of the small files) prefer a
+  plain `return`
 - [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
   library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide

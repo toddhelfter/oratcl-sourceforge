@@ -23,6 +23,9 @@ namespace eval ::tcl::test::orabindexec {
 	# too-few-bind-values no longer raises ORA-01008 against 26AI (TODO.md
 	# Story 17, not yet root-caused) -- skip rather than guess at new output
 	testConstraint knownBug_orabindexec14 0
+
+	test orabindexec-1.1 {orabindexec: one bind value} {
+		-constraints testoraplexec
 		-setup {
 			set lda [oralogon $::ora_constr]
 			set stm [oraopen $lda]
@@ -152,6 +155,27 @@ namespace eval ::tcl::test::orabindexec {
 			oralogoff $lda
 		}
 		-result 1036
+	}
+
+	test orabindexec-2.1 {orabindexec: no arguments is a usage error} {
+		-body {
+			orabindexec
+		}
+		-returnCodes error
+		-result {wrong # args: should be "orabindexec stm_handle ?-commit? [ :varname value ] ..."}
+	}
+
+	# the usage path used to release argument objects it never took a reference on,
+	# which freed the caller's objects and crashed after enough repetitions
+	test orabindexec-2.2 {orabindexec: repeated usage errors leave the caller's objects alone} {
+		-body {
+			for {set i 0} {$i < 20000} {incr i} {
+				catch {orabindexec}
+			}
+			catch {orabindexec} res
+			set res
+		}
+		-result {wrong # args: should be "orabindexec stm_handle ?-commit? [ :varname value ] ..."}
 	}
 
 	cleanupTests
