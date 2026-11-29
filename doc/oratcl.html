@@ -178,7 +178,12 @@
                     is process-wide: the Oracle client applies it to every
                     logon, so setting it through any statement handle changes
                     it for all of them.  It has the same effect as the
-                    ORA_SUPPRESS_ERROR_URL environment variable.  Setting it to
+                    ORA_SUPPRESS_ERROR_URL environment variable.  Because it
+                    needs an open statement handle it cannot affect errors
+                    raised by <B>oralogon</B> itself; to suppress those, set the
+                    environment variable first (for example
+                    set ::env(ORA_SUPPRESS_ERROR_URL) TRUE) before calling
+                    <B>oralogon</B>.  Setting it to
                     true raises a Tcl error if the Oracle client does not
                     support it.  The default is false.
 

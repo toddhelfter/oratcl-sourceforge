@@ -1140,7 +1140,7 @@ numbsiz e
 
 Sets or returns the amount of data (in characters) used to represent a number column. Numbsize defaults to 40 characters and the maximum is 4000 characters.
 
-suppresserrorurl Sets or returns whether the Oracle client omits the "Help: <url>" line it appends to error messages (Oracle 23c/26AI clients). Unlike the other options, this is process-wide: the Oracle client applies it to every logon, so setting it through any statement handle changes it for all of them. It has the same effect as the ORA_SUPPRESS_ERROR_URL environment variable. Setting it to true raises a Tcl error if the Oracle client does not support it. The default is false.
+suppresserrorurl Sets or returns whether the Oracle client omits the "Help: <url>" line it appends to error messages (Oracle 23c/26AI clients). Unlike the other options, this is process-wide: the Oracle client applies it to every logon, so setting it through any statement handle changes it for all of them. It has the same effect as the ORA_SUPPRESS_ERROR_URL environment variable. Because it needs an open statement handle it cannot affect errors raised by oralogon itself; to suppress those, set the environment variable first (for example `set ::env(ORA_SUPPRESS_ERROR_URL) TRUE`) before calling oralogon. Setting it to true raises a Tcl error if the Oracle client does not support it. The default is false.
 
 utfmode Sets or returns the UTF translation behavior. Setting this value to true causes orasql, orabindexec, oraplexec, orafetch, oralong and oralob to perform UTF translation on values written to and read
 

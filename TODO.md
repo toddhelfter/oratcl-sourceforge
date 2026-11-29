@@ -493,4 +493,11 @@ left is project-wide, plus two `oraconfig` follow-ups:
   library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
   (the OCI client ignores the per-environment scope), while every other option is per
-  statement handle, so a handle-less, package-level setting may be a better home
+  statement handle, so a handle-less, package-level setting may be a better home —
+  **decided for 5.0.1: keep it in `oraconfig`**. Findings for a future revisit: the option
+  needs an open statement handle, so it cannot suppress the Help line on `oralogon`'s own
+  errors (e.g. ORA-01017); setting `::env(ORA_SUPPRESS_ERROR_URL)` from Tcl does cover
+  those (tested before the first logon and after a failed one). Alternatives considered:
+  document only the env var and drop the option; a per-logon flag that strips the
+  `Help:` line in `Oratcl_Checkerr` (truly per-connection, any client version, but
+  depends on Oracle's message format); a handle-less command or an `oralogon` option
