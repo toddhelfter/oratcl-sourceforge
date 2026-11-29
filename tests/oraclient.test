@@ -37,12 +37,31 @@ namespace eval ::tcl::test::oraclient {
 
     # Run a script in a new tclsh with Oratcl loaded (so the state of this process is
     # not disturbed, and the new process has not made a connection yet) and return
-    # what it prints. The connect string is passed in the script, not in a file.
-    proc in_child {body} {
+    # what it prints. envs is a list of name value pairs that are set in the new
+    # process's environment (a value of {} removes the variable). The connect string
+    # is passed in the script, not in a file.
+    proc in_child {body {envs {}}} {
 	set script "package require -exact Oratcl 5.0.1\n"
-	append script "set constr [list $::ora_constr]\n$body"
+	append script "set constr [list $::ora_constr]\nset server [list $::ora_server]\n$body"
 	set load [package ifneeded Oratcl [package provide Oratcl]]
-	return [exec [info nameofexecutable] << "$load\n$script"]
+	set saved {}
+	foreach {name value} $envs {
+	    lappend saved $name [expr {[info exists ::env($name)] ? [list $::env($name)] : "unset"}]
+	    if {$value eq {}} {
+		unset -nocomplain ::env($name)
+	    } else {
+		set ::env($name) $value
+	    }
+	}
+	set rc [catch {exec [info nameofexecutable] << "$load\n$script"} res]
+	foreach {name old} $saved {
+	    if {$old eq "unset"} {
+		unset -nocomplain ::env($name)
+	    } else {
+		set ::env($name) [lindex $old 0]
+	    }
+	}
+	return -code $rc $res
     }
 
     test oraclient-1.0 {oraclient: no arguments lists every option} {
@@ -230,6 +249,52 @@ namespace eval ::tcl::test::oraclient {
 	    }
 	}
 	-result {1 AL32UTF8}
+    }
+
+    test oraclient-5.0 {oraclient nls_lang: the client uses NLS_LANG from the environment without oraclient} {
+	-constraints {testoraclient client_unix}
+	-body {
+	    in_child {
+		set lda [oralogon $constr]
+		puts [list [oraclient nls_lang] [orainfo nlsgetinfo $lda NLS_CHARACTER_SET]]
+	    } {NLS_LANG AMERICAN_AMERICA.WE8ISO8859P1}
+	}
+	-result {AMERICAN_AMERICA.WE8ISO8859P1 WE8ISO8859P1}
+    }
+
+    test oraclient-5.1 {oraclient nls_lang: after the first logon it reports what the client read, not the variable} {
+	-constraints {testoraclient client_unix}
+	-body {
+	    in_child {
+		set lda [oralogon $constr]
+		set ::env(NLS_LANG) AMERICAN_AMERICA.WE8ISO8859P1
+		puts [list [oraclient nls_lang] [orainfo nlsgetinfo [oralogon $constr] NLS_CHARACTER_SET]]
+	    } {NLS_LANG .AL32UTF8}
+	}
+	-result {.AL32UTF8 AL32UTF8}
+    }
+
+    test oraclient-5.2 {oraclient suppresserrorurl: ORA_SUPPRESS_ERROR_URL in the environment is honored and reported} {
+	-constraints {helpurl client_unix}
+	-body {
+	    in_child {
+		catch {oralogon nobody/bad@$server} err
+		puts [list [oraclient suppresserrorurl] [string match *Help:* $err]]
+	    } {ORA_SUPPRESS_ERROR_URL TRUE}
+	}
+	-result {1 0}
+    }
+
+    test oraclient-5.3 {oraclient suppresserrorurl: a value set with oraclient takes precedence over the variable} {
+	-constraints {helpurl client_unix}
+	-body {
+	    in_child {
+		oraclient suppresserrorurl 0
+		catch {oralogon nobody/bad@$server} err
+		puts [list [oraclient suppresserrorurl] [string match *Help:* $err]]
+	    } {ORA_SUPPRESS_ERROR_URL TRUE}
+	}
+	-result {0 1}
     }
 
     cleanupTests

@@ -773,8 +773,9 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   option is per statement handle. **Resolved in 5.0.1: it moved out of `oraconfig` into a new `oraclient` command** for
   the settings of the Oracle client library, which apply to the whole process (the option had never been released, so
   there is no alias). Tested before deciding: the option, set through one logon, also changed a *new* logon (so it is
-  process-wide), and `ORA_SUPPRESS_ERROR_URL` set from Tcl after the first logon changed nothing (the client reads the
-  variable once, at start). So `oraclient suppresserrorurl` keeps the script's choice under a mutex and `oralogon`
+  process-wide), and `ORA_SUPPRESS_ERROR_URL` set from Tcl after the first logon changed nothing *when the attribute had
+  been set explicitly to 0 first* (an explicit attribute overrides the variable); with no attribute set, a variable set late
+  did take effect and stayed in effect after it was removed, so the client's reading of it is not "once, at start". So `oraclient suppresserrorurl` keeps the script's choice under a mutex and `oralogon`
   applies it to each new environment before it attaches, which also covers `oralogon`'s own errors (ORA-01017), the case
   `oraconfig` could not. Rejected: an `oralogon` option (it returns a per-connection handle, but the setting is global,
   so a later logon would silently change every open connection); a per-logon flag that strips the `Help:` line in

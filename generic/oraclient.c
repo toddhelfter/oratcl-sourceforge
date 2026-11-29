@@ -11,6 +11,8 @@
  */
 
 #include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "oratclInt.h"
@@ -28,6 +30,9 @@ TCL_DECLARE_MUTEX(clientMutex)
 
 /* set when the first OCI environment has been created; NLS_LANG is read at that moment */
 static int clientStarted = 0;
+
+/* NLS_LANG as the client read it, kept because changing the variable afterwards has no effect */
+static char nlsAtStart[128];
 
 /* the value the script chose for suppresserrorurl, or -1 if it did not choose one */
 static int suppressUrl = -1;
@@ -50,8 +55,13 @@ static const ClientOpt clientOpts[] = {{"suppresserrorurl"}, {"nls_lang"}, {NULL
 void
 Oratcl_ClientStarted(void)
 {
+    const char *nls = getenv("NLS_LANG");
+
     Tcl_MutexLock(&clientMutex);
-    clientStarted = 1;
+    if (!clientStarted) {
+        clientStarted = 1;
+        snprintf(nlsAtStart, sizeof(nlsAtStart), "%s", nls != NULL ? nls : "");
+    }
     Tcl_MutexUnlock(&clientMutex);
 }
 
@@ -139,12 +149,28 @@ Oratcl_IsNlsLang(const char *s)
     return *p == '\0';
 }
 
-/* The current NLS_LANG, or the empty string if it is not set. */
+/*
+ * The NLS_LANG in effect, or the empty string if there is none: before the first
+ * logon the environment variable (which the client will read), afterwards what the
+ * client read, whatever the variable says now.
+ */
 static Tcl_Obj *
 Oratcl_GetNlsLang(Tcl_Interp *interp)
 {
-    Tcl_Obj *value = Tcl_GetVar2Ex(interp, "env", "NLS_LANG", TCL_GLOBAL_ONLY);
+    Tcl_Obj *value;
+    int started;
 
+    Tcl_MutexLock(&clientMutex);
+    started = clientStarted;
+    if (started) {
+        value = Tcl_NewStringObj(nlsAtStart, -1);
+    }
+    Tcl_MutexUnlock(&clientMutex);
+    if (started) {
+        return value;
+    }
+
+    value = Tcl_GetVar2Ex(interp, "env", "NLS_LANG", TCL_GLOBAL_ONLY);
     return value != NULL ? Tcl_DuplicateObj(value) : Tcl_NewObj();
 }
 
