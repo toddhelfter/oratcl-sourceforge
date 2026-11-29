@@ -535,8 +535,9 @@ found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratc
   - [ ] `orainfo.c` (890)
   - [ ] `oralong.c` (903)
   - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
-- [ ] Compiler warnings: the three conforming files are clean under `-Wall -Wextra`; once
-  the rest are, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to `-Wall -Wextra`
+- [ ] Compiler warnings: the files ticked above are clean under `-Wall -Wextra` (`make lint`
+  checks this); once every file is, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to
+  `-Wall -Wextra`
 - [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
   **done** (see above); both run through `make lint`
 - [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
