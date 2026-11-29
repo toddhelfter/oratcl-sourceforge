@@ -225,7 +225,9 @@ acting on any of this.
   after the Preface/Acknowledgments, intended as release-note-style summary of changes,
   but it was left completely blank in both drafts and never written. Decide whether the
   living doc should finally add one (could mirror/link `CHANGELOG.md` rather than
-  duplicating it)
+  duplicating it). Partly addressed for 5.0.1: the guide now has an "Upgrading to Oratcl
+  5.0.1" section (after the Release History) covering the behavior changes that can affect
+  existing scripts; a general "What's New" for features is still open
 - [ ] Minor/cosmetic, lower priority: Revision 3 split the "Extending TCL" chapter's
   history narrative into explicitly named "Tom Poindexter's recollections" / "Todd
   Helfter's recollections" subheadings — the current doc has the same recollection text
