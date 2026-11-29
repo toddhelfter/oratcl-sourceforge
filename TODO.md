@@ -503,10 +503,10 @@ success; its usage error echoed the handle; `oracommit` and `oraroll` re-initial
 `ora_err` without freeing it. **Check each remaining file for the same patterns**, since
 `make lint` does not catch them: an ignored `Tcl_Get*FromObj` result; `Tcl_WrongNumArgs(interp,
 objc, ...)` (the second argument should be the number of leading words to echo, normally 1;
-found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratcl.c`); and
+found in `oradesc.c`, `orainfo.c`, `oratcl.c`); and
 `Tcl_DStringInit` on a buffer that may already hold memory (should be `Tcl_DStringSetLength(...,
 0)`; the call right after allocating the struct is fine; candidates are in `orabind.c`,
-`oradesc.c`, `oraexec.c`, `orafetch.c`, `orainfo.c`, `oralong.c`, `oraparse.c`).
+`oradesc.c`, `oraexec.c`, `orainfo.c`, `oralong.c`).
 
 Found in `oraplexec.c`/`orabreak.c`/`orasql.c`/`orabindexec.c`, again by reading (the
 analyzers reported nothing): `orabindexec` called with too few arguments jumped to its
@@ -527,9 +527,26 @@ error but counted nothing and still exited 0. The file is repaired (its other te
 and exits 1, so `make test` fails on either. Worth knowing for Story 17: the claim there that
 the rest of the suite was "unblocked" was based on a run that did not include this file.
 
+Found in `oraopen.c`/`oraparse.c`/`oramsg.c`/`orafetch.c` (clang-tidy had one finding, a false
+positive; the rest came from reading): `oraopen` called `Oratcl_StmFree` on a failed handle
+allocation while the struct's pointer fields (`col_list`, `bind_list`, `nullvalue`,
+`array_dml_errors`) were still uninitialized, and never initialized `iters`, which `oraexec`
+reads; `orafetch` silently ignored `-datavariable`, `-dataarray` or `-command` given with no
+value, and leaked the earlier reference when one was repeated; `oramsg`'s usage error echoed
+every extra argument; `oraparse` leaked `ora_err`; stray `;;` and a heap array whose size is a
+compile-time constant. **Also look for:** a free or cleanup routine called on a struct that
+is only partly initialized, and struct fields that no constructor sets.
+
+- [ ] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
+  to the interpreter's result list instead of setting it, so `oramsg $stm error` returns the
+  message wrapped in braces whenever it contains spaces or newlines (visible as
+  `{ORA-00942: ...}`), and `oramsg $stm all` is a list inside a list. This is long-standing
+  behavior and the tests tolerate it (`tests/oramsg.test`), so changing it could break
+  scripts; decide deliberately, and document whichever behavior is kept
+
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **11 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **15 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -542,10 +559,10 @@ the rest of the suite was "unblocked" was based on a run that did not include th
   - [x] `orabreak.c` (107)
   - [x] `orasql.c` (118)
   - [x] `orabindexec.c` (119)
-  - [ ] `oraopen.c` (155)
-  - [ ] `oraparse.c` (181)
-  - [ ] `oramsg.c` (190)
-  - [ ] `orafetch.c` (246)
+  - [x] `oraopen.c` (155)
+  - [x] `oraparse.c` (181)
+  - [x] `oramsg.c` (190)
+  - [x] `orafetch.c` (246)
   - [ ] `oraexec.c` (356)
   - [ ] `oralob2.c` (376)
   - [ ] `oradesc.c` (465)
