@@ -39,6 +39,7 @@ set testlist [list \
 		merge.test \
 		unicode.test \
 		arraydml.test \
+		load.test \
 	]
 
 #	This test hasn't worked right in ages

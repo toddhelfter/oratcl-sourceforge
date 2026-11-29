@@ -95,6 +95,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* `oralong`: **security fix**: `-rowid` was pasted into the SQL unchecked, so a crafted rowid could read or update other rows; it is now
 	  validated. Reading an empty LONG works, `oramsg` is clean after a read, and the real error is reported instead of a handle error.
 	  **Behavior change:** `-rowid` and `-table` are validated and unknown options are errors
+	* Loading the package now explains why the Oracle client library could not be loaded (it used to give an empty error), and also
+	  looks in `$ORACLE_HOME/libclntsh` (the Instant Client layout) and the system library path when `ORACLE_LIBRARY` is not set;
+	  an out-of-bounds write in the error-message code is fixed
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

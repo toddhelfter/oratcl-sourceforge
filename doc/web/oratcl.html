@@ -1030,6 +1030,10 @@ Oratcl
      ORACLE_LIBRARY
           The path to the Oracle dynamic client library.
 	  Used to override the default path of $ORACLE_HOME/lib/libclntsh.so
+	  When it is set, only that file is tried.  When it is not set, Oratcl tries
+	  $ORACLE_HOME/lib/libclntsh.so, then $ORACLE_HOME/libclntsh.so (the Instant Client
+	  layout), then libclntsh.so from the system's library search path
+	  (LD_LIBRARY_PATH).  If none can be loaded, the error message lists what was tried.
 
 </PRE>
 <H2>FILES</H2><PRE>
