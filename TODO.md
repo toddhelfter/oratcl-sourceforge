@@ -477,7 +477,8 @@ made yet — Todd wants to think it over):
 Raised during the `oraconfig.c` review for 5.0.1, which fixed that file (single option
 table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). The same
 treatment was then applied to `oralogon.c` and `oralogoff.c`. What's left is applying it to
-the remaining files, plus a few follow-ups.
+the remaining files, plus a few follow-ups. **Story 20 (thread safety) is deliberately
+sequenced after this story.**
 
 **Standards now in the tree** (files are converted one at a time, as they're touched):
 `.clang-format` (4 spaces, no tabs, Linux braces, 100 columns), `.clang-tidy` (the checks
@@ -547,12 +548,19 @@ no-argument path; the logon's `ora_err` buffer was never freed.
   `Help:` line in `Oratcl_Checkerr` (truly per-connection, any client version, but
   depends on Oracle's message format); a handle-less command or an `oralogon` option
 
-## Story 20: Thread safety for Tcl 9 (target: 5.0.2, high priority)
+## Story 20: Thread safety for Tcl 9 (high priority; starts after Story 19)
 
 Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
 in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
 it on several threads. Thread safety should be treated as a correctness requirement, not an
-option. Raised while reviewing `oralogon.c` for 5.0.1; deferred to 5.0.2.
+option. Raised while reviewing `oralogon.c` for 5.0.1.
+
+**Sequencing: start this after Story 19 is finished.** Too many half-finished changes at
+once rarely end well, and tasks 2 and 3 below touch `orainfo.c`, `oraexec.c` and
+`oratcl.c`, which Story 19 has not converted yet. Doing the style conversion first means
+the thread-safety changes land in files that are already formatted and lint-clean, and
+stay small and reviewable. The release that carries this work is to be decided then
+(provisionally 5.0.2).
 
 **What was checked (2026-11-29):**
 - Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
