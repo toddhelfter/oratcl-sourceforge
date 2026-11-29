@@ -50,12 +50,14 @@ static const ClientOpt clientOpts[] = {{"suppresserrorurl"}, {"nls_lang"}, {NULL
  * Oratcl_ClientStarted --
  *    Called by oralogon once it has created an OCI environment. From then on
  *    the Oracle client has read NLS_LANG, so it can no longer be changed.
+ *    NLS_LANG is read through the interpreter's ::env, not with getenv, which
+ *    could race with another thread changing the process environment.
  */
 
 void
-Oratcl_ClientStarted(void)
+Oratcl_ClientStarted(Tcl_Interp *interp)
 {
-    const char *nls = getenv("NLS_LANG");
+    const char *nls = Tcl_GetVar2(interp, "env", "NLS_LANG", TCL_GLOBAL_ONLY);
 
     Tcl_MutexLock(&clientMutex);
     if (!clientStarted) {

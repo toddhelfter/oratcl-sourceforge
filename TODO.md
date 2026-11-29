@@ -218,9 +218,10 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
   on the interpreter's own thread, which is believed but not verified (it needs a failover to test); if OCI can
   call it from another thread it must hand off with `Tcl_ThreadQueueEvent`
-- [ ] `getenv("NLS_LANG")` in `oraclient.c` reads the process environment while another thread may be changing it
-  through `::env`; Tcl does not lock the C environment for us. Narrow (first logon only); decide whether to read it
-  through Tcl instead
+- [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
+  through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
+  the getter already did. The one remaining difference: a change another thread made after this interpreter
+  was created is not seen, which only matters for a program that edits `NLS_LANG` from several threads
 - [ ] Run the threaded test under ThreadSanitizer with a newer compiler, and the full suite under Helgrind or
   DRD (the Oracle client is noisy there and needs a suppression file). Related to the ASan/UBSan item in Story 23
 

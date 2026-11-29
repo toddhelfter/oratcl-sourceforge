@@ -19,7 +19,7 @@ extern void	  Oratcl_ErrorMsg(Tcl_Interp *interp,
 				  Tcl_Obj *obj1,
 				  const char *msg1);
 extern int	  Oratcl_IsSqlName(const char *s, int maxParts);
-extern void	  Oratcl_ClientStarted(void);
+extern void	  Oratcl_ClientStarted(Tcl_Interp *interp);
 extern void	  Oratcl_ClientApply(OratclLogs *LogPtr);
 extern void	  Oratcl_Checkerr(Tcl_Interp *interp,
 				  OCIError *errhp,
