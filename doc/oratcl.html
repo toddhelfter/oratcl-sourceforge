@@ -172,20 +172,38 @@
                     <I>Datesize</I> defaults to 75 characters and the maximum
                     is 7500 characters.
 
-          <I>suppresserrorurl</I>  Sets or returns whether the Oracle client
-                    omits the "Help: &lt;url&gt;" line it appends to error messages
-                    (Oracle 23c/26AI clients).  Unlike the other options, this
-                    is process-wide: the Oracle client applies it to every
-                    logon, so setting it through any statement handle changes
-                    it for all of them.  It has the same effect as the
-                    ORA_SUPPRESS_ERROR_URL environment variable.  Because it
-                    needs an open statement handle it cannot affect errors
-                    raised by <B>oralogon</B> itself; to suppress those, set the
-                    environment variable first (for example
-                    set ::env(ORA_SUPPRESS_ERROR_URL) TRUE) before calling
-                    <B>oralogon</B>.  Setting it to
-                    true raises a Tcl error if the Oracle client does not
-                    support it.  The default is false.
+     <B>oraclient</B> ?<I>name</I> ?<I>value</I>??
+          Sets or returns the settings of the Oracle client library.
+          Unlike the options of <B>oraconfig</B>, which belong to a statement
+          handle, these apply to the whole process: the Oracle client reads
+          them once and applies them to every logon.  Without arguments
+          <B>oraclient</B> returns a list of the names and their values; with
+          a <I>name</I> it returns that value; with a <I>name</I> and a <I>value</I>
+          it sets it.  Names must be given in full.
+
+          <I>suppresserrorurl</I>  Whether the Oracle client omits the "Help:
+                    &lt;url&gt;" line it appends to error messages (Oracle
+                    23c/26AI clients).  It applies to every connection,
+                    including those that are already open, and to the errors
+                    of <B>oralogon</B> itself, so it can be set before the first
+                    logon.  It has the same effect as the
+                    ORA_SUPPRESS_ERROR_URL environment variable, which the
+                    client reads only when it starts.  Setting it to true
+                    raises a Tcl error if a logon is open and the Oracle
+                    client does not support it.  The default is false.
+
+          <I>nls_lang</I>  The NLS_LANG environment variable, which decides the
+                    character set the client uses to talk to Oracle.  The
+                    value has the form <I>language_territory.characterset</I>,
+                    and each part is optional; a character set alone needs
+                    its leading dot, as in .AL32UTF8, the right setting for
+                    Tcl, whose strings are UTF-8.  An empty value removes the
+                    variable.  The Oracle client reads NLS_LANG once per
+                    process, when the first <B>oralogon</B> creates its
+                    environment, so a different value raises a Tcl error
+                    once a logon has been made; setting the value it already
+                    has is accepted.  It returns the value of the environment
+                    variable, or an empty string if it is not set.
 
      <B>oraclose</B> <I>statement</I>-<I>handle</I>
           Closes the  cursor  associated  with  <I>statement</I>-<I>handle</I>.

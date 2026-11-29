@@ -4,7 +4,7 @@
 # All rights reserved.
 #
 # exercise oraconfig: reading and setting the per-statement options, the
-# validation of values, and the process-wide suppresserrorurl option.
+# validation of values. The process-wide settings are in oraclient.test.
 #
 
 if {[catch {package require tcltest 2}]} {
@@ -20,18 +20,6 @@ namespace eval ::tcl::test::oraconfig {
     namespace import ::tcltest::*
 
     testConstraint testoraconfig [llength [info commands oraconfig]]
-
-    # suppresserrorurl is an OCI client attribute (23c+/26AI); skip where unsupported
-    proc suppressUrlSupported {} {
-	set lda [oralogon $::ora_constr]
-	set stm [oraopen $lda]
-	set rc [catch {oraconfig $stm suppresserrorurl 1}]
-	catch {oraconfig $stm suppresserrorurl 0}
-	oraclose $stm
-	oralogoff $lda
-	expr {!$rc}
-    }
-    testConstraint suppressurl [expr {[llength [info commands oraconfig]] && [suppressUrlSupported]}]
 
     test oraconfig-1.1 {oraconfig: every option set at once reads back through both forms} {
 	-constraints testoraconfig
@@ -155,70 +143,23 @@ namespace eval ::tcl::test::oraconfig {
 	-result {bad optionName "lobp": must be *}
     }
 
-    test oraconfig-3.1 {oraconfig: suppresserrorurl get/set round trip} {
-	-constraints suppressurl
+    test oraconfig-3.1 {oraconfig: suppresserrorurl is a process-wide setting and lives in oraclient} {
+	-constraints testoraconfig
 	-setup {
 		set tst(lda) [oralogon $::ora_constr]
 		set tst(stm) [oraopen $tst(lda)]
 	}
 	-body {
-		set res [list [oraconfig $tst(stm) suppresserrorurl]]
 		oraconfig $tst(stm) suppresserrorurl 1
-		lappend res [oraconfig $tst(stm) suppresserrorurl]
-		lappend res [dict get [oraconfig $tst(stm)] suppresserrorurl]
-		oraconfig $tst(stm) suppresserrorurl 0
-		lappend res [oraconfig $tst(stm) suppresserrorurl]
 	}
 	-cleanup {
-		oraconfig $tst(stm) suppresserrorurl 0
 		oraclose $tst(stm)
 		oralogoff $tst(lda)
 		array unset tst
 	}
-	-result {0 1 1 0}
-    }
-
-    test oraconfig-3.2 {oraconfig: suppresserrorurl removes the Help: line from errors} {
-	-constraints suppressurl
-	-setup {
-		set tst(lda) [oralogon $::ora_constr]
-		set tst(stm) [oraopen $tst(lda)]
-		oraconfig $tst(stm) suppresserrorurl 1
-	}
-	-body {
-		catch {oraparse $tst(stm) {select * oratcl___tests where v_number = 0}} err
-		string match *Help:* $err
-	}
-	-cleanup {
-		oraconfig $tst(stm) suppresserrorurl 0
-		oraclose $tst(stm)
-		oralogoff $tst(lda)
-		array unset tst
-	}
-	-result 0
-    }
-
-    test oraconfig-3.3 {oraconfig: suppresserrorurl is process-wide, covering other logons} {
-	-constraints suppressurl
-	-setup {
-		set tst(lda1) [oralogon $::ora_constr]
-		set tst(stm1) [oraopen $tst(lda1)]
-		set tst(lda2) [oralogon $::ora_constr]
-		set tst(stm2) [oraopen $tst(lda2)]
-		oraconfig $tst(stm1) suppresserrorurl 1
-	}
-	-body {
-		oraconfig $tst(stm2) suppresserrorurl
-	}
-	-cleanup {
-		oraconfig $tst(stm1) suppresserrorurl 0
-		oraclose $tst(stm1)
-		oraclose $tst(stm2)
-		oralogoff $tst(lda1)
-		oralogoff $tst(lda2)
-		array unset tst
-	}
-	-result 1
+	-returnCodes error
+	-match glob
+	-result {bad optionName "suppresserrorurl": must be *}
     }
 
     cleanupTests

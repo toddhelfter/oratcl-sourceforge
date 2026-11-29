@@ -108,6 +108,8 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **orafetch** returns column values more faithfully. A `BINARY_FLOAT` or `BINARY_DOUBLE` column used to be cut short (1.5 came back as `1.5E`) and now returns the whole value. A BLOB column used to be cut at its first NUL byte, so a value starting with a NUL came back empty; it now returns the exact bytes, which you can read with `lindex` on the fetched row and examine with `binary scan`. The deprecated `unicode` option works again under Tcl 9. A `-datavariable` that names an array is now an error instead of quietly storing nothing, and a column whose fetch buffer would be too large for `longsize` times `fetchrows` is reported by name instead of overflowing.
 
+**oraclient** is new in 5.0.1 and holds the settings of the Oracle client library that apply to the whole process: suppresserrorurl, which was added to oraconfig earlier in the 5.0.1 work and is now only in oraclient (so it also covers the errors of oralogon itself), and nls_lang, which sets the client character set from Tcl before the first oralogon.
+
 **Loading the Oracle client library** is friendlier. If `package require Oratcl` cannot load the library, the error now lists every path that was tried and the system's reason, where it used to be empty. When `ORACLE_LIBRARY` is set, only that file is tried, as before. When it is not set, Oratcl tries `$ORACLE_HOME/lib/libclntsh`, then `$ORACLE_HOME/libclntsh` (the layout of an Instant Client directory), then `libclntsh` from the system library search path (`LD_LIBRARY_PATH` on Linux), so Instant Client now works with only `ORACLE_HOME` or `LD_LIBRARY_PATH` set.
 
 **oralong** now checks what it pastes into SQL. The -rowid must look like a ROWID (letters, digits, + and /); before, any text was accepted, and a rowid such as `x' or '1'='1` made oralong write update every row of the table. The -table follows the same rule as oralob2 (a plain or double-quoted name, optionally with an owner. prefix). An option that oralong does not know is an error, -datavariable is required for read and write, and a write that changes no row is an error. Reading an empty LONG now returns an empty string instead of failing with ORA-01405, and the oramsg error text after a successful read is empty instead of ORA-03130.
@@ -1176,8 +1178,6 @@ numbsiz e
 
 Sets or returns the amount of data (in characters) used to represent a number column. Numbsize defaults to 40 characters and the maximum is 4000 characters.
 
-suppresserrorurl Sets or returns whether the Oracle client omits the "Help: <url>" line it appends to error messages (Oracle 23c/26AI clients). Unlike the other options, this is process-wide: the Oracle client applies it to every logon, so setting it through any statement handle changes it for all of them. It has the same effect as the ORA_SUPPRESS_ERROR_URL environment variable. Because it needs an open statement handle it cannot affect errors raised by oralogon itself; to suppress those, set the environment variable first (for example `set ::env(ORA_SUPPRESS_ERROR_URL) TRUE`) before calling oralogon. Setting it to true raises a Tcl error if the Oracle client does not support it. The default is false.
-
 utfmode Sets or returns the UTF translation behavior. Setting this value to true causes orasql, orabindexec, oraplexec, orafetch, oralong and oralob to perform UTF translation on values written to and read
 
 from the database with the system encoding. It is not recommended that this function be enabled when reading or writing long raw type values with oralong. The default is false.
@@ -1187,6 +1187,23 @@ Error conditions. For numeric values, a value less than or equal to zero or grea
 - Setting the fetchrows to larger numbers for queries that return many rows may dramatically decrease the time spent fetching the rows. Changes to fetchrows only affects subsequent oratcl commands.
 
 ## Oracle DATE types
+
+### oraclient
+
+The oraclient command gets or sets the settings of the Oracle client library. They belong to the whole process rather than to a statement handle, which is why they are not options of oraconfig: the Oracle client reads them once and applies them to every logon. With no arguments oraclient returns a list of the names and values, with a name it returns that value, and with a name and a value it sets it. Names must be given in full.
+
+Option Description
+
+suppresserrorurl Whether the Oracle client omits the "Help: <url>" line it appends to error messages (Oracle 23c/26AI clients). It applies to every connection, including connections that are already open, and to the errors of oralogon itself, so it can be set before the first logon. It has the same effect as the ORA_SUPPRESS_ERROR_URL environment variable, which the client reads only when it starts. Setting it to true raises a Tcl error if a logon is open and the Oracle client does not support it. The default is false.
+
+nls_lang The NLS_LANG environment variable, which decides the character set the client uses to talk to Oracle. The value has the form language_territory.characterset and each part is optional; a character set alone needs its leading dot, as in .AL32UTF8, which is the right setting for Tcl because Tcl strings are UTF-8. An empty value removes the variable. The Oracle client reads NLS_LANG only once per process, when the first oralogon creates its environment, so oraclient nls_lang can change it only before the first oralogon; afterwards a different value raises a Tcl error (setting the value it already has is accepted). Without it, a client that finds NLS_LANG unset uses US7ASCII and replaces every character it cannot represent with a question mark.
+
+```
+package require Oratcl
+oraclient nls_lang .AL32UTF8
+oraclient suppresserrorurl true
+set lda [oralogon scott/tiger@orcl]
+```
 
 ### Querying Date Fields
 

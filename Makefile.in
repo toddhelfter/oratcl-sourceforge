@@ -246,7 +246,7 @@ test: binaries libraries
 # here (see .clang-format, .clang-tidy and TODO.md Story 19); add a file once it
 # is clean. Needs gcc, clang-format, clang-tidy and cppcheck.
 LINT_FILES = generic/oraautocom.c generic/orabind.c generic/orabindexec.c generic/orabreak.c \
-  generic/oraclose.c generic/oracommit.c generic/oraconfig.c generic/oradesc.c \
+  generic/oraclient.c generic/oraclose.c generic/oracommit.c generic/oraconfig.c generic/oradesc.c \
   generic/oraexec.c generic/orafetch.c generic/orainfo.c generic/oralob2.c \
   generic/oralogoff.c generic/oralogon.c generic/oralong.c generic/oramsg.c generic/oraopen.c \
   generic/oraparse.c generic/oraplexec.c generic/oraroll.c generic/orasql.c generic/oratcl.c

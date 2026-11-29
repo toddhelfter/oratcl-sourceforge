@@ -34,6 +34,7 @@ extern Tcl_ObjCmdProc  Oratcl_Open;
 extern Tcl_ObjCmdProc  Oratcl_Close;
 
 extern Tcl_ObjCmdProc  Oratcl_Config;
+extern Tcl_ObjCmdProc  Oratcl_Client;
 extern Tcl_ObjCmdProc  Oratcl_Cols;
 extern Tcl_ObjCmdProc  Oratcl_Stm_List;
 

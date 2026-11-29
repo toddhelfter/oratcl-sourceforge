@@ -769,16 +769,18 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   `oracommit.c`, `oraexec.c`, `oralogoff.c`, `oraroll.c` and `orasql.c`. The gotos that remain (`oradesc.c`,
   `orafetch.c`, `oralogon.c`, `oralong.c`, `oraparse.c`, `orabindexec.c`, `oraplexec.c`, `oratcl.c`) all
   jump to a label that releases something
-- [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
-  (the OCI client ignores the per-environment scope), while every other option is per
-  statement handle, so a handle-less, package-level setting may be a better home —
-  **decided for 5.0.1: keep it in `oraconfig`**. Findings for a future revisit: the option
-  needs an open statement handle, so it cannot suppress the Help line on `oralogon`'s own
-  errors (e.g. ORA-01017); setting `::env(ORA_SUPPRESS_ERROR_URL)` from Tcl does cover
-  those (tested before the first logon and after a failed one). Alternatives considered:
-  document only the env var and drop the option; a per-logon flag that strips the
-  `Help:` line in `Oratcl_Checkerr` (truly per-connection, any client version, but
-  depends on Oracle's message format); a handle-less command or an `oralogon` option
+- [x] `suppresserrorurl` is process-wide (the OCI client ignores the per-environment scope) while every `oraconfig`
+  option is per statement handle. **Resolved in 5.0.1: it moved out of `oraconfig` into a new `oraclient` command** for
+  the settings of the Oracle client library, which apply to the whole process (the option had never been released, so
+  there is no alias). Tested before deciding: the option, set through one logon, also changed a *new* logon (so it is
+  process-wide), and `ORA_SUPPRESS_ERROR_URL` set from Tcl after the first logon changed nothing (the client reads the
+  variable once, at start). So `oraclient suppresserrorurl` keeps the script's choice under a mutex and `oralogon`
+  applies it to each new environment before it attaches, which also covers `oralogon`'s own errors (ORA-01017), the case
+  `oraconfig` could not. Rejected: an `oralogon` option (it returns a per-connection handle, but the setting is global,
+  so a later logon would silently change every open connection); a per-logon flag that strips the `Help:` line in
+  `Oratcl_Checkerr` (depends on Oracle's message format). `oraclient nls_lang` was added with it: the client reads
+  `NLS_LANG` once per process, at the first logon (tested), so it is refused afterwards instead of being ignored
+  (Story 21). Other process-wide settings that could join `oraclient` later: `TNS_ADMIN`, session pool parameters (Story 22)
 
 ## Story 20: Thread safety for Tcl 9 (high priority; starts after Story 19)
 
@@ -862,6 +864,11 @@ reports `AMERICAN_AMERICA.AL32UTF8` either way, because it describes the databas
 client, so it does not show the problem. Any non-ASCII text silently becomes `?` unless the
 user knows to set `NLS_LANG`.
 
+- [ ] **`oraclient nls_lang` exists (5.0.1)**: it sets `NLS_LANG` from Tcl before the first logon and refuses to
+  change it afterwards, because the Oracle client reads `NLS_LANG` once per process, at the first logon (tested: a value
+  set after the first logon is ignored by every later logon, so the character set cannot be changed per connection through
+  `NLS_LANG`; `OCIEnvNlsCreate` below can). What remains of this story is to make UTF-8 the *default* without the script
+  having to ask
 - [ ] Decide the approach. Leading option: create the OCI environment in `Oratcl_Logon`
   (`generic/oralogon.c`, the `OCI_EnvCreate` call) with `OCIEnvNlsCreate` and the UTF-8
   character set ids (`OCI_UTF8ID`, 873) so Oratcl always talks UTF-8 to Oracle and ignores

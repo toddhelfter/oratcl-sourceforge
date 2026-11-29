@@ -1,0 +1,238 @@
+# oraclient.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise oraclient: the settings of the Oracle client library, which apply
+# to the whole process (suppresserrorurl and nls_lang)
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+	source [file  join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::oraclient {
+    namespace import ::tcltest::*
+
+    testConstraint testoraclient [llength [info commands oraclient]]
+    testConstraint client_unix [expr {$::tcl_platform(platform) eq "unix"}]
+
+    # The "Help: <url>" line is added by 23c and later clients talking to a 23c or later
+    # database, and suppresserrorurl needs an OCI client that knows the attribute. Where
+    # either is missing there is nothing to suppress, so the tests that look for the line skip.
+    proc error_text {} {
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	catch {oraparse $stm {select * oratcl___tests where v_number = 0}} err
+	oraclose $stm
+	oralogoff $lda
+	return $err
+    }
+    testConstraint helpurl [expr {[llength [info commands oraclient]] && [string match *Help:* [error_text]]}]
+
+    # Run a script in a new tclsh with Oratcl loaded (so the state of this process is
+    # not disturbed, and the new process has not made a connection yet) and return
+    # what it prints. The connect string is passed in the script, not in a file.
+    proc in_child {body} {
+	set script "package require -exact Oratcl 5.0.1\n"
+	append script "set constr [list $::ora_constr]\n$body"
+	set load [package ifneeded Oratcl [package provide Oratcl]]
+	return [exec [info nameofexecutable] << "$load\n$script"]
+    }
+
+    test oraclient-1.0 {oraclient: no arguments lists every option} {
+	-constraints testoraclient
+	-body {
+	    lsort [dict keys [oraclient]]
+	}
+	-result {nls_lang suppresserrorurl}
+    }
+
+    test oraclient-1.1 {oraclient: too many arguments} {
+	-constraints testoraclient
+	-body {
+	    oraclient suppresserrorurl 1 extra
+	}
+	-returnCodes error
+	-result {wrong # args: should be "oraclient ?optionName? ?value?"}
+    }
+
+    test oraclient-1.2 {oraclient: an unknown option} {
+	-constraints testoraclient
+	-body {
+	    oraclient nosuchoption
+	}
+	-returnCodes error
+	-result {bad optionName "nosuchoption": must be suppresserrorurl or nls_lang}
+    }
+
+    test oraclient-1.3 {oraclient: option names are not abbreviated} {
+	-constraints testoraclient
+	-body {
+	    oraclient nls
+	}
+	-returnCodes error
+	-match glob
+	-result {bad optionName "nls": must be *}
+    }
+
+    test oraclient-2.0 {oraclient suppresserrorurl: a value that is not a boolean} {
+	-constraints testoraclient
+	-body {
+	    oraclient suppresserrorurl maybe
+	}
+	-returnCodes error
+	-result {oraclient: suppresserrorurl: expected boolean value but got "maybe"}
+    }
+
+    test oraclient-2.1 {oraclient suppresserrorurl: get and set round trip} {
+	-constraints testoraclient
+	-body {
+	    set res [list [oraclient suppresserrorurl]]
+	    oraclient suppresserrorurl 1
+	    lappend res [oraclient suppresserrorurl] [dict get [oraclient] suppresserrorurl]
+	    oraclient suppresserrorurl 0
+	    lappend res [oraclient suppresserrorurl]
+	}
+	-cleanup {
+	    oraclient suppresserrorurl 0
+	}
+	-result {0 1 1 0}
+    }
+
+    test oraclient-2.2 {oraclient suppresserrorurl: removes the Help: line from errors} {
+	-constraints helpurl
+	-body {
+	    oraclient suppresserrorurl 1
+	    set on [string match *Help:* [error_text]]
+	    oraclient suppresserrorurl 0
+	    set off [string match *Help:* [error_text]]
+	    list $on $off
+	}
+	-cleanup {
+	    oraclient suppresserrorurl 0
+	}
+	-result {0 1}
+    }
+
+    test oraclient-2.3 {oraclient suppresserrorurl: covers connections that were already open} {
+	-constraints helpurl
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	}
+	-body {
+	    oraclient suppresserrorurl 1
+	    catch {oraparse $stm {select * oratcl___tests where v_number = 0}} err
+	    string match *Help:* $err
+	}
+	-cleanup {
+	    oraclient suppresserrorurl 0
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result 0
+    }
+
+    test oraclient-2.4 {oraclient suppresserrorurl: also covers the error of a logon that fails} {
+	-constraints helpurl
+	-body {
+	    oraclient suppresserrorurl 1
+	    catch {oralogon oratcl_no_such_user/oratcl_bad_password@$::ora_server} on
+	    oraclient suppresserrorurl 0
+	    catch {oralogon oratcl_no_such_user/oratcl_bad_password@$::ora_server} off
+	    list [string match *Help:* $on] [string match *Help:* $off]
+	}
+	-cleanup {
+	    oraclient suppresserrorurl 0
+	}
+	-result {0 1}
+    }
+
+    test oraclient-3.0 {oraclient nls_lang: a value that is not an NLS_LANG} {
+	-constraints testoraclient
+	-body {
+	    set res {}
+	    foreach v {AL32UTF8 UTF8 AMERICAN_ AMERICAN_AMERICA. {a;b} {AMERICAN_AMERICA.AL32 UTF8}} {
+		lappend res [catch {oraclient nls_lang $v}]
+	    }
+	    set res
+	}
+	-result {1 1 1 1 1 1}
+    }
+
+    test oraclient-3.1 {oraclient nls_lang: the message says what a valid value looks like} {
+	-constraints testoraclient
+	-body {
+	    catch {oraclient nls_lang AL32UTF8} msg
+	    set msg
+	}
+	-match glob
+	-result {oraclient: nls_lang "AL32UTF8" is not valid; use language_territory.characterset*as in .AL32UTF8}
+    }
+
+    test oraclient-3.2 {oraclient nls_lang: reads the environment} {
+	-constraints testoraclient
+	-body {
+	    expr {[oraclient nls_lang] eq [expr {[info exists ::env(NLS_LANG)] ? $::env(NLS_LANG) : {}}]}
+	}
+	-result 1
+    }
+
+    # this process has made connections, so the Oracle client has already read NLS_LANG
+    test oraclient-3.3 {oraclient nls_lang: it cannot be changed after the first logon} {
+	-constraints testoraclient
+	-setup {
+	    set old [oraclient nls_lang]
+	}
+	-body {
+	    list [catch {oraclient nls_lang .WE8ISO8859P1} msg] $msg [oraclient nls_lang]
+	}
+	-cleanup {
+	    unset old
+	}
+	-match glob
+	-result {1 {oraclient: nls_lang can only be changed before the first oralogon*} *}
+    }
+
+    test oraclient-3.4 {oraclient nls_lang: setting the value it already has is accepted} {
+	-constraints testoraclient
+	-body {
+	    oraclient nls_lang [oraclient nls_lang]
+	}
+	-result {}
+    }
+
+    test oraclient-4.0 {oraclient nls_lang: set before the first logon, it is the client character set} {
+	-constraints {testoraclient client_unix}
+	-body {
+	    in_child {
+		oraclient nls_lang AMERICAN_AMERICA.WE8ISO8859P1
+		set lda [oralogon $constr]
+		puts [list [oraclient nls_lang] [orainfo nlsgetinfo $lda NLS_CHARACTER_SET]]
+	    }
+	}
+	-result {AMERICAN_AMERICA.WE8ISO8859P1 WE8ISO8859P1}
+    }
+
+    test oraclient-4.1 {oraclient nls_lang: a second value after the first logon is refused, in a new process} {
+	-constraints {testoraclient client_unix}
+	-body {
+	    in_child {
+		oraclient nls_lang .AL32UTF8
+		set lda [oralogon $constr]
+		puts [list [catch {oraclient nls_lang .WE8ISO8859P1}] [orainfo nlsgetinfo $lda NLS_CHARACTER_SET]]
+	    }
+	}
+	-result {1 AL32UTF8}
+    }
+
+    cleanupTests
+}
+namespace delete ::tcl::test::oraclient
+return
