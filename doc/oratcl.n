@@ -153,6 +153,13 @@ column.  \fINumbsize\fR defaults to 40 characters and the maximum is 4000 charac
 .IP \fIdatesize\fR
 Sets or returns the amount of of data (in characters) used to store a date
 column.  \fIDatesize\fR defaults to 75 characters and the maximum is 7500 characters.
+.IP \fIsuppresserrorurl\fR
+Sets or returns whether the Oracle client omits the "Help: <url>" line it
+appends to error messages (Oracle 23c/26AI clients).  Unlike the other options,
+this is process-wide: the Oracle client applies it to every logon, so setting it
+through any statement handle changes it for all of them.  It has the same effect
+as the \fBORA_SUPPRESS_ERROR_URL\fR environment variable.  Setting it to true
+raises a Tcl error if the Oracle client does not support it.  The default is false.
 .RE
 .sp
 .TP

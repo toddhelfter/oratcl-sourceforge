@@ -654,6 +654,9 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 #define OCI_ATTR_RESERVED_14               303
 /* End Describe Handle Attributes */ 
 
+/* Environment handle attribute added in Oracle 23c/26AI clients */
+#define OCI_ATTR_SUPPRESS_ERROR_URL        676
+
 
 /*-------------------------Object Ptr Types----------------------------------*/
 #define OCI_OTYPE_NAME 1                                      /* object name */

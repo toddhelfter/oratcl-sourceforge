@@ -1,5 +1,5 @@
 /*
- * oraopen.c
+ * oraconfig.c
  *
  * Oracle interface to Tcl
  *
@@ -14,6 +14,28 @@
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
+
+/*
+ * Oratcl_GetSuppressUrl --
+ *    Reads OCI_ATTR_SUPPRESS_ERROR_URL from the logon's environment handle.
+ *    Returns 0 when the client does not know the attribute.
+ */
+
+static int
+Oratcl_GetSuppressUrl(OratclLogs *LogPtr)
+{
+	ub4	flag = 0;
+	sword	rc;
+
+	rc = OCI_AttrGet((dvoid *) LogPtr->envhp,
+			 (ub4) OCI_HTYPE_ENV,
+			 (dvoid *) &flag,
+			 (ub4 *) NULL,
+			 (ub4) OCI_ATTR_SUPPRESS_ERROR_URL,
+			 (OCIError *) LogPtr->errhp);
+
+	return (rc == OCI_SUCCESS && flag) ? 1 : 0;
+}
 
 /*
  *----------------------------------------------------------------------
@@ -46,6 +68,7 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 				   "numbsize",
 				   "datesize",
 				   "unicode",
+				   "suppresserrorurl",
 				   NULL};
 
 	enum		optindex {OPT_LONG,
@@ -57,14 +80,17 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 				  OPT_UTFMODE,
 				  OPT_NUMB,
 				  OPT_DATE,
-				  OPT_UNICODE};
-	int		optlength = 20;
+				  OPT_UNICODE,
+				  OPT_SUPPRESSURL};
+	int		optlength = 22;
 
 	int		option;
 	int		value;
+	OratclLogs	*LogPtr;
+	ub4		urlflag;
 	int		i;
 	int		tcl_rc;
-
+	sword		rc;
 	Tcl_Obj		**infoObjv;
 	int		infoObjc;
 
@@ -93,6 +119,7 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 	}
 
 	StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+	LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
 	if (objc == 2) {
 		/* return list of alternating option names and values */
@@ -119,6 +146,8 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->datesize);
 		infoObjv[infoObjc++] = Tcl_NewStringObj(options[9], -1);
 		infoObjv[infoObjc++] = Tcl_NewIntObj(StmPtr->unicode);
+		infoObjv[infoObjc++] = Tcl_NewStringObj(options[10], -1);
+		infoObjv[infoObjc++] = Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr));
 		Tcl_SetObjResult(interp, Tcl_NewListObj(infoObjc, infoObjv));
 		ckfree((char *) infoObjv);
 		tcl_return = TCL_OK;
@@ -176,6 +205,10 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 		if (option == OPT_UNICODE) {
 			Tcl_SetObjResult(interp,
 					 Tcl_NewBooleanObj(StmPtr->unicode));
+		}
+		if (option == OPT_SUPPRESSURL) {
+			Tcl_SetObjResult(interp,
+					 Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr)));
 		}
 		tcl_return = TCL_OK;
 		goto common_exit;
@@ -327,6 +360,36 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 					"Use NLS_LANG=AL32UTF8 for UTF-8 support.\n");
 			}
 			StmPtr->unicode = value;
+		}
+		if (option == OPT_SUPPRESSURL) {
+			tcl_rc = Tcl_GetBooleanFromObj(interp, objv[i], &value);
+			if (tcl_rc != TCL_OK) {
+				Oratcl_ErrorMsg(interp,
+						objv[0],
+						": invalid value",
+						(Tcl_Obj *) NULL,
+						(char *) NULL);
+				tcl_return = TCL_ERROR;
+				goto common_exit;
+			}
+			/* the OCI client applies this attribute process-wide, not per environment handle */
+			urlflag = (ub4) (value ? 1 : 0);
+			rc = OCI_AttrSet((dvoid *) LogPtr->envhp,
+					 (ub4) OCI_HTYPE_ENV,
+					 (dvoid *) &urlflag,
+					 (ub4) 0,
+					 (ub4) OCI_ATTR_SUPPRESS_ERROR_URL,
+					 (OCIError *) LogPtr->errhp);
+			/* clients without the attribute never add the URL, so turning it off is a no-op */
+			if (rc != OCI_SUCCESS && value) {
+				Oratcl_ErrorMsg(interp,
+						objv[0],
+						": suppresserrorurl is not supported by this Oracle client",
+						(Tcl_Obj *) NULL,
+						(char *) NULL);
+				tcl_return = TCL_ERROR;
+				goto common_exit;
+			}
 		}
 	}
 

@@ -379,11 +379,19 @@ for it, and update the compatibility matrix/docs accordingly.
   buffers passed to `OCIErrorGet()` since 26AI's `Help:` URL suffix was introduced.
   `Oratcl_Checkerr` itself doesn't need a code change — 3072 bytes is large enough in
   practice, and the existing code already just takes whatever `OCIErrorGet()` returns
-- [ ] Add a connection-level option to `oraconfig` to toggle the 26AI `Help:` URL suffix
+- [x] Add a connection-level option to `oraconfig` to toggle the 26AI `Help:` URL suffix
   on/off per-session (wrapping `OCI_ATTR_SUPPRESS_ERROR_URL` on the environment handle,
   the same effect as the `ORA_SUPPRESS_ERROR_URL` env var but controllable from Tcl) —
   worth doing since some callers may want the shorter message back, or may be parsing/
   matching on exact error text elsewhere the way `tests/oradesc.test`/`oraparse.test` do
+  — **done** for 5.0.1 as `oraconfig $stm suppresserrorurl ?bool?`, with tests in
+  `tests/oramsg.test` (oramsg-3.x) and docs in the man page/Users Guide. Tested against a
+  live 26AI (`FREE`) server: the `Help:` line appears by default and is dropped when set,
+  and the `ORA_SUPPRESS_ERROR_URL` env var gives the same result. Found that the OCI client
+  applies the attribute **process-wide** even though it's set on one logon's environment
+  handle (setting it via one logon changes it for every existing and future logon), so it
+  is documented as process-wide rather than per-connection. Setting it true raises a Tcl
+  error on clients that lack the attribute; setting it false is a silent no-op there
 
 - [x] Consider moving the bad-SQL/error-message tests out of `oraparse.test` into a
   dedicated `oramsg.test`, since they're really exercising `oramsg`'s error reporting more
@@ -393,12 +401,20 @@ for it, and update the compatibility matrix/docs accordingly.
   `rc` regardless of which code it is, `all`'s first two elements agree with the `rc`/
   `error` single-option accessors, and `rc`/`error` reset to `0`/`{}` after a subsequent
   successful parse on the same statement handle
-- [ ] Note any OCI-level incompatibilities or deprecations introduced in 26AI that affect
+- [x] Note any OCI-level incompatibilities or deprecations introduced in 26AI that affect
   `generic/oradefs.h`'s type/constant definitions (same category of work as the 23c SDK
-  updates already done)
-- [ ] Once verified, add a 26AI column to the compatibility matrix in `doc/web/FAQ.html`
+  updates already done) — **done**: compared every `OCI*` macro in `generic/oradefs.h`
+  (573) against the Oracle Client 23.26 SDK headers. 561 match. Four differ
+  (`OCI_HTYPE_LAST` 29→40, `OCI_DTYPE_LAST` 86→87, `OCI_NON_BLOCKING` `0x40`→`0x80000000`,
+  `OCI_DIRPATH_INPUT_UNKNOWN` `0x04`→`0x08`) and five no longer exist
+  (`OCI_CACHE`, `OCI_NO_CACHE`, `OCI_KEEP_FETCH_STATE`, `OCI_STMT_SCROLLABLE_READONLY`,
+  `OCI_ATTR_NO_CACHE`). None of the nine is referenced by any `generic/*.c` file, so no
+  code change was needed; `OCI_ATTR_SUPPRESS_ERROR_URL` (676) was added for the new option
+- [x] Once verified, add a 26AI column to the compatibility matrix in `doc/web/FAQ.html`
   (and the in-repo `doc/FAQ.html` if still tracked separately) and mention it in
-  `CHANGELOG.md`/`doc/web/CHANGELOG.html`
+  `CHANGELOG.md`/`doc/web/CHANGELOG.html` — **done** for 5.0.1: `doc/web/FAQ.html` has a
+  `26ai` column (Tcl 9 → Oratcl 5.0.1; Tcl 8.4–8.6 left `Unknown` since only Tcl 9.1 was
+  tested against 26AI). `doc/FAQ.html` has no matrix, so it needed no change
 
 ## Story 18: `Oratcl::utils` (`library/oratcl_utils.tcl`) packaging gap
 
@@ -414,13 +430,15 @@ macOS runtime test only verified `package require Oratcl` + `oralogon`, not
 `Oratcl50-Windows-x64.zip`, since that was also built via manual copy rather than a
 scripted/automated step) may be missing `oratcl_utils.tcl` entirely.
 
-- [ ] Download and inspect the contents of the already-published `Oratcl50-Darwin-arm64.zip`
+- [x] Download and inspect the contents of the already-published `Oratcl50-Darwin-arm64.zip`
   and `Oratcl50-Windows-x64.zip` from the 5.0 GitHub release / SourceForge Files to confirm
   whether `oratcl_utils.tcl` and `pkgIndex.tcl` (with its `Oratcl::utils` line) are
-  actually present
+  actually present — **done**: both zips contain `oratcl_utils.tcl` and a `pkgIndex.tcl`
+  with the `Oratcl::utils 5.0` line, so the published 5.0 binaries are not missing them
 - [ ] If missing, rebuild and republish corrected zips, and fix the Users Guide's macOS
   section to match the Windows section's explicit file-copy instructions (or to run
-  `make install DESTDIR=...` instead of a manual copy)
+  `make install DESTDIR=...` instead of a manual copy) — the zips need no correction;
+  the Users Guide's macOS section is still unfixed
 
 Three candidate approaches were discussed for permanently closing this gap (no decision
 made yet — Todd wants to think it over):
