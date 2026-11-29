@@ -212,10 +212,8 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     if (ora_conn)
         ora_connlen = strlen(ora_conn);
 
-    envmode = OCI_OBJECT;
-#ifdef TCL_THREADS
-    envmode |= OCI_THREADED;
-#endif
+    /* Tcl 9 is always threaded, so OCI must be too */
+    envmode = OCI_OBJECT | OCI_THREADED;
 
     rc = OCI_EnvCreate((OCIEnv **) &LogPtr->envhp, envmode, (dvoid *) 0, NULL, NULL, NULL, 0,
                        (dvoid *) 0);

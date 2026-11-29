@@ -195,44 +195,34 @@ and reviewable. This work is part of 5.0.2 (Story 24).
 - The object files show only two mutable file-scope buffers besides the `OCI_*`
   function-pointer table (`nm *.o`).
 
-**Findings, and the four tasks that fix them:**
+**Done (in 5.0.2, see CHANGELOG):**
 
-- [ ] 1. `generic/oralogon.c` requests `OCI_THREADED` only under `#ifdef TCL_THREADS`. With
-  Tcl 9 that is a vestige: always set `OCI_THREADED` (the `OCI_EnvCreate` mode is built in
-  `envmode`, so this is a two-line change) and drop the `#ifdef`. Decide what
-  `--disable-threads` should do now that threads cannot be disabled in Tcl 9: `TEA_ENABLE_THREADS`
-  still honors it, which would build a non-threaded OCI environment inside a threaded Tcl
-- [ ] 2. Replace the `static` buffer that every thread shares with a local buffer:
-  `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c` (the array-DML error path, where
-  threads can genuinely overwrite each other's messages). The other one, `static text svr` in
-  `generic/orainfo.c`, was removed in 5.0.1 when `orainfo.c` was converted (5.0.1)
-- [ ] 3. `Oratcl_Init` (`generic/oratcl.c`; since 5.0.1 the load is in `Oratcl_OpenClient` and `Oratcl_LoadSymbols`,
-  so the once-only part can wrap those two calls) runs the `dlopen` and rewrites the process-wide
-  `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
-  be calling through the table. Resolve the library and symbols exactly once under a
-  `Tcl_Mutex` (or equivalent once-flag), keep the per-interpreter setup per-interpreter,
-  and decide how a failed load is remembered (and that a later interpreter must not
-  `dlclose` a handle another interpreter is using)
-- [ ] 4. Add `tests/threads.test` (registered in `tests/all.tcl`): N threads (4 or fewer, see
-  `ORA-12516` above) each load Oratcl, log on, run a query and check the fetched value, run a
-  failing parse, call `orainfo server`/`version`/`release`, and log off; assert every thread
-  got correct results. Use a tcltest constraint that skips it when `package require Thread`
-  fails. The stress script used for this review is the model
+- [x] 1. `OCI_THREADED` is always set in `oralogon.c`; `--disable-threads` (still accepted by
+  `TEA_ENABLE_THREADS` in `configure.in`) now changes nothing for Oratcl, since `TCL_THREADS` is no longer used
+- [x] 2. The `static` array DML error buffer in `oraexec.c` is local
+- [x] 3. The client library and the `OCI_*` table load once per process under a mutex (`Oratcl_LoadClient`);
+  a failed load is not remembered, a successful one is never unloaded
+- [x] 4. `tests/threads.test`: 32 threads load the package at once, and 16 (up to 100 tried; `ORA_TEST_THREADS`)
+  run logon, bind and fetch, failed parse, array DML error and `orainfo`, each checking its own results. The
+  `ORA-12516` limit seen in the first review was a connection burst, so a refused logon is retried
+- [x] Threading rules documented in the Users Guide ("Multithreading") and the man page
+- [x] Race check with **Helgrind** (valgrind 3.18): the old code races on every `OCI_*` function-pointer entry
+  when threads load the package together; the new code reports none. What remains is in Tcl itself (the stub
+  pointers each extension writes, allocator internals) and in Oracle's client library, neither of which is Oratcl's.
+  ThreadSanitizer itself could not run here: GCC 11's `libtsan` aborts on this WSL2 kernel ("unexpected memory
+  mapping"; it needs `vm.mmap_rnd_bits=28` or a newer compiler)
 
-**Follow-ups found along the way:**
+**Still open:**
 
-- [ ] Run the threaded test under ThreadSanitizer. It could not be run during the review:
-  GCC 11's `libtsan` aborts with "unexpected memory mapping" on this WSL2 kernel
-  (6.18, `setarch -R` does not help). It needs `sudo sysctl vm.mmap_rnd_bits=28` or a newer
-  compiler. Build the library with `-fsanitize=thread` and run `tclsh` with `libtsan` preloaded.
-  Related to the ASan/UBSan item in Story 23
 - [ ] Check the TAF failover callback (`callback_fn` in `generic/oralogon.c`): it evaluates a
   Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
-  on the interpreter's own thread, which is believed but not verified; if OCI can call it
-  from another thread it must hand off with `Tcl_ThreadQueueEvent`
-- [ ] Document the threading rules in the Users Guide and man page: one Oratcl interpreter per
-  thread, logon and statement handles belong to the interpreter that created them and cannot
-  be passed between threads, and each thread opens its own connections
+  on the interpreter's own thread, which is believed but not verified (it needs a failover to test); if OCI can
+  call it from another thread it must hand off with `Tcl_ThreadQueueEvent`
+- [ ] `getenv("NLS_LANG")` in `oraclient.c` reads the process environment while another thread may be changing it
+  through `::env`; Tcl does not lock the C environment for us. Narrow (first logon only); decide whether to read it
+  through Tcl instead
+- [ ] Run the threaded test under ThreadSanitizer with a newer compiler, and the full suite under Helgrind or
+  DRD (the Oracle client is noisy there and needs a suppression file). Related to the ASan/UBSan item in Story 23
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) (5.0.2)
 

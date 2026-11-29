@@ -484,6 +484,53 @@ static const struct {
                    {"OCI_NEED_DATA", STR_OCI_NEED_DATA}};
 
 /*
+ * Oratcl_LoadClient --
+ *    Load the Oracle client library and fill in the OCI_* function table, once
+ *    per process. The table is shared by every interpreter and thread, so it
+ *    must not be rewritten while another thread is calling through it: the
+ *    first interpreter to get here does the work under the mutex, and every
+ *    later one (on any thread) only finds the flag set. The library stays
+ *    loaded for the life of the process. A failure is not remembered, so a
+ *    later interpreter can try again (after ORACLE_HOME was corrected, say);
+ *    nothing uses the table until a load succeeds.
+ */
+
+TCL_DECLARE_MUTEX(clientLoadMutex)
+static int clientLoaded = 0;
+
+static int
+Oratcl_LoadClient(Tcl_Interp *interp)
+{
+    int result = TCL_OK;
+
+    Tcl_MutexLock(&clientLoadMutex);
+    if (!clientLoaded) {
+        HMODULE handle = Oratcl_OpenClient(interp);
+
+        if (handle == NULL) {
+            result = TCL_ERROR;
+        } else {
+            const char *missing;
+
+            Oratcl_LoadSymbols(handle);
+            missing = Oratcl_MissingSymbol();
+            if (missing != NULL) {
+                DLCLOSE(handle);
+                Tcl_SetObjResult(interp,
+                                 Tcl_ObjPrintf("Oratcl: the Oracle client library does not provide "
+                                               "%s; Oratcl needs an Oracle 10g or later client",
+                                               missing));
+                result = TCL_ERROR;
+            } else {
+                clientLoaded = 1;
+            }
+        }
+    }
+    Tcl_MutexUnlock(&clientLoadMutex);
+    return result;
+}
+
+/*
  *----------------------------------------------------------------------
  * Oratcl_Init --
  *   perform all initialization for the Oracle - Tcl interface.
@@ -498,27 +545,13 @@ int
 Oratcl_Init(Tcl_Interp *interp)
 {
     OratclState *OratclStatePtr;
-    HMODULE handle;
-    const char *missing;
     size_t i;
 
     if (Tcl_InitStubs(interp, "9.0", 0) == NULL) {
         return TCL_ERROR;
     }
 
-    handle = Oratcl_OpenClient(interp);
-    if (handle == NULL) {
-        return TCL_ERROR;
-    }
-
-    Oratcl_LoadSymbols(handle);
-
-    missing = Oratcl_MissingSymbol();
-    if (missing != NULL) {
-        DLCLOSE(handle);
-        Tcl_SetObjResult(interp, Tcl_ObjPrintf("Oratcl: the Oracle client library does not provide "
-                                               "%s; Oratcl needs an Oracle 10g or later client",
-                                               missing));
+    if (Oratcl_LoadClient(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 

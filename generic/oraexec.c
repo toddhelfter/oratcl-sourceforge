@@ -133,7 +133,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
         if (num_errs) {
             OCIError *tmp_errhp;
             int row_offset = 0;
-            static char errbuf[ORA_MSG_SIZE];
+            char errbuf[ORA_MSG_SIZE];
             ub4 i;
             sb4 errcode = 0;
             Tcl_Obj *err_list;

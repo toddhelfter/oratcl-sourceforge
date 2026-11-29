@@ -930,7 +930,11 @@ handles is determined by the Oracle server configuration.  The processes
 \fIinit.ora\fR is the most common limitation.
 .TP
 .B Multithreading
-Oratcl may be used with the thread extension.
+Oratcl may be used with the thread extension.  Use one Oratcl interpreter per
+thread: each thread loads the package itself, and its logon and statement
+handles cannot be passed to another thread.  The Oracle client library is
+loaded once per process, and every Oracle environment is created with
+OCI_THREADED.  The settings of \fBoraclient\fR are process wide.
 .TP
 .B Slave Interpreters
 Oratcl may be used in a Tcl slave interpreter.  However, logon handles and

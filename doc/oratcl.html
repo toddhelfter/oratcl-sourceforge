@@ -905,7 +905,13 @@
           most common limitation.
 
      <B>Multithreading</B>
-          Oratcl may be used with the thread extension.
+          Oratcl may be used with the thread extension.  Use  one
+          Oratcl  interpreter per thread: each thread loads the
+          package itself, and its logon and statement handles
+          cannot be passed to another thread.  The Oracle client
+          library is loaded once per process, and every Oracle
+          environment is created with OCI_THREADED.  The settings
+          of <B>oraclient</B> are process wide.
 
      <B>Slave</B> <B>Interpreters</B>
           Oratcl may be used in a Tcl  slave  interpreter.   How-
