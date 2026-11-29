@@ -34,20 +34,17 @@ Oratcl_Commit(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
     Tcl_HashEntry *logHashPtr;
     OratclLogs *LogPtr;
     sword rc;
-    int tcl_return = TCL_OK;
 
     if (objc < 2) {
         Tcl_WrongNumArgs(interp, 1, objv, "lda_handle");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (logHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
@@ -57,13 +54,10 @@ Oratcl_Commit(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
 
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &LogPtr->ora_rc, &LogPtr->ora_err);
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

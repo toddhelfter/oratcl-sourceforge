@@ -92,7 +92,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     char buf[25];
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "connect_string ?-async?");
+        Tcl_WrongNumArgs(interp, 1, objv, "connect_string ?-async?");
         tcl_return = TCL_ERROR;
         goto common_exit;
     }

@@ -60,6 +60,24 @@ continuing to add parallel LOB commands.
 - [ ] This is a research/design story before implementation — scope out a concrete plan
   once the above is understood
 
+**Moved here from Story 19** (findings made while converting `orafetch`, `oralob` and `oralong`; they
+all depend on what becomes of the PL/SQL-wrapper commands and on fetching LONG and LOB values inline):
+
+- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
+  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
+  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
+  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
+  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
+  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
+  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
+- [ ] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` are stale: the
+  generators target `tclsh8.4` and `$HOME/work/oratcl-head`, emit an older C layout than `generic/oralob.c` and
+  `generic/oralong.c` now have, and `library/oralob.tcl` has no `writeappend`. The C files are in effect hand
+  maintained. Delete the four files, or make one source of truth (Story 8 may replace `oralob` anyway)
+- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
+  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
+  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
+
 ## Story 9: Reconcile fixes with the HammerDBLtd/Oratcl (HammerDB) fork
 
 HammerDB (now at [TPC-Council/HammerDB](https://github.com/TPC-Council/HammerDB)) still
@@ -642,13 +660,6 @@ write loop (round trips at every size around 1, 2 and 3 pieces, for LONG and LON
 **Also look for:** a result code that is a normal *continue* signal (`OCI_NEED_DATA`) being handled as an error;
 user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'`.
 
-- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
-  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
-  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
-  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
-  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
-  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
-  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
 Found in `oratcl.c` part 1 (setup and lifecycle code; analyzers: unused parameters, wide multiplications, a `sizeof` of a
 pointer, and clang-tidy null-dereference warnings that belong to part 2): `package require Oratcl` gave an empty error when
 `ORACLE_LIBRARY` named a missing file, and an obscure `can't read "env(ORACLE_HOME)"` (with a leaked buffer) when neither
@@ -680,7 +691,7 @@ under-allocated the fetch buffer (`longsize` goes up to 2147483647); a statement
 then stored in `col_list` (use after free; not reachable today, since only SELECT statements are described);
 `Oratcl_Cols` appended to the interpreter's shared result object. **Checked and correct:** multi-byte CLOBs larger than
 `lobpsize` (100,000 two-byte characters at `lobpsize` 1000), and LOB columns with `fetchrows` 5. Not changed:
-`oracols $stm` without an option returns the names (`mode = 1`), not `all`; the `longsize` cap (see the item below).
+`oracols $stm` without an option returns the names (`mode = 1`), not `all`; the `longsize` cap (see Story 8).
 Fixed, with 6 new tests in `tests/orafetch.test`, four of which fail on the old code. **Also look for:** a buffer sized from
 a type's *storage* size where the *text* form is what is fetched; a C string function (`strlen`, `strcpy`) applied to binary
 data; arithmetic on `int` sizes that are multiplied before they are widened.
@@ -692,13 +703,6 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   arbitrary PL/SQL was wrong for `oralob`. What remains: Oracle accepts a comment or whitespace around a name
   (`oratcl_lob/**/`), so the text was not strictly a plain name; `lob_alloc` now also checks `-table` with the
   `oralob2` rule
-- [ ] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` are stale: the
-  generators target `tclsh8.4` and `$HOME/work/oratcl-head`, emit an older C layout than `generic/oralob.c` and
-  `generic/oralong.c` now have, and `library/oralob.tcl` has no `writeappend`. The C files are in effect hand
-  maintained. Delete the four files, or make one source of truth (Story 8 may replace `oralob` anyway)
-- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
-  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
-  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
 
 - [x] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
   to the interpreter's result list instead of setting it, so `oramsg $stm error` returned the
@@ -713,7 +717,7 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   and the migration advice are in the CHANGELOG and the man page. The affected downstream
   users in ADOPTERS.md were not checked
 
-- [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
+- [x] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
   `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **23 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
@@ -749,13 +753,20 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   warnings
 - [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
   **done** (see above); both run through `make lint`
-- [ ] Apply the `oraconfig.c` cleanups elsewhere: `ckalloc`'d arrays whose size is known at
+- [x] Apply the `oraconfig.c` cleanups elsewhere: `ckalloc`'d arrays whose size is known at
   compile time, hand-counted buffer sizes, copy-pasted validation blocks, and the `CONST`
   macro (`oratypes.h`) in favor of `const`. For `goto common_exit`: it is a fine C idiom
   *when the label releases something*, so keep it there, but (a) never jump to it before
   the things it releases have been acquired (`orabindexec.c` did, and crashed), and (b)
   where the label only does `return tcl_return;` (as in most of the small files) prefer a
   plain `return`
+  **Done (5.0.1):** the `ckalloc`'d arrays, hand-counted buffers and copy-pasted validation blocks were
+  fixed file by file during the conversion; `CONST` is now `const` in every Oratcl source and header (56
+  uses; `oratypes.h`, Oracle's own header, still defines it; machine code verified identical for all 23
+  files); and a plain `return` replaces `goto common_exit` in `oraautocom.c`, `orabreak.c`, `oraclose.c`,
+  `oracommit.c`, `oraexec.c`, `oralogoff.c`, `oraroll.c` and `orasql.c`. The gotos that remain (`oradesc.c`,
+  `orafetch.c`, `oralogon.c`, `oralong.c`, `oraparse.c`, `orabindexec.c`, `oraplexec.c`, `oratcl.c`) all
+  jump to a label that releases something
 - [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
   (the OCI client ignores the per-environment scope), while every other option is per
   statement handle, so a handle-less, package-level setting may be a better home —

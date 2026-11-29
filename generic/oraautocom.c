@@ -35,33 +35,27 @@ Oratcl_Autocom(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *con
     OratclLogs *LogPtr;
 
     int boolval;
-    int tcl_return = TCL_OK;
 
     if (objc < 3) {
         Tcl_WrongNumArgs(interp, 1, objv, "lda_handle on|off");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (logHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
 
     if (Tcl_GetBooleanFromObj(interp, objv[2], &boolval) != TCL_OK) {
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
     LogPtr->autocom = boolval;
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(boolval));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }
