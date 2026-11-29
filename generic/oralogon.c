@@ -225,8 +225,14 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
         goto common_exit;
     }
 
+    /* the client has read NLS_LANG by now, so oraclient can no longer change it */
+    Oratcl_ClientStarted();
+
     (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->errhp,
                            OCI_HTYPE_ERROR, (size_t) 0, (dvoid **) 0);
+
+    /* settings chosen with oraclient, applied before the logon can fail */
+    Oratcl_ClientApply(LogPtr);
 
     /* server contexts */
     (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->srvhp,

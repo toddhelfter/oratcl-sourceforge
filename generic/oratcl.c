@@ -456,6 +456,7 @@ static const struct {
                       {"oraplexec", Oratcl_PLexec},
                       {"orastmlist", Oratcl_Stm_List},
                       {"oraconfig", Oratcl_Config},
+                      {"oraclient", Oratcl_Client},
                       {"::oratcl::longread", Oratcl_LongRead},
                       {"::oratcl::longwrite", Oratcl_LongWrite},
                       {"oraparse", Oratcl_Parse},
