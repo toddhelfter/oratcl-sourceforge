@@ -7,9 +7,9 @@ By Todd M. Helfter
 > Converted to Markdown from the original 87-page "Oratcl User's Guide and Reference"
 > (Revision 8, OpenOffice.org 3.1, originally authored 2009). The source PDF circulated
 > publicly includes an identifying home mailing address on its title page, which has been
-> redacted both here and from the archived PDF kept alongside this file
-> (`Oratcl_Users_Guide_and_Reference.pdf`). Figures/screenshots from the original are noted
-> as captions but not reproduced inline. See also the condensed [doc/oratcl.html](oratcl.html)
+> redacted here. `Oratcl_Users_Guide_and_Reference.pdf` is generated from this file for each
+> release (the 2009 PDF is no longer distributed). Figures/screenshots from the original are
+> noted as captions but not reproduced inline. See also the condensed [doc/oratcl.html](oratcl.html)
 > man-page-style reference and [doc/FAQ.html](FAQ.html).
 
 ## Preface

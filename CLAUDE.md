@@ -68,6 +68,13 @@ The analyzers miss most real bugs, so when touching a file also read it for thes
   (`arraydml-2.1` guards it);
 - a test harness that can exit 0 without having run a test.
 
+## Users Guide PDF
+
+`doc/Oratcl_Users_Guide_and_Reference.pdf` is generated from the Markdown guide for each
+release (`doc/guide2pdf.py VERSION`; needs the Python `markdown` package and Google Chrome).
+Regenerate it after the last change to the guide and before the release tag, because
+`make dist` puts it in the source tarball.
+
 ## Known accepted risk: exposed release-integration credential
 
 A credential for the SourceForge release integration was exposed in this repository's
