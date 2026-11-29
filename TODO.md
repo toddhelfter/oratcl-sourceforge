@@ -386,21 +386,20 @@ for it, and update the compatibility matrix/docs accordingly.
   `oramsg.test` (below), which doesn't depend on which specific code a given server
   version assigns to a given malformed statement either.
 - [x] Investigate the `orabindexec-1.4` regression (too-few-bind-values no longer errors)
-  against 26AI — **partially done**: read through `generic/orabindexec.c` (a thin
-  `Oratcl_Bind()` + `Oratcl_Exec()` wrapper, no logic of its own) and `generic/oraexec.c`
-  (plain `OCIStmtExecute()`, no statement caching enabled anywhere) and found nothing in
-  Oratcl's own C code that would explain OCI no longer raising `ORA-01008` — root cause
-  (genuine 26AI engine behavior change vs. something about the test's 26AI run) is still
-  unconfirmed, since diagnosing it further needs an actual 26AI connection this workspace
-  doesn't have. Also worth noting: `orabindexec` is legacy Oratcl-2.x-era syntax, now
-  superseded by `oraplexec`/`orasql`-style usage (nothing in `library/*.tcl` uses it
-  internally, only `oraplexec`) — kept only for backwards compatibility with old scripts.
-  Decided for now to just unblock the suite rather than guess at new expected output or
-  remove the command: `orabindexec-1.4`/`-1.5` are skipped via a new
-  `knownBug_orabindexec14` constraint in `tests/orabindexec.test`, pending either root-
-  causing this on a real 26AI connection or a separate future decision to retire
-  `orabindexec` outright
-- [x] Check whether `ORA_MSG_SIZE` (`generic/oratclInt.h`, currently 1000 bytes) needs to
+  against 26AI — **done (5.0.1): not an Oratcl bug, Oracle behavior; the tests are fixed and no longer skipped.**
+  Reproduced on the live 26ai `FREE` database: the *first* execute of a SELECT whose text was just
+  hard-parsed, with a placeholder left unbound, returns success; every later execute of the same cursor (the same
+  handle, a new handle, or another session) raises `ORA-01008`. `oraparse` describes a SELECT with
+  `OCI_DESCRIBE_ONLY` before it is executed, and **a 40-line plain OCI program does the same**: with a
+  `OCI_DESCRIBE_ONLY` execute first, the first `OCIStmtExecute` of a new SQL text succeeds and the next two sessions
+  fail; without the describe-only call all three fail. The old test only passed on earlier servers, and on 26ai it
+  depended on whether another test had already hard-parsed the text. `orabindexec-1.4`/`-1.5` now give the
+  statement a unique text and run it once with every value bound before running it with one missing, so they pass
+  whatever is in the shared pool (suite: 285 tests, 0 skipped; three consecutive runs). Practical effect for
+  scripts: on 26ai a missing bind value in the *first* run of a new SELECT may not be reported; the next run is.
+  The old `knownBug_orabindexec14` constraint is gone. Whether `orabindexec` should be retired is still open (it is
+  legacy Oratcl 2.x syntax, superseded by `orabind`/`oraexec` and `oraplexec`)
+- [x] Check whether `ORA_MSG_SIZE` (`generic/oratclInt.h`, 1000 bytes at the time) needs to
   be increased given 26AI's longer `Help:`-URL-suffixed error messages, and confirm
   `Oratcl_Checkerr` doesn't need to handle/detect truncation — **done**: bumped
   `ORA_MSG_SIZE` to Oracle's own `OCI_ERROR_MAXMSG_SIZE2` (3072 bytes, added as a new
@@ -408,19 +407,16 @@ for it, and update the compatibility matrix/docs accordingly.
   buffers passed to `OCIErrorGet()` since 26AI's `Help:` URL suffix was introduced.
   `Oratcl_Checkerr` itself doesn't need a code change — 3072 bytes is large enough in
   practice, and the existing code already just takes whatever `OCIErrorGet()` returns
-- [x] Add a connection-level option to `oraconfig` to toggle the 26AI `Help:` URL suffix
-  on/off per-session (wrapping `OCI_ATTR_SUPPRESS_ERROR_URL` on the environment handle,
-  the same effect as the `ORA_SUPPRESS_ERROR_URL` env var but controllable from Tcl) —
-  worth doing since some callers may want the shorter message back, or may be parsing/
-  matching on exact error text elsewhere the way `tests/oradesc.test`/`oraparse.test` do
-  — **done** for 5.0.1 as `oraconfig $stm suppresserrorurl ?bool?`, with tests in
-  `tests/oramsg.test` (oramsg-3.x) and docs in the man page/Users Guide. Tested against a
-  live 26AI (`FREE`) server: the `Help:` line appears by default and is dropped when set,
-  and the `ORA_SUPPRESS_ERROR_URL` env var gives the same result. Found that the OCI client
-  applies the attribute **process-wide** even though it's set on one logon's environment
-  handle (setting it via one logon changes it for every existing and future logon), so it
-  is documented as process-wide rather than per-connection. Setting it true raises a Tcl
-  error on clients that lack the attribute; setting it false is a silent no-op there
+- [x] Add a Tcl-level switch for the 26AI `Help:` URL suffix (`OCI_ATTR_SUPPRESS_ERROR_URL`, the same effect as the
+  `ORA_SUPPRESS_ERROR_URL` environment variable), since some callers may want the shorter message back, or match on
+  exact error text the way `tests/oradesc.test`/`oraparse.test` do — **done** for 5.0.1 as
+  `oraclient suppresserrorurl ?bool?` (first built as `oraconfig $stm suppresserrorurl`, then moved: the OCI client
+  applies the attribute **process-wide** even when it is set on one logon's environment handle, so a per-handle
+  `oraconfig` option was the wrong home). `oralogon` applies the setting before it attaches, so it also covers the
+  errors of `oralogon` itself (ORA-01017). Tests are in `tests/oraclient.test`; docs in the man page and the Users
+  Guide. Tested against live 26AI (`FREE`): the `Help:` line appears by default and is dropped when set, and the
+  environment variable gives the same result. Setting it true raises a Tcl error on a client that lacks the
+  attribute; setting it false is a silent no-op there
 
 - [x] Consider moving the bad-SQL/error-message tests out of `oraparse.test` into a
   dedicated `oramsg.test`, since they're really exercising `oramsg`'s error reporting more
