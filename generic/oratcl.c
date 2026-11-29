@@ -47,12 +47,16 @@ DllEntryPoint(HINSTANCE hInst, DWORD reason, LPVOID reserved)
 /* reason Reason this function is being called. */
 /* reserved Not used. */
 {
+    (void) hInst;
+    (void) reason;
+    (void) reserved;
     return TRUE;
 }
 
 #define DLOPEN(libname, flags) LoadLibrary(libname)
-#define DLCLOSE(path) ((void) FreeLibrary((HMODULE) path))
-#define DLSYM(handle, symbol, proc, type) (proc = (type) GetProcAddress((HINSTANCE) handle, symbol))
+#define DLCLOSE(path) ((void) FreeLibrary((HMODULE) (path)))
+#define DLSYM(handle, symbol, proc, type)                                                          \
+    ((proc) = (type) GetProcAddress((HINSTANCE) (handle), (symbol)))
 
 #else /* __WIN32__ */
 
@@ -62,11 +66,11 @@ DllEntryPoint(HINSTANCE hInst, DWORD reason, LPVOID reserved)
 #include <dl.h>
 #define HMODULE shl_t
 #define DLOPEN(libname, flags) shl_load(libname, BIND_DEFERRED | BIND_VERBOSE | DYNAMIC_PATH, 0L)
-#define DLCLOSE(path) shl_unload((shl_t) path)
+#define DLCLOSE(path) shl_unload((shl_t) (path))
 #define DLERROR ""
 #define DLSYM(handle, symbol, proc, type)                                                          \
-    if (shl_findsym(&handle, symbol, (short) TYPE_PROCEDURE, (void *) &proc) != 0) {               \
-        proc = NULL;                                                                               \
+    if (shl_findsym(&(handle), (symbol), (short) TYPE_PROCEDURE, (void *) &(proc)) != 0) {         \
+        (proc) = NULL;                                                                             \
     }
 
 #else /* __hpux */
@@ -76,7 +80,7 @@ DllEntryPoint(HINSTANCE hInst, DWORD reason, LPVOID reserved)
 #define DLOPEN dlopen
 #define DLCLOSE dlclose
 #define DLERROR dlerror()
-#define DLSYM(handle, symbol, proc, type) (proc = (type) dlsym(handle, symbol))
+#define DLSYM(handle, symbol, proc, type) ((proc) = (type) dlsym((handle), (symbol)))
 
 #endif /* __hpux */
 
@@ -192,187 +196,143 @@ void
 Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
-    OratclLogs *LogPtr;
-    OratclStms *StmPtr;
-    Tcl_HashEntry *logHashPtr;
-    Tcl_HashEntry *stmHashPtr;
+    Tcl_HashEntry *entryPtr;
     Tcl_HashSearch srch;
 
-    if (OratclStatePtr != NULL) {
+    (void) interp;
 
-        /*
-         * Close all open statement handles.
-         */
-        if (OratclStatePtr->stmHash != NULL) {
-            for (stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &srch);
-                 stmHashPtr != (Tcl_HashEntry *) NULL;
-                 stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &srch)) {
-
-                StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-                Oratcl_StmFree(StmPtr);
-                StmPtr = NULL;
-                Tcl_DeleteHashEntry(stmHashPtr);
-            }
-
-            Tcl_DeleteHashTable(OratclStatePtr->stmHash);
-            ckfree((char *) OratclStatePtr->stmHash);
-            OratclStatePtr->stmHash = NULL;
-        }
-
-        /*
-         * Close all open logon handles.
-         */
-        if (OratclStatePtr->logHash != NULL) {
-            for (logHashPtr = Tcl_FirstHashEntry(OratclStatePtr->logHash, &srch);
-                 logHashPtr != (Tcl_HashEntry *) NULL;
-                 logHashPtr = Tcl_FirstHashEntry(OratclStatePtr->logHash, &srch)) {
-
-                LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
-                OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT);
-                OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT);
-                Oratcl_LogFree(LogPtr);
-                Tcl_DeleteHashEntry(logHashPtr);
-            }
-
-            Tcl_DeleteHashTable(OratclStatePtr->logHash);
-            ckfree((char *) OratclStatePtr->logHash);
-            OratclStatePtr->logHash = NULL;
-        }
+    if (OratclStatePtr == NULL) {
+        return;
     }
 
-    /*
-     *  Free the hash table.
-     */
-    if (OratclStatePtr != NULL) {
-        ckfree((char *) OratclStatePtr);
-        OratclStatePtr = NULL;
+    /* Close all open statement handles. */
+    if (OratclStatePtr->stmHash != NULL) {
+        while ((entryPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &srch)) != NULL) {
+            Oratcl_StmFree((OratclStms *) Tcl_GetHashValue(entryPtr));
+            Tcl_DeleteHashEntry(entryPtr);
+        }
+
+        Tcl_DeleteHashTable(OratclStatePtr->stmHash);
+        ckfree((char *) OratclStatePtr->stmHash);
+        OratclStatePtr->stmHash = NULL;
     }
+
+    /* Close all open logon handles. */
+    if (OratclStatePtr->logHash != NULL) {
+        while ((entryPtr = Tcl_FirstHashEntry(OratclStatePtr->logHash, &srch)) != NULL) {
+            OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(entryPtr);
+
+            OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT);
+            OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT);
+            Oratcl_LogFree(LogPtr);
+            Tcl_DeleteHashEntry(entryPtr);
+        }
+
+        Tcl_DeleteHashTable(OratclStatePtr->logHash);
+        ckfree((char *) OratclStatePtr->logHash);
+        OratclStatePtr->logHash = NULL;
+    }
+
+    ckfree((char *) OratclStatePtr);
 }
-
-/*
- *----------------------------------------------------------------------
- * Oratcl_Init --
- *   perform all initialization for the Oracle - Tcl interface.
- *   adds additional commands to interp, creates message array
- *
- *   a call to Oratcl_Init should exist in Tcl_CreateInterp or
- *   Tcl_CreateExtendedInterp.
- *----------------------------------------------------------------------
- */
-
-int
-Oratcl_Init(Tcl_Interp *interp)
-{
-    OratclState *OratclStatePtr;
-
-    HMODULE handle;
-
-#ifdef __WIN32__
-#ifdef ORATCL_DEBUG
-    DWORD last_error;
-#endif
-#else /* __WIN32__ */
-    CONST char *native;
-
-    Tcl_Obj *env_obj;
-    Tcl_Obj *tmp_obj = NULL;
-    Tcl_Obj *pt1_obj = NULL;
-    Tcl_Obj *pt2_obj = NULL;
-    Tcl_Obj *pt3_obj = NULL;
-
-    Tcl_Obj **pathObjv;
-    int pathObjc;
-    Tcl_Obj *pathList;
-    CONST char *ora_lib = NULL;
-
-#endif /* __WIN32__ */
-
-    if (Tcl_InitStubs(interp, "9.0", 0) == NULL) {
-        return TCL_ERROR;
-    }
 
 #ifndef __WIN32__
 
-    /* Load the oracle client library:
-     * if env(ORACLE_LIBRARY) is defined use it.
-     * else use $env(ORACLE_HOME)/lib/libclntsh.SHLIB_SUFFIX
-     */
+/*
+ * Oratcl_TryLoad --
+ *    Try to load one candidate for the Oracle client library. On failure the
+ *    path and the loader's complaint are added to tried, for the error message.
+ */
 
-    ora_lib = Tcl_GetVar2(interp, "env", "ORACLE_LIBRARY", TCL_GLOBAL_ONLY);
-
-    if (ora_lib) {
-        native = ora_lib;
-    } else {
-
-        pathObjv = (Tcl_Obj **) ckalloc(3 * sizeof(*pathObjv));
-        pathObjc = 0;
-
-        env_obj = Tcl_NewStringObj("env(ORACLE_HOME)", -1);
-        Tcl_IncrRefCount(env_obj);
-        pt1_obj = Tcl_ObjGetVar2(interp, env_obj, NULL, TCL_LEAVE_ERR_MSG);
-        Tcl_DecrRefCount(env_obj);
-        if (pt1_obj == NULL) {
-            return TCL_ERROR;
-        }
-        pt2_obj = Tcl_NewStringObj("lib", -1);
-        pt3_obj = Tcl_NewStringObj("libclntsh" SHLIB_SUFFIX, -1);
-
-        Tcl_IncrRefCount(pt1_obj);
-        Tcl_IncrRefCount(pt2_obj);
-        Tcl_IncrRefCount(pt3_obj);
-
-        pathObjv[pathObjc++] = pt1_obj;
-        pathObjv[pathObjc++] = pt2_obj;
-        pathObjv[pathObjc++] = pt3_obj;
-
-        pathList = Tcl_NewListObj(pathObjc, pathObjv);
-        Tcl_IncrRefCount(pathList);
-
-        ckfree((char *) pathObjv);
-        Tcl_DecrRefCount(pt1_obj);
-        Tcl_DecrRefCount(pt2_obj);
-        Tcl_DecrRefCount(pt3_obj);
-
-        tmp_obj = Tcl_FSJoinPath(pathList, -1);
-        Tcl_IncrRefCount(tmp_obj);
-        Tcl_DecrRefCount(pathList);
-        native = Tcl_FSGetNativePath(tmp_obj);
-    }
-
-    handle = DLOPEN(native, RTLD_NOW | RTLD_GLOBAL);
+static HMODULE
+Oratcl_TryLoad(const char *path, Tcl_DString *tried)
+{
+    HMODULE handle = DLOPEN(path, RTLD_NOW | RTLD_GLOBAL);
 
     if (handle == NULL) {
-#ifdef ORATCL_DEBUG
-        fprintf(stderr, "%s(): Failed to load %s with error %s\n", "Oratcl_Init", native, DLERROR);
-        if (ora_lib) {
-            fprintf(stderr, "%s(): ORACLE_LIBRARY = %s : file not found.\n", "Oratcl_Init", native);
-        }
-#endif
+        const char *err = DLERROR;
 
-        if (ora_lib == NULL) {
-            Tcl_DecrRefCount(tmp_obj);
+        Tcl_DStringAppend(tried, "\n    ", -1);
+        Tcl_DStringAppend(tried, path, -1);
+        Tcl_DStringAppend(tried, ": ", -1);
+        Tcl_DStringAppend(tried, (err != NULL && *err != '\0') ? err : "cannot open", -1);
+    }
+    return handle;
+}
+
+/*
+ * Oratcl_OpenClient --
+ *    Load the Oracle client library: env(ORACLE_LIBRARY) if it is set (and
+ *    nothing else is tried then), otherwise $env(ORACLE_HOME)/lib/libclntsh and
+ *    $env(ORACLE_HOME)/libclntsh (the Instant Client layout), and finally
+ *    libclntsh from the system's library search path.
+ */
+
+static HMODULE
+Oratcl_OpenClient(Tcl_Interp *interp)
+{
+    const char *lib = Tcl_GetVar2(interp, "env", "ORACLE_LIBRARY", TCL_GLOBAL_ONLY);
+    const char *home = Tcl_GetVar2(interp, "env", "ORACLE_HOME", TCL_GLOBAL_ONLY);
+    Tcl_DString tried;
+    HMODULE handle = NULL;
+
+    Tcl_DStringInit(&tried);
+
+    if (lib != NULL) {
+        handle = Oratcl_TryLoad(lib, &tried);
+    } else {
+        static const char *const subdirs[] = {"/lib/libclntsh" SHLIB_SUFFIX,
+                                              "/libclntsh" SHLIB_SUFFIX, NULL};
+        int i;
+
+        for (i = 0; home != NULL && subdirs[i] != NULL && handle == NULL; i++) {
+            Tcl_DString path;
+
+            Tcl_DStringInit(&path);
+            Tcl_DStringAppend(&path, home, -1);
+            Tcl_DStringAppend(&path, subdirs[i], -1);
+            handle = Oratcl_TryLoad(Tcl_DStringValue(&path), &tried);
+            Tcl_DStringFree(&path);
         }
-        return TCL_ERROR;
+        if (handle == NULL) {
+            handle = Oratcl_TryLoad("libclntsh" SHLIB_SUFFIX, &tried);
+        }
     }
 
-    if (ora_lib == NULL) {
-        Tcl_DecrRefCount(tmp_obj);
+    if (handle == NULL) {
+        Tcl_SetObjResult(interp,
+                         Tcl_ObjPrintf("Oratcl: cannot load the Oracle client library; set "
+                                       "ORACLE_LIBRARY to its full path, or ORACLE_HOME to the "
+                                       "Oracle or Instant Client directory. Tried:%s",
+                                       Tcl_DStringValue(&tried)));
     }
+    Tcl_DStringFree(&tried);
+    return handle;
+}
 
-#else
+#else /* __WIN32__ */
 
-    handle = LoadLibrary(TEXT("OCI.DLL"));
+static HMODULE
+Oratcl_OpenClient(Tcl_Interp *interp)
+{
+    HMODULE handle = LoadLibrary(TEXT("OCI.DLL"));
+
     if (handle == NULL || handle == INVALID_HANDLE_VALUE) {
-#ifdef ORATCL_DEBUG
-        last_error = GetLastError();
-        fprintf(stderr, "%s(): %s with error %lu", "Oratcl_Init", "Failed loading oci.dll symbols",
-                (unsigned long) last_error);
-#endif
-        return TCL_ERROR;
+        Tcl_SetObjResult(interp,
+                         Tcl_ObjPrintf("Oratcl: cannot load OCI.DLL (Windows error %lu); put the "
+                                       "directory of the Oracle client on the PATH",
+                                       (unsigned long) GetLastError()));
+        return NULL;
     }
+    return handle;
+}
 
-#endif /* WIN32 */
+#endif /* __WIN32__ */
 
+/* Look up the OCI functions in the client library. */
+static void
+Oratcl_LoadSymbols(HMODULE handle)
+{
     DLSYM(handle, "OCIEnvCreate", OCI_EnvCreate, OCIENVCREATE);
     DLSYM(handle, "OCIInitialize", OCI_Initialize, OCIINITIALIZE);
     DLSYM(handle, "OCIEnvInit", OCI_EnvInit, OCIENVINIT);
@@ -405,7 +365,6 @@ Oratcl_Init(Tcl_Interp *interp)
     DLSYM(handle, "OCIStmtPrepare", OCI_StmtPrepare, OCISTMTPREPARE);
     DLSYM(handle, "OCIStmtExecute", OCI_StmtExecute, OCISTMTEXECUTE);
     DLSYM(handle, "OCIStmtFetch", OCI_StmtFetch, OCISTMTFETCH);
-
     DLSYM(handle, "OCIStmtGetPieceInfo", OCI_StmtGetPieceInfo, OCISTMTGETPIECEINFO);
     DLSYM(handle, "OCIStmtSetPieceInfo", OCI_StmtSetPieceInfo, OCISTMTSETPIECEINFO);
     DLSYM(handle, "OCIDescriptorAlloc", OCI_DescriptorAlloc, OCIDESCRIPTORALLOC);
@@ -414,11 +373,150 @@ Oratcl_Init(Tcl_Interp *interp)
     DLSYM(handle, "OCILobGetLength", OCI_LobGetLength, OCILOBGETLENGTH);
     DLSYM(handle, "OCILobRead2", OCI_LobRead2, OCILOBREAD2);
     DLSYM(handle, "OCILobGetLength2", OCI_LobGetLength2, OCILOBGETLENGTH2);
+}
 
-    /* sanity check at least one symbol */
-    if (OCI_Initialize == NULL) {
+/*
+ * Oratcl_MissingSymbol --
+ *    The name of the first OCI function that Oratcl calls without checking it
+ *    and that the client library did not provide, or NULL if there is none.
+ *    OCIServerRelease2, OCIClientVersion, OCINlsGetInfo and OCINlsNumericInfoGet
+ *    are optional (their callers check), and OCIInitialize, OCIEnvInit,
+ *    OCITerminate and OCIParamSet are not used.
+ */
+
+static const char *
+Oratcl_MissingSymbol(void)
+{
+    const struct {
+        const char *name;
+        const void *loaded;
+    } required[] = {
+        {"OCIEnvCreate", (const void *) OCI_EnvCreate},
+        {"OCIHandleAlloc", (const void *) OCI_HandleAlloc},
+        {"OCIHandleFree", (const void *) OCI_HandleFree},
+        {"OCIDescriptorAlloc", (const void *) OCI_DescriptorAlloc},
+        {"OCIDescriptorFree", (const void *) OCI_DescriptorFree},
+        {"OCIAttrGet", (const void *) OCI_AttrGet},
+        {"OCIAttrSet", (const void *) OCI_AttrSet},
+        {"OCIServerAttach", (const void *) OCI_ServerAttach},
+        {"OCIServerDetach", (const void *) OCI_ServerDetach},
+        {"OCISessionBegin", (const void *) OCI_SessionBegin},
+        {"OCISessionEnd", (const void *) OCI_SessionEnd},
+        {"OCIErrorGet", (const void *) OCI_ErrorGet},
+        {"OCITransCommit", (const void *) OCI_TransCommit},
+        {"OCITransRollback", (const void *) OCI_TransRollback},
+        {"OCIServerVersion", (const void *) OCI_ServerVersion},
+        {"OCIServerRelease", (const void *) OCI_ServerRelease},
+        {"OCIStmtPrepare", (const void *) OCI_StmtPrepare},
+        {"OCIStmtExecute", (const void *) OCI_StmtExecute},
+        {"OCIStmtFetch", (const void *) OCI_StmtFetch},
+        {"OCIStmtGetPieceInfo", (const void *) OCI_StmtGetPieceInfo},
+        {"OCIStmtSetPieceInfo", (const void *) OCI_StmtSetPieceInfo},
+        {"OCIDescribeAny", (const void *) OCI_DescribeAny},
+        {"OCIParamGet", (const void *) OCI_ParamGet},
+        {"OCIBreak", (const void *) OCI_Break},
+        {"OCIReset", (const void *) OCI_Reset},
+        {"OCIDefineByPos", (const void *) OCI_DefineByPos},
+        {"OCIBindByName", (const void *) OCI_BindByName},
+        {"OCIBindDynamic", (const void *) OCI_BindDynamic},
+        {"OCILobRead", (const void *) OCI_LobRead},
+        {"OCILobGetLength", (const void *) OCI_LobGetLength},
+        {"OCILobRead2", (const void *) OCI_LobRead2},
+        {"OCILobGetLength2", (const void *) OCI_LobGetLength2},
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
+        if (required[i].loaded == NULL) {
+            return required[i].name;
+        }
+    }
+    return NULL;
+}
+
+/* The Tcl commands, each created with the interpreter's OratclState as its clientData. */
+static const struct {
+    const char *name;
+    Tcl_ObjCmdProc *proc;
+} oratclCommands[] = {{"oralogon", Oratcl_Logon},
+                      {"oralogoff", Oratcl_Logoff},
+                      {"oracommit", Oratcl_Commit},
+                      {"oraroll", Oratcl_Roll},
+                      {"oraautocom", Oratcl_Autocom},
+                      {"orainfo", Oratcl_Info},
+                      {"oramsg", Oratcl_Message},
+                      {"oradesc", Oratcl_Describe},
+                      {"oraldalist", Oratcl_Lda_List},
+                      {"oraopen", Oratcl_Open},
+                      {"oraclose", Oratcl_Close},
+                      {"orasql", Oratcl_Sql},
+                      {"oracols", Oratcl_Cols},
+                      {"orabindexec", Oratcl_Bindexec},
+                      {"oraplexec", Oratcl_PLexec},
+                      {"orastmlist", Oratcl_Stm_List},
+                      {"oraconfig", Oratcl_Config},
+                      {"::oratcl::longread", Oratcl_LongRead},
+                      {"::oratcl::longwrite", Oratcl_LongWrite},
+                      {"oraparse", Oratcl_Parse},
+                      {"::oratcl::oraparse", Oratcl_Parse},
+                      {"orabind", Oratcl_Bind},
+                      {"::oratcl::orabind", Oratcl_Bind},
+                      {"oraexec", Oratcl_Exec},
+                      {"::oratcl::oraexec", Oratcl_Exec},
+                      {"orafetch", Oratcl_Fetch},
+                      {"::oratcl::orafetch", Oratcl_Fetch},
+                      {"orabreak", Oratcl_Break},
+                      {"::oratcl::orabreak", Oratcl_Break},
+                      {"oralob2", Oratcl_Lob2}};
+
+/* the OCI return codes, as they are available to scripts in ::oratcl::codes */
+static const struct {
+    const char *name;
+    const char *value;
+} oratclCodes[] = {{"OCI_SUCCESS", STR_OCI_SUCCESS},
+                   {"OCI_SUCCESS_WITH_INFO", STR_OCI_SUCCESS_WITH_INFO},
+                   {"OCI_ERROR", STR_OCI_ERROR},
+                   {"OCI_INVALID_HANDLE", STR_OCI_INVALID_HANDLE},
+                   {"OCI_STILL_EXECUTING", STR_OCI_STILL_EXECUTING},
+                   {"OCI_NO_DATA", STR_OCI_NO_DATA},
+                   {"OCI_NEED_DATA", STR_OCI_NEED_DATA}};
+
+/*
+ *----------------------------------------------------------------------
+ * Oratcl_Init --
+ *   perform all initialization for the Oracle - Tcl interface.
+ *   adds additional commands to interp, creates message array
+ *
+ *   a call to Oratcl_Init should exist in Tcl_CreateInterp or
+ *   Tcl_CreateExtendedInterp.
+ *----------------------------------------------------------------------
+ */
+
+int
+Oratcl_Init(Tcl_Interp *interp)
+{
+    OratclState *OratclStatePtr;
+    HMODULE handle;
+    const char *missing;
+    size_t i;
+
+    if (Tcl_InitStubs(interp, "9.0", 0) == NULL) {
+        return TCL_ERROR;
+    }
+
+    handle = Oratcl_OpenClient(interp);
+    if (handle == NULL) {
+        return TCL_ERROR;
+    }
+
+    Oratcl_LoadSymbols(handle);
+
+    missing = Oratcl_MissingSymbol();
+    if (missing != NULL) {
         DLCLOSE(handle);
-        Tcl_AppendResult(interp, "Oratcl_Init failed to find symbols in dll", (char *) NULL);
+        Tcl_SetObjResult(interp, Tcl_ObjPrintf("Oratcl: the Oracle client library does not provide "
+                                               "%s; Oratcl needs an Oracle 10g or later client",
+                                               missing));
         return TCL_ERROR;
     }
 
@@ -432,131 +530,29 @@ Oratcl_Init(Tcl_Interp *interp)
     Tcl_InitHashTable(OratclStatePtr->stmHash, TCL_STRING_KEYS);
     OratclStatePtr->stmid = -1;
 
-    /*
-     * Initialize the new Tcl commands
-     */
-
-    Tcl_CreateObjCommand(interp, "oralogon", Oratcl_Logon, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oralogoff", Oratcl_Logoff, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oracommit", Oratcl_Commit, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraroll", Oratcl_Roll, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraautocom", Oratcl_Autocom, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orainfo", Oratcl_Info, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oramsg", Oratcl_Message, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oradesc", Oratcl_Describe, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraldalist", Oratcl_Lda_List, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraopen", Oratcl_Open, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraclose", Oratcl_Close, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orasql", Oratcl_Sql, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oracols", Oratcl_Cols, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orabindexec", Oratcl_Bindexec, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraplexec", Oratcl_PLexec, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orastmlist", Oratcl_Stm_List, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraconfig", Oratcl_Config, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::longread", Oratcl_LongRead, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::longwrite", Oratcl_LongWrite,
-                         (ClientData) OratclStatePtr, (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraparse", Oratcl_Parse, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::oraparse", Oratcl_Parse, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orabind", Oratcl_Bind, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::orabind", Oratcl_Bind, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "oraexec", Oratcl_Exec, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::oraexec", Oratcl_Exec, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orafetch", Oratcl_Fetch, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::orafetch", Oratcl_Fetch, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "orabreak", Oratcl_Break, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    Tcl_CreateObjCommand(interp, "::oratcl::orabreak", Oratcl_Break, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
-
-    /* set some OCI constants for ease of use */
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_SUCCESS", STR_OCI_SUCCESS, TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_SUCCESS_WITH_INFO", STR_OCI_SUCCESS_WITH_INFO,
-                TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_ERROR", STR_OCI_ERROR, TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_INVALID_HANDLE", STR_OCI_INVALID_HANDLE,
-                TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_STILL_EXECUTING", STR_OCI_STILL_EXECUTING,
-                TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_NO_DATA", STR_OCI_NO_DATA, TCL_LEAVE_ERR_MSG);
-
-    Tcl_SetVar2(interp, "::oratcl::codes", "OCI_NEED_DATA", STR_OCI_NEED_DATA, TCL_LEAVE_ERR_MSG);
-
-    /* callback - clean up procs left open on interpreter deletetion */
+    /* clean up handles left open on interpreter deletion */
     Tcl_CallWhenDeleted(interp, (Tcl_InterpDeleteProc *) Oratcl_Delete,
                         (ClientData) OratclStatePtr);
 
-    Oralob_Init(interp);
-    Oralong_Init(interp);
+    for (i = 0; i < sizeof(oratclCommands) / sizeof(oratclCommands[0]); i++) {
+        Tcl_CreateObjCommand(interp, oratclCommands[i].name, oratclCommands[i].proc,
+                             (ClientData) OratclStatePtr, (Tcl_CmdDeleteProc *) NULL);
+    }
 
-    Tcl_CreateObjCommand(interp, "oralob2", Oratcl_Lob2, (ClientData) OratclStatePtr,
-                         (Tcl_CmdDeleteProc *) NULL);
+    /* set some OCI constants for ease of use */
+    for (i = 0; i < sizeof(oratclCodes) / sizeof(oratclCodes[0]); i++) {
+        if (Tcl_SetVar2(interp, "::oratcl::codes", oratclCodes[i].name, oratclCodes[i].value,
+                        TCL_LEAVE_ERR_MSG) == NULL) {
+            return TCL_ERROR;
+        }
+    }
 
-    if (Tcl_PkgProvide(interp, PACKAGE_NAME, PACKAGE_VERSION) != TCL_OK) {
+    /* the oralob and oralong commands are Tcl procedures; they must evaluate */
+    if (Oralob_Init(interp) != TCL_OK || Oralong_Init(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 
-    return TCL_OK;
+    return Tcl_PkgProvide(interp, PACKAGE_NAME, PACKAGE_VERSION);
 }
 
 /*
@@ -570,41 +566,41 @@ void
 Oratcl_Checkerr(Tcl_Interp *interp, OCIError *errhp, sword rc, int flag, int *rcPtr,
                 Tcl_DString *errPtr)
 {
-
-    Tcl_DString errStr;
-    char *errstr = NULL;
+    char errstr[ORA_MSG_SIZE];
     sb4 errcode = 0;
 
-    Tcl_DStringInit(&errStr);
+    errstr[0] = '\0';
 
     switch (rc) {
     case OCI_SUCCESS_WITH_INFO:
     case OCI_NEED_DATA:
     case OCI_NO_DATA:
     case OCI_ERROR:
-    case OCI_STILL_EXECUTING:
-        if ((errstr = (char *) ckalloc(ORA_MSG_SIZE)) != NULL) {
-            errstr[0] = '\0';
-            OCI_ErrorGet((dvoid *) errhp, (ub4) 1, (text *) NULL, &errcode, (text *) errstr,
-                         (ub4) ORA_MSG_SIZE, (ub4) OCI_HTYPE_ERROR);
-            /* remove trailing carriage return from Oracle string */
-            errstr[strlen(errstr) - 1] = '\0';
-            Tcl_DStringAppend(&errStr, errstr, -1);
-            ckfree(errstr);
+    case OCI_STILL_EXECUTING: {
+        size_t len;
+
+        OCI_ErrorGet((dvoid *) errhp, (ub4) 1, (text *) NULL, &errcode, (text *) errstr,
+                     (ub4) ORA_MSG_SIZE, (ub4) OCI_HTYPE_ERROR);
+        errstr[ORA_MSG_SIZE - 1] = '\0';
+
+        /* remove the trailing newline of the Oracle message; there is none if it is empty */
+        len = strlen(errstr);
+        while (len > 0 && (errstr[len - 1] == '\n' || errstr[len - 1] == '\r')) {
+            errstr[--len] = '\0';
         }
         break;
+    }
     case OCI_SUCCESS:
     case OCI_INVALID_HANDLE:
     case OCI_CONTINUE:
         errcode = rc;
         break;
     default:
-        Tcl_DStringAppend(&errStr, "Error - Unknown", -1);
+        strcpy(errstr, "Error - Unknown");
     }
 
     if (flag == 1) {
-        Tcl_SetObjResult(interp,
-                         Tcl_NewStringObj(Tcl_DStringValue(&errStr), Tcl_DStringLength(&errStr)));
+        Tcl_SetObjResult(interp, Tcl_NewStringObj(errstr, -1));
     }
 
     if (rcPtr) {
@@ -612,10 +608,8 @@ Oratcl_Checkerr(Tcl_Interp *interp, OCIError *errhp, sword rc, int flag, int *rc
     }
 
     if (errPtr) {
-        Tcl_DStringAppend(errPtr, Tcl_DStringValue(&errStr), Tcl_DStringLength(&errStr));
+        Tcl_DStringAppend(errPtr, errstr, -1);
     }
-
-    Tcl_DStringFree(&errStr);
 }
 
 /*
@@ -629,36 +623,51 @@ OratclCols *
 Oratcl_ColAlloc(int fetchrows)
 {
     OratclCols *ColPtr;
+    size_t rows = fetchrows > 0 ? (size_t) fetchrows : 1;
 
-    if ((ColPtr = (OratclCols *) ckalloc(sizeof(OratclCols))) != NULL) {
-        ColPtr->next = NULL;
-        ColPtr->column.typecode = 0;
-        Tcl_DStringInit(&ColPtr->column.typename);
-        ColPtr->column.size = 0;
-        ColPtr->column.name = NULL;
-        ColPtr->column.namesz = 0;
-        ColPtr->column.prec = 0;
-        ColPtr->column.scale = 0;
-        ColPtr->column.nullok = 0;
-        ColPtr->column.valuep = NULL;
-        ColPtr->column.valuesz = 0;
-        ColPtr->defnp = NULL;
-        ColPtr->bindp = NULL;
-        ColPtr->nFetchRows = fetchrows;
-        if ((ColPtr->indp = (sb2 *) ckalloc(sizeof(ColPtr->indp) * fetchrows)) == NULL) {
-        }
-        if ((ColPtr->rlenp = (ub2 *) ckalloc(sizeof(ColPtr->rlenp) * fetchrows)) == NULL) {
-        }
-        if ((ColPtr->rcodep = (ub2 *) ckalloc(sizeof(ColPtr->rcodep) * fetchrows)) == NULL) {
-        }
-        ColPtr->indp[0] = 0;
-        ColPtr->rlenp[0] = 0;
-        ColPtr->rcodep[0] = 0;
-        ColPtr->bindPtr = NULL;
-        ColPtr->array_values = NULL;
-        ColPtr->array_count = 0;
-        ColPtr->dty = SQLT_STR;
+    ColPtr = (OratclCols *) Tcl_AttemptAlloc(sizeof(OratclCols));
+    if (ColPtr == NULL) {
+        return NULL;
     }
+
+    ColPtr->indp = (sb2 *) Tcl_AttemptAlloc(rows * sizeof(*ColPtr->indp));
+    ColPtr->rlenp = (ub2 *) Tcl_AttemptAlloc(rows * sizeof(*ColPtr->rlenp));
+    ColPtr->rcodep = (ub2 *) Tcl_AttemptAlloc(rows * sizeof(*ColPtr->rcodep));
+    if (ColPtr->indp == NULL || ColPtr->rlenp == NULL || ColPtr->rcodep == NULL) {
+        if (ColPtr->indp != NULL) {
+            ckfree((char *) ColPtr->indp);
+        }
+        if (ColPtr->rlenp != NULL) {
+            ckfree((char *) ColPtr->rlenp);
+        }
+        if (ColPtr->rcodep != NULL) {
+            ckfree((char *) ColPtr->rcodep);
+        }
+        ckfree((char *) ColPtr);
+        return NULL;
+    }
+    memset(ColPtr->indp, 0, rows * sizeof(*ColPtr->indp));
+    memset(ColPtr->rlenp, 0, rows * sizeof(*ColPtr->rlenp));
+    memset(ColPtr->rcodep, 0, rows * sizeof(*ColPtr->rcodep));
+
+    ColPtr->next = NULL;
+    ColPtr->column.typecode = 0;
+    Tcl_DStringInit(&ColPtr->column.typename);
+    ColPtr->column.size = 0;
+    ColPtr->column.name = NULL;
+    ColPtr->column.namesz = 0;
+    ColPtr->column.prec = 0;
+    ColPtr->column.scale = 0;
+    ColPtr->column.nullok = 0;
+    ColPtr->column.valuep = NULL;
+    ColPtr->column.valuesz = 0;
+    ColPtr->defnp = NULL;
+    ColPtr->bindp = NULL;
+    ColPtr->nFetchRows = (int) rows;
+    ColPtr->bindPtr = NULL;
+    ColPtr->array_values = NULL;
+    ColPtr->array_count = 0;
+    ColPtr->dty = SQLT_STR;
     return ColPtr;
 }
 
@@ -687,17 +696,21 @@ Oratcl_ColFree(OratclCols *ColPtr)
 
         if (ColPtr->column.valuep != NULL) {
 
-            /*
-             * if column is a LOB, the LobLocator has been stored in valuep
-             */
+            /* if column is a LOB, the LobLocators have been stored in valuep */
             if ((ColPtr->dty == SQLT_CLOB) || (ColPtr->dty == SQLT_BLOB)) {
                 int nRow;
+
                 for (nRow = 0; nRow < ColPtr->nFetchRows; nRow++) {
-                    OCILobLocator **pLocator;
-                    pLocator =
-                        (OCILobLocator **) (ColPtr->column.valuep + ColPtr->column.valuesz * nRow);
-                    if (pLocator) {
-                        OCI_DescriptorFree((dvoid *) *pLocator, (ub4) OCI_DTYPE_LOB);
+                    OCILobLocator *locator;
+
+                    const unsigned char *slot = (const unsigned char *) ColPtr->column.valuep +
+                                                (size_t) ColPtr->column.valuesz * (size_t) nRow;
+
+                    /* the slot holds a pointer, but it may not be aligned for one */
+                    memcpy(&locator, slot,
+                           sizeof(OCILobLocator *)); /* NOLINT(bugprone-sizeof-expression) */
+                    if (locator != NULL) {
+                        OCI_DescriptorFree((dvoid *) locator, (ub4) OCI_DTYPE_LOB);
                     }
                 }
             }

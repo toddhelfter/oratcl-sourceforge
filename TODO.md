@@ -648,6 +648,22 @@ user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'
   when the value is longer than `longsize`, or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
   `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
   `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
+Found in `oratcl.c` part 1 (setup and lifecycle code; analyzers: unused parameters, wide multiplications, a `sizeof` of a
+pointer, and clang-tidy null-dereference warnings that belong to part 2): `package require Oratcl` gave an empty error when
+`ORACLE_LIBRARY` named a missing file, and an obscure `can't read "env(ORACLE_HOME)"` (with a leaked buffer) when neither
+variable was set (reproduced); the missing-function check tested `OCIInitialize`, which is never called, so a library lacking a
+function that is called without a check loaded and crashed later; `Oralob_Init`/`Oralong_Init` results were ignored;
+`Oratcl_Checkerr` did `errstr[strlen(errstr) - 1] = '\0'`, one byte *before* the buffer when Oracle returned an empty message
+(by reading only, not reproduced), and cut the last character of a message that did not end in a newline;
+`Oratcl_ColAlloc` used `sizeof` of the pointer for three arrays (4 times too large), left rows after the first uninitialized
+and had empty `if` bodies for failed allocations; `Oratcl_ColFree` tested the address of a LOB slot instead of the locator it
+holds. Also: `tests/startup.tcl` exited 0 when `oratcl___tests` existed and stdin was closed, so `make test` passed without
+running a test (a stale table from my own interrupted probe run showed it). Fixed, with `tests/load.test`.
+**Also look for:** a check that tests a symbol nothing uses; an array index of `strlen(s) - 1` on a possibly empty string;
+a test harness that can exit 0 without having run anything. **Note for part 2:** `Oratcl_ColDescribe` allocates the LOB
+`valuep` buffer without zeroing it, and `Oratcl_ColFree` now frees the locator in every slot that is not NULL, so part 2 must
+zero that buffer (or a failed descriptor allocation frees garbage).
+
 - [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
   in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
   described the table and the column has matched a described column, so every injection attempt tried (`where`,
@@ -702,7 +718,9 @@ user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'
   - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
   - [x] `orainfo.c` (890)
   - [x] `oralong.c` (903; embedded Tcl kept as data between `clang-format off`/`on`)
-  - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
+  - [ ] `oratcl.c` (1769): **part 1 of 2 done** (formatted; setup and lifecycle code: library loading, `Oratcl_Init`,
+    `Oratcl_Delete`, `Oratcl_Checkerr`, `Oratcl_ColAlloc`/`ColFree`); part 2 is the column code
+    (`Oratcl_ColAppend`, `Oratcl_ColDescribe`, `Oratcl_Cols`, `Oratcl_Attributes`), after which the file goes into `LINT_FILES`
 - [ ] Compiler warnings: the files ticked above are clean under `-Wall -Wextra` (`make lint`
   checks this); once every file is, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to
   `-Wall -Wextra`
@@ -772,7 +790,8 @@ stay small and reviewable. The release that carries this work is to be decided t
   `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c` (the array-DML error path, where
   threads can genuinely overwrite each other's messages). The other one, `static text svr` in
   `generic/orainfo.c`, was removed in 5.0.1 when `orainfo.c` was converted (Story 19)
-- [ ] 3. `Oratcl_Init` (`generic/oratcl.c`) runs the `dlopen` and rewrites the process-wide
+- [ ] 3. `Oratcl_Init` (`generic/oratcl.c`; since 5.0.1 the load is in `Oratcl_OpenClient` and `Oratcl_LoadSymbols`,
+  so the once-only part can wrap those two calls) runs the `dlopen` and rewrites the process-wide
   `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
   be calling through the table. Resolve the library and symbols exactly once under a
   `Tcl_Mutex` (or equivalent once-flag), keep the per-interpreter setup per-interpreter,

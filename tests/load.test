@@ -1,0 +1,49 @@
+# load.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise loading the Oracle client library
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+namespace eval ::tcl::test::load {
+    namespace import ::tcltest::*
+
+    testConstraint load_unix [expr {$::tcl_platform(platform) eq "unix"}]
+
+    # Load Oratcl in a new tclsh (so this interpreter is not disturbed), with the
+    # environment variable name set to value; returns the result of the load.
+    proc load_in_child {name value} {
+	set had [info exists ::env($name)]
+	if {$had} {
+	    set old $::env($name)
+	}
+	set ::env($name) $value
+	set script "catch {[package ifneeded Oratcl [package provide Oratcl]]} msg; puts \$msg"
+	set rc [catch {exec [info nameofexecutable] << $script} res]
+	if {$had} {
+	    set ::env($name) $old
+	} else {
+	    unset ::env($name)
+	}
+	return $res
+    }
+
+    test load-1.0 {the Oracle client library cannot be loaded: the message says where it looked} {
+	-constraints load_unix
+	-body {
+	    load_in_child ORACLE_LIBRARY /nonexistent/libclntsh.so
+	}
+	-match glob
+	-result {Oratcl: cannot load the Oracle client library*ORACLE_LIBRARY*/nonexistent/libclntsh.so*}
+    }
+
+    cleanupTests
+}
+namespace delete ::tcl::test::load
+return

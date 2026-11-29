@@ -74,11 +74,16 @@ if {$table_exists} {
     puts -nonewline {  do you want to drop and re-create it (yes/no, default=no)
 : }
     flush stdout
-    gets stdin res
+    # a closed stdin (no one to ask) counts as "no"
+    if {[gets stdin res] < 0} {
+        set res no
+    }
     if {[string match $res yes]} {
         drop_table
     } else {
-        exit
+        # exit with an error: no tests ran, which must not look like a pass
+        puts stderr {oratcl___tests was not dropped; the tests were not run}
+        exit 1
     }
 }
 
