@@ -457,13 +457,19 @@ scripted/automated step) may be missing `oratcl_utils.tcl` entirely.
   whether `oratcl_utils.tcl` and `pkgIndex.tcl` (with its `Oratcl::utils` line) are
   actually present — **done**: both zips contain `oratcl_utils.tcl` and a `pkgIndex.tcl`
   with the `Oratcl::utils 5.0` line, so the published 5.0 binaries are not missing them
-- [ ] If missing, rebuild and republish corrected zips, and fix the Users Guide's macOS
-  section to match the Windows section's explicit file-copy instructions (or to run
-  `make install DESTDIR=...` instead of a manual copy) — the zips need no correction;
-  the Users Guide's macOS section is still unfixed
+- [x] If missing, rebuild and republish corrected zips, and fix the Users Guide's macOS
+  section — the zips needed no correction. **Fixed in 5.0.1:** the macOS section now runs
+  `make install` (which installs `oratcl_utils.tcl` and `pkgIndex.tcl` with the library) and
+  describes the zip, and the Windows section names the right DLL
+- [x] Option 1 below (a `make` target that builds the zip) — **done in 5.0.1**: `make package
+  PLATFORM=<name>` stages the library, `pkgIndex.tcl`, everything in `PKG_TCL_SOURCES`
+  (`oratcl_utils.tcl`), `license.terms` and `README.md`, fails if a file is missing, and
+  zips them; a zip built on Linux was unpacked and loaded both `Oratcl` and `Oratcl::utils`.
+  The source tarball (`make dist`) already included `library/`, so it was never affected
 
-Three candidate approaches were discussed for permanently closing this gap (no decision
-made yet — Todd wants to think it over):
+Three candidate approaches were discussed for permanently closing this gap; option 1 is
+now done (see above), and options 2 and 3 remain open as a possible further hardening
+(no decision made yet — Todd wants to think it over):
 
 1. **Packaging script/`make` target** — add a `tools/`-style script (or new `Makefile.in`
    target) that runs `make install DESTDIR=<staging>` and zips the resulting `pkglibdir`

@@ -383,6 +383,34 @@ dist: dist-clean
 	(cd $(DIST_ROOT); $(COMPRESS);)
 
 #========================================================================
+# Prebuilt binary package: "make package" builds the zip that is attached to
+# a release, for the platform it runs on (or the one it cross-builds for).
+# It stages the library, pkgIndex.tcl and everything in PKG_TCL_SOURCES
+# (oratcl_utils.tcl, the Oratcl::utils package), so a file cannot be left out
+# of the zip by a manual copy. PLATFORM names the zip, for example
+#   make package PLATFORM=Windows-x64     (Oratcl501-Windows-x64.zip)
+# It defaults to the output of "uname -s" and "uname -m".
+#========================================================================
+
+PLATFORM	=
+ZIP_FILES	= $(BINARIES) pkgIndex.tcl $(PKG_TCL_SOURCES) \
+		  $(srcdir)/license.terms $(srcdir)/README.md
+
+package: binaries
+	@set -e; \
+	platform='$(PLATFORM)'; \
+	test -n "$$platform" || platform=`uname -s`-`uname -m`; \
+	name=Oratcl`echo $(PACKAGE_VERSION) | tr -d .`-$$platform; \
+	rm -rf $$name $$name.zip; mkdir $$name; \
+	for f in $(ZIP_FILES); do \
+	    if test -f $$f; then cp -p $$f $$name/; \
+	    elif test -f $(srcdir)/$$f; then cp -p $(srcdir)/$$f $$name/; \
+	    else echo "package: missing $$f" >&2; exit 1; fi; \
+	done; \
+	zip -q -r $$name.zip $$name; rm -rf $$name; \
+	echo "created $$name.zip"; unzip -l $$name.zip
+
+#========================================================================
 # End of user-definable section
 #========================================================================
 
@@ -484,7 +512,7 @@ uninstall-binaries:
 	  rm -f $(DESTDIR)$(bindir)/$$p; \
 	done
 
-.PHONY: all binaries clean depend distclean doc install libraries lint test
+.PHONY: all binaries clean depend distclean doc install libraries lint package test
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.

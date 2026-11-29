@@ -177,8 +177,10 @@ mkdir -p /tmp/fake-oracle/sdk/include
 make
 ```
 
-This produces `tcl9Oratcl50.dll` along with `pkgIndex.tcl` and `oratcl_utils.tcl`. Copy
-all three to a directory on the target Windows machine, alongside a native Windows Tcl 9
+This produces `tcl9Oratcl501.dll` along with `pkgIndex.tcl` and `oratcl_utils.tcl`.
+`make package PLATFORM=Windows-x64` collects all three, with `license.terms` and `README.md`,
+into `Oratcl501-Windows-x64.zip` (the zip attached to each release; it needs `zip`). Copy
+the files to a directory on the target Windows machine, alongside a native Windows Tcl 9
 installation.
 
 ### Oracle Instant Client for Windows
@@ -218,7 +220,7 @@ $env:ORACLE_LIBRARY="C:\instantclient_23_26\oci.dll"
 $env:Path += ";C:\instantclient_23_26"
 ```
 
-Until an installer/package exists, copy the built `tcl9Oratcl50.dll`, `pkgIndex.tcl` and
+Until an installer/package exists, copy the built `tcl9Oratcl501.dll`, `pkgIndex.tcl` and
 `oratcl_utils.tcl` directly into your Tcl installation's `lib` directory (alongside the
 other packages Tcl auto-discovers) rather than relying on `package require` to find them
 in an arbitrary location.
@@ -249,7 +251,15 @@ library):
 ```bash
 ./configure --with-tcl=/opt/homebrew/lib --with-oracle-directory=/path/to/instantclient
 make
+make install
 ```
+
+`make install` puts the library, `pkgIndex.tcl` and `oratcl_utils.tcl` (the `Oratcl::utils`
+package) together in the package directory under Tcl's `lib` directory. To build a zip to
+copy to other Macs instead, run `make package PLATFORM=Darwin-arm64` (or `Darwin-x86_64`):
+it creates `Oratcl501-Darwin-arm64.zip` holding the library, `pkgIndex.tcl`,
+`oratcl_utils.tcl`, `license.terms` and `README.md`. Unpack it into a directory that Tcl
+searches for packages, for example one listed in `TCLLIBPATH`.
 
 If the Instant Client directory doesn't follow the traditional `$ORACLE_HOME/lib/...`
 layout (as is the case for a plain Instant Client download, which places
