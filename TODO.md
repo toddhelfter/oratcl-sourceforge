@@ -269,6 +269,7 @@ succeed — see Story 7). Only Linux/WSL2 has run the *full* `tests/all.tcl` sui
 
 - [ ] macOS: no particular blocker identified yet beyond not having prioritized it —
   revisit and run `make test` there now that a live DB connection is confirmed working
+  (planned for the 5.0.1 macOS package build, 2026-11-30)
 - [ ] Windows: currently can't run at all — the test harness assumes a Unix shell/`make`
   environment (`tests/all.tcl`, `tests/defs.tcl`, `tests/startup.tcl`) and PowerShell
   env-var syntax (`$env:VAR=`) differs from what the harness expects; needs investigation
@@ -277,7 +278,7 @@ succeed — see Story 7). Only Linux/WSL2 has run the *full* `tests/all.tcl` sui
 - [ ] Once both are running, update the top-of-file test status line to reflect combined
   pass/fail counts across all three platforms
 
-## Story 20: Thread safety for Tcl 9 (high priority)
+## Story 20: Thread safety for Tcl 9 (high priority; 5.0.2)
 
 Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
 in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
@@ -286,7 +287,7 @@ option. Raised while reviewing `oralogon.c` for 5.0.1.
 
 **Sequencing:** the style conversion of every `generic/*.c` file is finished (5.0.1), so the
 thread-safety changes land in files that are already formatted and lint-clean, and stay small
-and reviewable. The release that carries this work is to be decided (provisionally 5.0.2).
+and reviewable. This work is part of 5.0.2 (Story 24).
 
 **What was checked (2026-11-29):**
 - Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
@@ -341,7 +342,7 @@ and reviewable. The release that carries this work is to be decided (provisional
   thread, logon and statement handles belong to the interpreter that created them and cannot
   be passed between threads, and each thread opens its own connections
 
-## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`)
+## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) (5.0.2)
 
 Tcl strings are UTF-8, but Oratcl hands them to OCI as raw bytes and lets the *client*
 character set decide what they mean. That set comes from `NLS_LANG`, and when `NLS_LANG` is
@@ -390,7 +391,7 @@ user knows to set `NLS_LANG`.
   section as a behavior change (CLAUDE.md rule), because a script written against a
   single-byte client character set will now see UTF-8
 
-## Story 22: Adopt newer OCI functions and Oracle 26ai features
+## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2)
 
 Oratcl still calls the OCI functions it was written against. Oracle has since added newer
 versions of several of them, and the 26ai database adds column types and login methods that
@@ -501,7 +502,17 @@ whoever does them, from running the suite many times during it:
 
 ## Story 24: Oratcl 5.0.2
 
-The next patch release. Two items so far.
+The next release. It carries three existing stories and two items of its own:
+
+- **Story 20** (thread safety for Tcl 9)
+- **Story 21** (UTF-8 client character set by default)
+- **Story 22** (newer OCI calls and 26ai features); it has to come after Story 21, because the client character set
+  changes how text lengths are counted
+- the two items below: retire `orabindexec`, and deploy the website from GitHub Actions
+
+Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
+"Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
+once the scope is known (`orabindexec` is removed here, which is also a visible change).
 
 - [ ] **Retire `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
   syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
