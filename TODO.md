@@ -475,12 +475,32 @@ made yet — Todd wants to think it over):
 ## Story 19: Modernize code standards and development process
 
 Raised during the `oraconfig.c` review for 5.0.1, which fixed that file (single option
-table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). What's
-left is project-wide, plus two `oraconfig` follow-ups:
+table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). The same
+treatment was then applied to `oralogon.c` and `oralogoff.c`. What's left is applying it to
+the remaining files, plus a few follow-ups.
 
-- [ ] Compiler warnings: build with `-Wall -Wextra` (currently `-Wall` only) and fix what
-  it reports; `generic/oraconfig.c` is already clean under `-Wall -Wextra -Wshadow -Wconversion`
-- [ ] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`)
+**Standards now in the tree** (files are converted one at a time, as they're touched):
+`.clang-format` (4 spaces, no tabs, Linux braces, 100 columns), `.clang-tidy` (the checks
+and why some are disabled), and `make lint`, which runs clang-format, `gcc -Wall -Wextra
+-Wshadow`, cppcheck and clang-tidy over `LINT_FILES` in `Makefile.in`. Currently
+conforming: `generic/oraconfig.c`, `generic/oralogon.c`, `generic/oralogoff.c`. A
+formatting-only change should be its own commit, verified by comparing the compiled
+machine code (`objdump -d`, gcc -O2, with and without `TCL_THREADS`) before and after.
+
+What the analyzers and review found in `oralogon.c`/`oralogoff.c` (all fixed for 5.0.1):
+options were matched against `objv[2]` instead of `objv[i]` (so only the first option was
+recognized, and `-failovercallback` could read past the end of `objv`); the password copy
+was zeroed with `memset` right before `ckfree`, which gcc removes at `-O2`, so the 5.0
+binaries never scrubbed it; the `attached` flag was inverted so a failed logon after a
+good attach (e.g. a wrong password) skipped `OCI_ServerDetach`; `memset(NULL, ...)` on the
+no-argument path; the logon's `ora_err` buffer was never freed.
+
+- [ ] Convert the remaining `generic/*.c` files to the project style one at a time (format
+  in its own commit, then fix what `make lint` reports) and add each to `LINT_FILES`
+- [ ] Compiler warnings: the three conforming files are clean under `-Wall -Wextra`; once
+  the rest are, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to `-Wall -Wextra`
+- [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
+  **done** (see above); both run through `make lint`
 - [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
   lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
 - [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the

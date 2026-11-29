@@ -242,6 +242,21 @@ test: binaries libraries
 		-load "package ifneeded ${PACKAGE_NAME} ${PACKAGE_VERSION} \
 			[list load `echo $(PKG_LIB_FILE)` $(PACKAGE_NAME)]"
 
+# Static checks. Only files already brought up to the project style are listed
+# here (see .clang-format, .clang-tidy and TODO.md Story 19); add a file once it
+# is clean. Needs gcc, clang-format, clang-tidy and cppcheck.
+LINT_FILES = generic/oraconfig.c generic/oralogon.c generic/oralogoff.c
+
+lint:
+	cd $(srcdir) && clang-format --dry-run -Werror $(LINT_FILES)
+	cd $(srcdir) && for f in $(LINT_FILES); do \
+	  $(CC) -fsyntax-only -Wall -Wextra -Wshadow $(DEFS) -I$(srcdir)/generic $(INCLUDES) $$f || exit 1; \
+	done
+	cd $(srcdir) && cppcheck --enable=warning,style,performance,portability --error-exitcode=1 \
+	  --inline-suppr --suppress=missingIncludeSystem -q -I generic $(DEFS) $(LINT_FILES)
+	cd $(srcdir) && clang-tidy -quiet --warnings-as-errors='*' $(LINT_FILES) -- \
+	  $(DEFS) $(INCLUDES)
+
 shell: binaries libraries
 	@$(TCLSH) $(SCRIPT)
 
@@ -465,7 +480,7 @@ uninstall-binaries:
 	  rm -f $(DESTDIR)$(bindir)/$$p; \
 	done
 
-.PHONY: all binaries clean depend distclean doc install libraries test
+.PHONY: all binaries clean depend distclean doc install libraries lint test
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.
