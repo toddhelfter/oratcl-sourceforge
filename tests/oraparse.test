@@ -66,7 +66,7 @@ namespace eval ::tcl::test::oraparse {
     # needed (confirmed in generic/oraparse.c: an OCI_StmtPrepare failure
     # returns TCL_ERROR straight away). The exact ORA-NNNNN code Oracle's
     # parser assigns to a given malformed statement is server/version-
-    # dependent (see TODO.md Story 17) and isn't Oratcl's concern to pin down
+    # dependent (ORA-03048 on 26ai, ORA-00933 on 23c) and isn't Oratcl's concern to pin down
     # here -- oramsg.test covers rc/error self-consistency separately.
     test oraparse-2.1 {oraparse: bad sql -- missing FROM} {
 	-constraints testoraparse
