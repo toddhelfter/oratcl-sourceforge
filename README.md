@@ -29,7 +29,7 @@ work with LOBs — without requiring any Oracle-side PL/SQL wrappers for the com
 
 ```tcl
 package require Oratcl
-package require -exact Oratcl 5.0
+package require -exact Oratcl 5.0.1
 
 set lda [oralogon scott/tiger@mydb]
 set stm [oraopen $lda]
