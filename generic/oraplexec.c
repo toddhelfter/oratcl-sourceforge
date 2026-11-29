@@ -35,11 +35,11 @@ Oratcl_PLexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
     int bindObjc = 0;
     Tcl_Obj **bindObjv = NULL;
 
-    register int i;
+    int i;
     int tcl_return = TCL_OK;
 
     if (objc < 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle pl_block [ :varname value ] ...");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle pl_block [ :varname value ] ...");
         return TCL_ERROR;
     }
 

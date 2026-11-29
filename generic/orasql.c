@@ -40,15 +40,14 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
     Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
     int postcommit = 0;
-    int commitObjc = 0;
-    Tcl_Obj **commitObjv = NULL;
+    Tcl_Obj *commitObjv[2];
     char *logHashKey;
     Tcl_Obj *res_obj;
 
     int tcl_return = TCL_OK;
 
     if (objc < 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle sql_str ?-parseonly? | ?-commit?");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle sql_str ?-parseonly? | ?-commit?");
         return TCL_ERROR;
     }
 
@@ -77,7 +76,11 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
 
     tcl_return = Oratcl_Exec(clientData, interp, objc, objv);
 
-    if (postcommit) {
+    /*
+     * Commit only a statement that executed. Committing after a failure would
+     * replace the Oracle error message in the result with the commit's "0".
+     */
+    if (postcommit && tcl_return == TCL_OK) {
         stmHashPtr =
             Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
 
@@ -92,18 +95,13 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
 
         res_obj = Tcl_NewStringObj((char *) logHashKey, -1);
         Tcl_IncrRefCount(res_obj);
-        commitObjc = 2;
-        commitObjv = (Tcl_Obj **) ckalloc(commitObjc * sizeof(Tcl_Obj *));
         commitObjv[0] = objv[0];
         commitObjv[1] = res_obj;
-        Oratcl_Commit(clientData, interp, commitObjc, commitObjv);
+        tcl_return = Oratcl_Commit(clientData, interp, 2, commitObjv);
         Tcl_DecrRefCount(res_obj);
     }
-common_exit:
 
-    if (commitObjv) {
-        ckfree((char *) commitObjv);
-    }
+common_exit:
 
     return tcl_return;
 }

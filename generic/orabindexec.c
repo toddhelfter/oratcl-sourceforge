@@ -40,15 +40,15 @@ Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CO
     int execObjc = 0;
     Tcl_Obj **execObjv = NULL;
 
-    register int i;
+    int i;
     char *p;
 
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle ?-commit? [ :varname value ] ...");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        /* return before taking any references: the cleanup below releases every argument */
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-commit? [ :varname value ] ...");
+        return TCL_ERROR;
     }
 
     for (i = 0; i < objc; i++) {

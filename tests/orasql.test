@@ -52,6 +52,23 @@ namespace eval ::oratest::orasql {
 	  oramsg $::ora_cur rc
 	} {0}
 
+	test orasql-2.1 {orasql: no arguments names only the command in the usage message} {
+		-body {
+			orasql $::ora_cur
+		}
+		-returnCodes error
+		-result {wrong # args: should be "orasql stm_handle sql_str ?-parseonly? | ?-commit?"}
+	}
+
+	test orasql-2.2 {orasql: -commit does not replace the error of a statement that failed} {
+		-body {
+			orasql $::ora_cur {begin raise_application_error(-20001, 'boom'); end;} -commit
+		}
+		-returnCodes error
+		-match glob
+		-result {ORA-20001: boom*}
+	}
+
 	cleanupTests
 }
 

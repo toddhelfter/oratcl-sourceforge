@@ -329,6 +329,23 @@ namespace eval ::tcl::test::oraplexec {
 		-returnCodes {0}
 	}
 
+	test oraplexec-4.1 {oraplexec: a missing pl_block names only the command in the usage message} {
+		-constraints testoraplexec
+		-setup {
+			set lda [oralogon $::ora_constr]
+			set stm [oraopen $lda]
+		}
+		-body {
+			oraplexec $stm
+		}
+		-cleanup {
+			oraclose $stm
+			oralogoff $lda
+		}
+		-returnCodes error
+		-result {wrong # args: should be "oraplexec stm_handle pl_block [ :varname value ] ..."}
+	}
+
 	oraplexec_final
 
         cleanupTests

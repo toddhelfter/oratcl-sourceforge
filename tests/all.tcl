@@ -48,12 +48,25 @@ foreach test $testlist {
 }
 
 set testtimes {}
+set loadErrors {}
+set failedFiles {}
+
+# Each test file prints and resets its own statistics (tcltest only fills
+# ::tcltest::failFiles when statistics are deferred), so record failing files
+# from the hook cleanupTests calls before it resets the counters.
+proc ::tcltest::cleanupTestsHook {} {
+	if {$::tcltest::numTests(Failed) > 0} {
+		lappend ::failedFiles [file tail [info script]]
+	}
+}
+
 foreach test $tests {
 	#puts stdout \n$test
 	flush stdout
 	set t0 [clock clicks -milliseconds]
 	if {[catch {source $test} msg]} {
 		puts $msg
+		lappend loadErrors [file tail $test] $msg
 	}
 	set tD [clock clicks -milliseconds]
 	set times "$test :: [expr {$tD - $t0}] ms"
@@ -68,13 +81,34 @@ foreach times $testtimes {
 	puts stdout $times
 }
 
+# A test file that fails to load runs none of its tests and prints no summary,
+# so report it, and any file with failing tests, and fail the run.
+set runFailed 0
+if {[llength $loadErrors] > 0} {
+	set runFailed 1
+	puts stderr "\nTest files that failed to load:\n"
+	foreach {file err} $loadErrors {
+		puts stderr "  $file: $err"
+	}
+}
+if {[llength $failedFiles] > 0} {
+	set runFailed 1
+	puts stderr "\nTest files with failing tests: $failedFiles"
+}
+
 unset t0
 unset tD
 unset test
 unset times
 unset testlist
 unset testtimes
+unset loadErrors
+unset failedFiles
 unset ora_server
 unset ora_pw
 unset ora_userid 
 unset ora_constr
+
+if {$runFailed} {
+	exit 1
+}

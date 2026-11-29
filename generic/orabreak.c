@@ -41,7 +41,7 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle");
         return TCL_ERROR;
     }
 
@@ -57,7 +57,7 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
     StmPtr->ora_rc = 0;
-    Tcl_DStringInit(&StmPtr->ora_err);
+    Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
     if (LogPtr->async == 1) {
         rc = OCI_Break((dvoid *) LogPtr->srvhp, LogPtr->errhp);

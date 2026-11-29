@@ -245,8 +245,9 @@ test: binaries libraries
 # Static checks. Only files already brought up to the project style are listed
 # here (see .clang-format, .clang-tidy and TODO.md Story 19); add a file once it
 # is clean. Needs gcc, clang-format, clang-tidy and cppcheck.
-LINT_FILES = generic/oraautocom.c generic/oraclose.c generic/oracommit.c generic/oraconfig.c \
-  generic/oralogoff.c generic/oralogon.c generic/oraroll.c
+LINT_FILES = generic/oraautocom.c generic/orabindexec.c generic/orabreak.c generic/oraclose.c \
+  generic/oracommit.c generic/oraconfig.c generic/oralogoff.c generic/oralogon.c \
+  generic/oraplexec.c generic/oraroll.c generic/orasql.c
 
 lint:
 	cd $(srcdir) && clang-format --dry-run -Werror $(LINT_FILES)
