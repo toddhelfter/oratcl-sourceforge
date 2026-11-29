@@ -29,7 +29,7 @@
  */
 
 int
-Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;

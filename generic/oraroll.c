@@ -28,7 +28,7 @@
  */
 
 int
-Oratcl_Roll(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Roll(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *logHashPtr;

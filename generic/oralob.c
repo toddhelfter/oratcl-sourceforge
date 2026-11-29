@@ -853,9 +853,9 @@ Oralob_Init(Tcl_Interp *interp)
 #endif
 
 		rx = Tcl_SetVar2((Tcl_Interp *) interp,
-				 (CONST char *) tvars_list[x].ns,
-				 (CONST char *) tvars_list[x].name,
-				 (CONST char *) tvars_list[x].value,
+				 (const char *) tvars_list[x].ns,
+				 (const char *) tvars_list[x].name,
+				 (const char *) tvars_list[x].value,
 				 0);
 
 		if (rx == NULL) {

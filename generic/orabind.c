@@ -309,7 +309,7 @@ Oratcl_BindMerge(OratclCols *old, const OratclCols *newList, OratclCols *tail)
 
 static int
 Oratcl_BindRefresh(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, int objc,
-                   Tcl_Obj *CONST objv[], int parm_cnt)
+                   Tcl_Obj *const objv[], int parm_cnt)
 {
     for (; parm_cnt + 1 < objc; parm_cnt += 2) {
         const char *name;
@@ -352,7 +352,7 @@ Oratcl_BindRefresh(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, int 
  *----------------------------------------------------------------------
  */
 int
-Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;

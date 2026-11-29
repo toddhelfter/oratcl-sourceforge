@@ -99,7 +99,7 @@ Oratcl_Lob2SetVar(Tcl_Interp *interp, const char *name, Tcl_Obj *value)
  */
 
 int
-Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
@@ -284,7 +284,7 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     /* execute the SELECT */
     rc = OCI_StmtExecute(LogPtr->svchp, selStmhp, LogPtr->errhp, (ub4) 0, /* iters=0 for SELECT */
-                         (ub4) 0, (CONST OCISnapshot *) NULL, (OCISnapshot *) NULL,
+                         (ub4) 0, (const OCISnapshot *) NULL, (OCISnapshot *) NULL,
                          (ub4) OCI_DEFAULT);
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
@@ -361,7 +361,7 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
             rc = OCI_LobRead2(LogPtr->svchp, LogPtr->errhp, lobp, &byte_amt, &char_amt, offset,
                               (dvoid *) buf, (oraub8) bufsz, (ub1) OCI_ONE_PIECE, (dvoid *) 0,
-                              (sb4(*)(dvoid *, CONST dvoid *, oraub8, ub1, dvoid **, oraub8 *)) 0,
+                              (sb4(*)(dvoid *, const dvoid *, oraub8, ub1, dvoid **, oraub8 *)) 0,
                               (ub2) 0, (ub1) SQLCS_IMPLICIT);
 
             if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NEED_DATA) {

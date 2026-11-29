@@ -817,7 +817,7 @@ Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
     do {
         rc = OCI_LobRead(LogPtr->svchp, LogPtr->errhp, locator, &nAMTP, (ub4) 1, (dvoid *) buf,
                          (ub4) StmPtr->lobpsize, (dvoid *) 0,
-                         (sb4(*)(dvoid *, CONST dvoid *, ub4, ub1)) 0, (ub2) 0,
+                         (sb4(*)(dvoid *, const dvoid *, ub4, ub1)) 0, (ub2) 0,
                          (ub1) SQLCS_IMPLICIT);
         if (rc != OCI_SUCCESS && rc != OCI_NEED_DATA) {
             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
@@ -1283,7 +1283,7 @@ Oratcl_ColField(const OratclCols *col, int field)
  */
 
 int
-Oratcl_Cols(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Cols(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
