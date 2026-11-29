@@ -1,5 +1,5 @@
 # clang-tidy checks for Oratcl. Run on files that are already clean; see
-# TODO.md Story 19 and `make lint`.
+# CLAUDE.md ("Code style and static analysis") and `make lint`.
 #
 # Disabled on purpose:
 #   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling

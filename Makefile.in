@@ -243,7 +243,7 @@ test: binaries libraries
 			[list load `echo $(PKG_LIB_FILE)` $(PACKAGE_NAME)]"
 
 # Static checks. Only files already brought up to the project style are listed
-# here (see .clang-format, .clang-tidy and TODO.md Story 19); add a file once it
+# here (see .clang-format, .clang-tidy and CLAUDE.md); add a file once it
 # is clean. Needs gcc, clang-format, clang-tidy and cppcheck.
 LINT_FILES = generic/oraautocom.c generic/orabind.c generic/orabindexec.c generic/orabreak.c \
   generic/oraclient.c generic/oraclose.c generic/oracommit.c generic/oraconfig.c generic/oradesc.c \
