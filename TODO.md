@@ -214,16 +214,35 @@ and reviewable. This work is part of 5.0.2 (Story 24).
 
 **Still open:**
 
-- [ ] Check the TAF failover callback (`callback_fn` in `generic/oralogon.c`): it evaluates a
-  Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
-  on the interpreter's own thread, which is believed but not verified (it needs a failover to test); if OCI can
-  call it from another thread it must hand off with `Tcl_ThreadQueueEvent`
+- [x] The TAF failover callback (`callback_fn` in `generic/oralogon.c`) evaluates a Tcl script in `LogPtr->interp`
+  from inside an OCI call, which is only safe on the interpreter's own thread. **Verified (2026-11-29, live FREE):**
+  a worker thread logged on with `-failovercallback` and a connect descriptor with
+  `(FAILOVER_MODE=(TYPE=SELECT)(METHOD=BASIC)(RETRIES=10)(DELAY=1))` (the server then shows `SELECT BASIC NO` in
+  `v$session.failover_type/method/failed_over`), fetched part of a 500,000-row query, and the main thread ran
+  `alter system disconnect session 'sid,serial#' immediate`. The callback was called for `OCI_FO_BEGIN` (8) and
+  `OCI_FO_ABORT` (2), and `thread::id` in it equalled the worker's own thread, not the main thread, so no hand-off is
+  needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
+  `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
+  first, and a result set bigger than the client's prefetch so the next fetch has to call the server
+- [ ] **TAF did not complete on the single-instance Free database:** the failover began and then aborted
+  (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, no `OCI_FO_END`), and the fetch failed with `ORA-03113`. `callback_fn` ignores
+  what the Tcl procedure returns and always returns 0; for `OCI_FO_ERROR` the client needs `OCI_FO_RETRY` (25410) to
+  retry, so a script cannot ask for one. Find out why the failover aborts (the same attempt on a RAC or a service
+  with failover configured on the server would tell), then pass the procedure's integer result back to OCI, add
+  `OCI_FO_RETRY` to `::oratcl::codes`, document the callback's arguments (`handle type event`), and add a test.
+  Candidate for Story 22
 - [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
   through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
   the getter already did. The one remaining difference: a change another thread made after this interpreter
   was created is not seen, which only matters for a program that edits `NLS_LANG` from several threads
 - [ ] Run the threaded test under ThreadSanitizer with a newer compiler, and the full suite under Helgrind or
-  DRD (the Oracle client is noisy there and needs a suppression file). Related to the ASan/UBSan item in Story 23
+  DRD (the Oracle client is noisy there and needs a suppression file). Related to the ASan/UBSan item in Story 23.
+  ThreadSanitizer does not run under WSL2 with GCC 11, so use a Linux VM (or a machine with GCC 13+ or
+  clang 17+, whose runtime copes with the kernel's address randomization): build Tcl 9 and the `Thread` package
+  from source (also with `-fsanitize=thread`, or the report is mostly Tcl's own noise), then
+  `./configure --with-tcl=... --with-oracle-directory=... CFLAGS='-g -O1 -fsanitize=thread'
+  LDFLAGS='-fsanitize=thread'`, `make`, and run `ORA_TEST_THREADS=8 make test` with `TSAN_OPTIONS=second_deadlock_stack=1`
+  against the live database. Expect reports only from Tcl and Oracle's library; any report in `generic/*.c` is ours
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) (5.0.2)
 
