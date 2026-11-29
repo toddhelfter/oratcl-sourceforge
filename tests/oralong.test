@@ -277,6 +277,179 @@ namespace eval ::tcl::test::oralong {
 		-result {1}
 	}
 
+	# helper: a logon and statement for the tests below, in the array named arrName
+	proc long_open {arrName {psize {}}} {
+		upvar $arrName a
+		set a(lda) [oralogon $::ora_constr]
+		set a(stm) [oraopen $a(lda)]
+		if {$psize ne {}} {
+			oraconfig $a(stm) longpsize $psize
+		}
+	}
+
+	proc long_close {arrName} {
+		upvar $arrName a
+		oraclose $a(stm)
+		oralogoff $a(lda)
+		array unset a
+	}
+
+	::tcltest::test oralong-8.0 {oralong alloc: a rowid with SQL in it is refused} {
+		-constraints testoralong
+		-setup {long_open t80}
+		-body {
+			oralong alloc $t80(stm) -table oratcl_long -column long_fld \
+				-rowid "$rowid1' or '1'='1"
+		}
+		-cleanup {long_close t80}
+		-returnCodes {1}
+		-result {oralong alloc: invalid rowid value.}
+	}
+
+	::tcltest::test oralong-8.1 {oralong alloc: a table name with a comment in it is refused} {
+		-constraints testoralong
+		-setup {long_open t81}
+		-body {
+			oralong alloc $t81(stm) -table "oratcl_long/**/" -column long_fld -rowid $rowid1
+		}
+		-cleanup {long_close t81}
+		-returnCodes {1}
+		-result {oralong alloc: invalid table value, use a table name or an owner.table name.}
+	}
+
+	::tcltest::test oralong-8.2 {oralong: LONG round trip across piece boundaries, empty value included} {
+		-constraints testoralong
+		-setup {long_open t82 10}
+		-body {
+			set res {}
+			set lng [oralong alloc $t82(stm) -table oratcl_long -column long_fld -rowid $rowid1]
+			foreach n {0 1 9 10 11 19 20 21 95} {
+				set t82(data) [string repeat x $n]
+				oralong write $lng -datavariable t82(data)
+				set t82(out) unset
+				oralong read $lng -datavariable t82(out)
+				if {$t82(out) ne $t82(data)} {lappend res $n}
+			}
+			oralong free $lng
+			set res
+		}
+		-cleanup {long_close t82}
+		-result {}
+	}
+
+	::tcltest::test oralong-8.3 {oralong: LONG RAW round trip across piece boundaries} {
+		-constraints testoralong
+		-setup {long_open t83 10}
+		-body {
+			set res {}
+			set lng [oralong alloc $t83(stm) -table oratcl_longraw -column long_fld -rowid $rowid3]
+			foreach n {1 9 10 11 20 21 95} {
+				set t83(data) [binary format c* [lrepeat $n 65]]
+				oralong write $lng -datavariable t83(data)
+				oralong read $lng -datavariable t83(out)
+				if {$t83(out) ne $t83(data)} {lappend res $n}
+			}
+			oralong free $lng
+			set res
+		}
+		-cleanup {long_close t83}
+		-result {}
+	}
+
+	::tcltest::test oralong-8.4 {oralong read: a successful read leaves no error text in oramsg} {
+		-constraints testoralong
+		-setup {
+			long_open t84 10
+			set t84(data) [string repeat x 55]
+			set t84(lng) [oralong alloc $t84(stm) -table oratcl_long -column long_fld -rowid $rowid1]
+			oralong write $t84(lng) -datavariable t84(data)
+		}
+		-body {
+			oralong read $t84(lng) -datavariable t84(out)
+			oramsg $t84(stm) error
+		}
+		-cleanup {
+			oralong free $t84(lng)
+			long_close t84
+		}
+		-result {}
+	}
+
+	::tcltest::test oralong-8.5 {oralong read and write: a row that does not exist is an error} {
+		-constraints testoralong
+		-setup {
+			long_open t85
+			orasql $t85(stm) {insert into oratcl_long (long_key) values ('gone')}
+			oraparse $t85(stm) {select rowid from oratcl_long where long_key = 'gone'}
+			oraexec $t85(stm)
+			orafetch $t85(stm) -datavariable t85(rid)
+			set t85(lng) [oralong alloc $t85(stm) -table oratcl_long -column long_fld -rowid $t85(rid)]
+			orasql $t85(stm) {delete from oratcl_long where long_key = 'gone'}
+			set t85(data) abc
+		}
+		-body {
+			list [catch {oralong read $t85(lng) -datavariable t85(out)} m1] \
+			     [string match {*oralong read:*no row found for that rowid*} $m1] \
+			     [catch {oralong write $t85(lng) -datavariable t85(data)} m2] \
+			     [string match {oralong write: *} $m2]
+		}
+		-cleanup {
+			oralong free $t85(lng)
+			oraroll $t85(lda)
+			long_close t85
+		}
+		-result {1 1 1 1}
+	}
+
+	::tcltest::test oralong-8.6 {oralong read: the real error is reported, not a handle error} {
+		-constraints testoralong
+		-setup {
+			long_open t86 0
+			set t86(lng) [oralong alloc $t86(stm) -table oratcl_long -column long_fld -rowid $rowid1]
+		}
+		-body {
+			catch {oralong read $t86(lng) -datavariable t86(out)} msg
+			list [string match {*longpsize must be at least 1*} $msg] [string match {*not valid*} $msg]
+		}
+		-cleanup {
+			oralong free $t86(lng)
+			long_close t86
+		}
+		-result {1 0}
+	}
+
+	::tcltest::test oralong-8.7 {oralong: -datavariable is required and unknown options are errors} {
+		-constraints testoralong
+		-setup {
+			long_open t87
+			set t87(lng) [oralong alloc $t87(stm) -table oratcl_long -column long_fld -rowid $rowid1]
+		}
+		-body {
+			catch {oralong read $t87(lng)} m1
+			catch {oralong read $t87(lng) -bogus 1 -datavariable t87(out)} m2
+			list [string match {*oralong read: -datavariable is required.*} $m1] \
+			     [string match {*oralong: unknown option '-bogus'.*} $m2]
+		}
+		-cleanup {
+			oralong free $t87(lng)
+			long_close t87
+		}
+		-result {1 1}
+	}
+
+	::tcltest::test oralong-8.8 {longread and longwrite: arguments are checked} {
+		-constraints testoralong
+		-setup {long_open t88}
+		-body {
+			list [catch {::oratcl::longread $t88(stm)} m1] $m1 \
+			     [catch {::oratcl::longread $t88(stm) {select 1 from dual} v nolong} m2] $m2 \
+			     [catch {::oratcl::longwrite $t88(stm) {update oratcl_long set long_fld = :lng} no_such_var long} m3] \
+			     [string match {*no such variable*} $m3]
+		}
+		-cleanup {long_close t88}
+		-result {1 {wrong # args: should be "::oratcl::longread stm_handle sql_str datavariable data_type"} 1 {::oratcl::longread: data_type 'nolong' must be long or longraw} 1 1}
+	}
+
 	long_final
 
 	cleanupTests

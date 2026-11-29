@@ -689,7 +689,13 @@ Create and return a LONG handle that refers to the LONG specified by
 (\fI$table\fR, \fI$column\fR, \fI$rowid\fR).  \fIstatement\-handle\fR
 must be a statement handle previously created with \fBoraopen\fR and
 will be used implicitly by the other \fBoralong\fR sub-commands that
-operate on this LONG.
+operate on this LONG.  \fI$rowid\fR must be a ROWID as Oracle returns it (letters,
+digits, + and /), and \fI$table\fR a plain table name, a double-quoted name,
+or either of those qualified as \fIowner.name\fR.  Anything else is an error.
+The options of every sub-command are checked: an option that the sub-command
+does not know is an error, and \fI-datavariable\fR is required for
+\fBread\fR and \fBwrite\fR.  An empty LONG (a NULL value) reads as the empty
+string, and a read or write of a row that does not exist is an error.
 .RE
 .sp
 .TP

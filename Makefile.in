@@ -248,7 +248,8 @@ test: binaries libraries
 LINT_FILES = generic/oraautocom.c generic/orabind.c generic/orabindexec.c generic/orabreak.c \
   generic/oraclose.c generic/oracommit.c generic/oraconfig.c generic/oradesc.c \
   generic/oraexec.c generic/orafetch.c generic/orainfo.c generic/oralob2.c \
-  generic/oralogoff.c generic/oralogon.c generic/oramsg.c generic/oraopen.c generic/oraparse.c \
+  generic/oralogoff.c generic/oralogon.c generic/oralong.c generic/oramsg.c generic/oraopen.c \
+  generic/oraparse.c \
   generic/oraplexec.c generic/oraroll.c generic/orasql.c
 
 lint:
