@@ -577,6 +577,16 @@ produces; a SQL string built with `%s` from a script argument (`oralob.c`, `oral
 anything using `snprintf` into SQL); the result of `Tcl_ObjSetVar2`/`Tcl_SetVar2Ex` ignored,
 or a `Tcl_NewStringObj` name passed to it and never released.
 
+Found in `oradesc.c` (analyzers again found nothing; the existing 12 tests passed): `oradesc $lda` with no
+table name crashed Tcl (`objv[2]` read when `objc` is 2; the check was `objc < 2`); two synonyms pointing at each
+other looped forever (`while (ora_rc == 4043)`, now capped at 32 hops, then ORA-01775); the synonym target was
+rebuilt unquoted, so a mixed-case target was folded to upper case and not found; a synonym of a view did not work
+(the synonym branch only tried `OCI_PTYPE_TABLE` afterwards); `oramsg` after `oradesc` concatenated the message of
+every failed lookup (`Tcl_DStringInit` on a string that holds memory, then appends); the column type-name DString
+was never freed. Fixed, with 12 new tests. Not a bug, checked: the column descriptors do not leak (RSS flat over
+8000 describes of a 100-column table). **Also look for:** `objc` checked with `<` when the code indexes
+`objv[n]`; a retry loop whose exit depends on the database eventually answering differently.
+
 - [ ] `oralob.c` builds anonymous **PL/SQL blocks** from `-table` and `-column` with `%s`
   (`generic/oralob.c`, the `declare lob_loc ...; begin select %s into lob_loc from %s ...`
   templates), so an injected value runs arbitrary PL/SQL, not just a SELECT. Validate both
@@ -602,7 +612,7 @@ or a `Tcl_NewStringObj` name passed to it and never released.
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **17 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **18 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -621,7 +631,7 @@ or a `Tcl_NewStringObj` name passed to it and never released.
   - [x] `orafetch.c` (246)
   - [x] `oraexec.c` (356)
   - [x] `oralob2.c` (376)
-  - [ ] `oradesc.c` (465)
+  - [x] `oradesc.c` (465)
   - [ ] `orabind.c` (534)
   - [ ] `oralob.c` (844)
   - [ ] `orainfo.c` (890)
