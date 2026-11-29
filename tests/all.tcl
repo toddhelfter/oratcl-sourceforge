@@ -27,6 +27,7 @@ set testlist [list \
 		oradesc.test \
 		oracommit.test \
 		oralob.test \
+		oralob2.test \
 		oralong.test \
 		slaveinterps.test \
 		orasql.test \

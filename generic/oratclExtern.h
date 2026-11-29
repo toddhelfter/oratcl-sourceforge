@@ -18,6 +18,7 @@ extern void	  Oratcl_ErrorMsg(Tcl_Interp *interp,
 				  const char *msg0,
 				  Tcl_Obj *obj1,
 				  const char *msg1);
+extern int	  Oratcl_IsSqlName(const char *s, int maxParts);
 extern void	  Oratcl_Checkerr(Tcl_Interp *interp,
 				  OCIError *errhp,
 				  sword rc,
