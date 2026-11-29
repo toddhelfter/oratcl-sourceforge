@@ -3,7 +3,7 @@
  *
  * Oracle interface to Tcl
  *
- * Copyright 2017 Todd M. Helfter
+ * Copyright 2017-2026 Todd M. Helfter
  *
  * See the file "license.terms" for information on usage and redistribution
  * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
@@ -17,6 +17,20 @@
 #include "oratclExtern.h"
 
 sb4 callback_fn(dvoid *, dvoid *, dvoid *, ub4, ub4);
+
+/*
+ * Zero a buffer in a way the optimizer cannot drop. A plain memset() right
+ * before ckfree() is removed at -O2, which left credentials in freed memory.
+ */
+static void
+Oratcl_Scrub(void *buf, size_t len)
+{
+    volatile unsigned char *p = (volatile unsigned char *) buf;
+
+    while (len--) {
+        *p++ = 0;
+    }
+}
 
 /*
  *----------------------------------------------------------------------
@@ -73,7 +87,8 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     ub4 oci_conn = OCI_DEFAULT;
     ub4 envmode;
 
-    char *p = NULL;
+    Tcl_Obj *focbProc = NULL;
+    const char *opt;
     char buf[25];
 
     if (objc < 2) {
@@ -90,7 +105,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
 
     /* generate an lda name and put it in the hash table. */
     OratclStatePtr->logid++;
-    sprintf(buf, "%s%d", OraHandlePrefix, OratclStatePtr->logid);
+    (void) snprintf(buf, sizeof(buf), "%s%d", OraHandlePrefix, OratclStatePtr->logid);
     logHashPtr = Tcl_CreateHashEntry(OratclStatePtr->logHash, buf, &new);
 
     LogPtr->envhp = NULL;
@@ -102,6 +117,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     LogPtr->async = 0;
     LogPtr->ora_rc = OCI_SUCCESS;
     LogPtr->failovercallback = NULL;
+    LogPtr->interp = NULL;
     Tcl_DStringInit(&LogPtr->ora_err);
     LogPtr->logid = OratclStatePtr->logid;
 
@@ -153,20 +169,37 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     }
 
     /*
-     * check for AS SYDBA | AS SYSOPER | AS SYSASM
+     * check for options: AS SYSDBA | SYSOPER | SYSASM, -async and
+     * -failovercallback <procname>. They are all validated here, before any
+     * OCI call, so a bad option cannot leave a half-open connection behind.
      */
     for (i = 2; i < objc; i++) {
+        opt = Tcl_GetString(objv[i]);
 
-        if (0 == strcasecmp(Tcl_GetString(objv[i]), "-sysdba")) {
+        if (0 == strcasecmp(opt, "-sysdba")) {
             oci_conn = OCI_SYSDBA;
         }
 
-        if (0 == strcasecmp(Tcl_GetString(objv[i]), "-sysoper")) {
+        if (0 == strcasecmp(opt, "-sysoper")) {
             oci_conn = OCI_SYSOPER;
         }
 
-        if (0 == strcasecmp(Tcl_GetString(objv[i]), "-sysasm")) {
+        if (0 == strcasecmp(opt, "-sysasm")) {
             oci_conn = OCI_SYSASM;
+        }
+
+        if (0 == strcmp(opt, "-async")) {
+            LogPtr->async = 1;
+        }
+
+        if (0 == strcmp(opt, "-failovercallback")) {
+            if (i + 1 >= objc) {
+                Oratcl_ErrorMsg(interp, objv[0], ": -failovercallback requires a procedure name",
+                                (Tcl_Obj *) NULL, (char *) NULL);
+                tcl_return = TCL_ERROR;
+                goto common_exit;
+            }
+            focbProc = objv[++i];
         }
     }
 
@@ -206,14 +239,14 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
      * Attach to Server
      */
 
-    rc =
-        OCI_ServerAttach(LogPtr->srvhp, LogPtr->errhp, (text *) ora_conn, ora_connlen, OCI_DEFAULT);
+    rc = OCI_ServerAttach(LogPtr->srvhp, LogPtr->errhp, (text *) ora_conn, (sb4) ora_connlen,
+                          OCI_DEFAULT);
 
     if (rc != OCI_SUCCESS) {
-        attached = 1;
         tcl_return = TCL_ERROR;
         goto common_exit;
     }
+    attached = 1;
 
     /*
      * set attribute server context in the service context
@@ -285,44 +318,31 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
         goto common_exit;
     }
 
-    /* check for options and deprecated keywords */
-    for (i = 2; i < objc; i++) {
+    if (focbProc != NULL) {
+        Tcl_Obj *cbListObj;
+        char *cbStr;
+        Tcl_Size cbLen;
 
-        if (0 == strcmp(Tcl_GetString(objv[2]), "-async")) {
-            LogPtr->async = 1;
-        }
+        /* store as proper Tcl list: {procname handle} */
+        cbListObj = Tcl_NewListObj(0, NULL);
+        Tcl_ListObjAppendElement(interp, cbListObj, focbProc);
+        Tcl_ListObjAppendElement(interp, cbListObj, Tcl_NewStringObj(buf, -1));
+        Tcl_IncrRefCount(cbListObj);
+        cbStr = Tcl_GetStringFromObj(cbListObj, &cbLen);
+        LogPtr->failovercallback = ckalloc(cbLen + 1);
+        memcpy(LogPtr->failovercallback, cbStr, cbLen + 1);
+        Tcl_DecrRefCount(cbListObj);
+        LogPtr->interp = interp;
+        failover.fo_ctx = (dvoid *) LogPtr;
+        failover.callback_function = &callback_fn;
 
-        if (0 == strcmp(Tcl_GetString(objv[2]), "-failovercallback")) {
-            if (objc > i) {
-                Tcl_Obj *cbListObj;
-                char *cbStr;
-                Tcl_Size cbLen;
+        /* OCI callback registration */
+        rc = OCI_AttrSet(LogPtr->srvhp, (ub4) OCI_HTYPE_SERVER, (dvoid *) &failover, (ub4) 0,
+                         (ub4) OCI_ATTR_FOCBK, LogPtr->errhp);
 
-                i++;
-                p = Tcl_GetStringFromObj(objv[i], NULL);
-
-                /* store as proper Tcl list: {procname handle} */
-                cbListObj = Tcl_NewListObj(0, NULL);
-                Tcl_ListObjAppendElement(interp, cbListObj, Tcl_NewStringObj(p, -1));
-                Tcl_ListObjAppendElement(interp, cbListObj, Tcl_NewStringObj(buf, -1));
-                Tcl_IncrRefCount(cbListObj);
-                cbStr = Tcl_GetStringFromObj(cbListObj, &cbLen);
-                LogPtr->failovercallback = ckalloc(cbLen + 1);
-                memcpy(LogPtr->failovercallback, cbStr, cbLen + 1);
-                Tcl_DecrRefCount(cbListObj);
-                LogPtr->interp = interp;
-                failover.fo_ctx = (dvoid *) LogPtr;
-                failover.callback_function = &callback_fn;
-
-                /* OCI callback registration */
-                rc = OCI_AttrSet(LogPtr->srvhp, (ub4) OCI_HTYPE_SERVER, (dvoid *) &failover,
-                                 (ub4) 0, (ub4) OCI_ATTR_FOCBK, LogPtr->errhp);
-
-                if (rc != OCI_SUCCESS) {
-                    tcl_return = TCL_ERROR;
-                    goto common_exit;
-                }
-            }
+        if (rc != OCI_SUCCESS) {
+            tcl_return = TCL_ERROR;
+            goto common_exit;
         }
     }
 
@@ -366,8 +386,10 @@ common_exit:
         }
     }
 
-    memset(cpy_str, 0, con_len);
-    ckfree(cpy_str);
+    if (cpy_str != NULL) {
+        Oratcl_Scrub(cpy_str, (size_t) con_len);
+        ckfree(cpy_str);
+    }
 
     return tcl_return;
 }
@@ -386,6 +408,10 @@ callback_fn(dvoid *svchp, dvoid *envhp, dvoid *fo_ctx, ub4 fo_type, ub4 fo_event
     Tcl_Obj *cmdObj;
 
     OratclLogs *LogPtr = (OratclLogs *) fo_ctx;
+
+    /* required by the OCI callback signature, not needed here */
+    (void) svchp;
+    (void) envhp;
 
     /*
      * Build the command as a Tcl list: {procname handle fo_type fo_event}

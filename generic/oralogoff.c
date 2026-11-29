@@ -3,7 +3,7 @@
  *
  * Oracle interface to Tcl
  *
- * Copyright 2017 Todd M. Helfter
+ * Copyright 2017-2026 Todd M. Helfter
  *
  * See the file "license.terms" for information on usage and redistribution
  * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
@@ -56,7 +56,7 @@ Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
-    Tcl_DStringInit(&LogPtr->ora_err);
+    Tcl_DStringSetLength(&LogPtr->ora_err, 0);
 
     /* close the open statement handles for this connection */
     stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);

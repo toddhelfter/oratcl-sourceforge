@@ -945,6 +945,7 @@ Oratcl_LogFree(OratclLogs *LogPtr)
 			LogPtr->failovercallback = NULL;
 		}
 
+		Tcl_DStringFree(&LogPtr->ora_err);
 		ckfree((char *) LogPtr);
 	}
 }
