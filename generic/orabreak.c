@@ -10,7 +10,6 @@
  *
  */
 
-
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
@@ -23,7 +22,7 @@
  *    usage: ::oratcl::orabreak stm_handle
  *
  *    results:
- *	return code from OCIBreak or OCIReset
+ *    return code from OCIBreak or OCIReset
  *      TCL_OK - handle is reset
  *      TCL_ERROR - wrong # args, or handle not opened,  OCI error
  *----------------------------------------------------------------------
@@ -32,76 +31,55 @@
 int
 Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
 {
-	OratclState	*OratclStatePtr = (OratclState *) clientData;
-	Tcl_HashEntry	*stmHashPtr;
-	OratclStms	*StmPtr;
-	OratclLogs	*LogPtr;
+    OratclState *OratclStatePtr = (OratclState *) clientData;
+    Tcl_HashEntry *stmHashPtr;
+    OratclStms *StmPtr;
+    OratclLogs *LogPtr;
 
-	sword		rc;
+    sword rc;
 
-	int		tcl_return = TCL_OK;
+    int tcl_return = TCL_OK;
 
-	if (objc < 2) {
-		Tcl_WrongNumArgs(interp,
-				 objc,
-				 objv,
-				 "stm_handle");
-		return TCL_ERROR;
-	}
+    if (objc < 2) {
+        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle");
+        return TCL_ERROR;
+    }
 
-	stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash,
-				       Tcl_GetStringFromObj(objv[1], NULL));
+    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
 
-	if (stmHashPtr == NULL) {
-		Oratcl_ErrorMsg(interp,
-				objv[0],
-				": handle ",
-				objv[1],
-				" not open");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
-	}
+    if (stmHashPtr == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
 
-	StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-	LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+    StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+    LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
-	StmPtr->ora_rc  = 0;
-	Tcl_DStringInit(&StmPtr->ora_err);
+    StmPtr->ora_rc = 0;
+    Tcl_DStringInit(&StmPtr->ora_err);
 
-	if (LogPtr->async == 1) {
-		rc = OCI_Break((dvoid *) LogPtr->srvhp,
-			       LogPtr->errhp);
+    if (LogPtr->async == 1) {
+        rc = OCI_Break((dvoid *) LogPtr->srvhp, LogPtr->errhp);
 
-		if (rc != OCI_SUCCESS) {
-			Oratcl_Checkerr(interp,
-					LogPtr->errhp,
-					rc,
-					1,
-					&StmPtr->ora_rc,
-					&StmPtr->ora_err);
-			tcl_return = TCL_ERROR;
-			goto common_exit;
-		}
+        if (rc != OCI_SUCCESS) {
+            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+            tcl_return = TCL_ERROR;
+            goto common_exit;
+        }
 
-		rc = OCI_Reset((dvoid *) LogPtr->srvhp,
-			       LogPtr->errhp);
+        rc = OCI_Reset((dvoid *) LogPtr->srvhp, LogPtr->errhp);
 
-		if (rc != OCI_SUCCESS) {
-			Oratcl_Checkerr(interp,
-					LogPtr->errhp,
-					rc,
-					1,
-					&StmPtr->ora_rc,
-					&StmPtr->ora_err);
-			tcl_return = TCL_ERROR;
-			goto common_exit;
-		}
+        if (rc != OCI_SUCCESS) {
+            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+            tcl_return = TCL_ERROR;
+            goto common_exit;
+        }
+    }
 
-	}
-
-	Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
+    Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
 
 common_exit:
 
-	return tcl_return;
+    return tcl_return;
 }
