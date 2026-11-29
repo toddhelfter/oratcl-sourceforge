@@ -482,8 +482,8 @@ the remaining files, plus a few follow-ups.
 **Standards now in the tree** (files are converted one at a time, as they're touched):
 `.clang-format` (4 spaces, no tabs, Linux braces, 100 columns), `.clang-tidy` (the checks
 and why some are disabled), and `make lint`, which runs clang-format, `gcc -Wall -Wextra
--Wshadow`, cppcheck and clang-tidy over `LINT_FILES` in `Makefile.in`. Currently
-conforming: `generic/oraconfig.c`, `generic/oralogon.c`, `generic/oralogoff.c`. A
+-Wshadow`, cppcheck and clang-tidy over `LINT_FILES` in `Makefile.in`. The files
+converted so far are ticked in the checklist below. A
 formatting-only change should be its own commit, verified by comparing the compiled
 machine code (`objdump -d`, gcc -O2, with and without `TCL_THREADS`) before and after.
 
@@ -495,8 +495,33 @@ binaries never scrubbed it; the `attached` flag was inverted so a failed logon a
 good attach (e.g. a wrong password) skipped `OCI_ServerDetach`; `memset(NULL, ...)` on the
 no-argument path; the logon's `ora_err` buffer was never freed.
 
-- [ ] Convert the remaining `generic/*.c` files to the project style one at a time (format
-  in its own commit, then fix what `make lint` reports) and add each to `LINT_FILES`
+- [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
+  own commit, then fix what `make lint` reports). A file is done when it is formatted,
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **3 of 23
+  done.** Remaining files are listed smallest first (line counts in parentheses):
+  - [x] `oraconfig.c` (265)
+  - [x] `oralogoff.c` (92)
+  - [x] `oralogon.c` (445)
+  - [ ] `oraclose.c` (69)
+  - [ ] `oraautocom.c` (70)
+  - [ ] `oracommit.c` (82)
+  - [ ] `oraroll.c` (82)
+  - [ ] `oraplexec.c` (92)
+  - [ ] `orabreak.c` (107)
+  - [ ] `orasql.c` (118)
+  - [ ] `orabindexec.c` (119)
+  - [ ] `oraopen.c` (155)
+  - [ ] `oraparse.c` (181)
+  - [ ] `oramsg.c` (190)
+  - [ ] `orafetch.c` (246)
+  - [ ] `oraexec.c` (356)
+  - [ ] `oralob2.c` (376)
+  - [ ] `oradesc.c` (465)
+  - [ ] `orabind.c` (534)
+  - [ ] `oralob.c` (844)
+  - [ ] `orainfo.c` (890)
+  - [ ] `oralong.c` (903)
+  - [ ] `oratcl.c` (1767; has a one-line `Oratcl_LogFree` fix but is not converted)
 - [ ] Compiler warnings: the three conforming files are clean under `-Wall -Wextra`; once
   the rest are, change `CFLAGS_WARNING` in `Makefile.in` from `-Wall` to `-Wall -Wextra`
 - [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
