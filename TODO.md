@@ -496,17 +496,29 @@ binaries never scrubbed it; the `attached` flag was inverted so a failed logon a
 good attach (e.g. a wrong password) skipped `OCI_ServerDetach`; `memset(NULL, ...)` on the
 no-argument path; the logon's `ora_err` buffer was never freed.
 
+Found in `oraclose.c`/`oraautocom.c`/`oracommit.c`/`oraroll.c` by reading them (the analyzers
+reported nothing): `oraautocom` ignored the result of `Tcl_GetBooleanFromObj`, so a bad value
+such as `onn` stored an uninitialized `int` as the logon's autocommit setting and returned
+success; its usage error echoed the handle; `oracommit` and `oraroll` re-initialized
+`ora_err` without freeing it. **Check each remaining file for the same patterns**, since
+`make lint` does not catch them: an ignored `Tcl_Get*FromObj` result; `Tcl_WrongNumArgs(interp,
+objc, ...)` (the second argument should be the number of leading words to echo, normally 1;
+found in `oradesc.c`, `orainfo.c`, `oramsg.c`, `oraopen.c`, `oraparse.c`, `oratcl.c`); and
+`Tcl_DStringInit` on a buffer that may already hold memory (should be `Tcl_DStringSetLength(...,
+0)`; the call right after allocating the struct is fine; candidates are in `orabind.c`,
+`orabreak.c`, `oradesc.c`, `oraexec.c`, `orafetch.c`, `orainfo.c`, `oralong.c`, `oraparse.c`).
+
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **3 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **7 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
   - [x] `oralogon.c` (445)
-  - [ ] `oraclose.c` (69)
-  - [ ] `oraautocom.c` (70)
-  - [ ] `oracommit.c` (82)
-  - [ ] `oraroll.c` (82)
+  - [x] `oraclose.c` (69)
+  - [x] `oraautocom.c` (70)
+  - [x] `oracommit.c` (82)
+  - [x] `oraroll.c` (82)
   - [ ] `oraplexec.c` (92)
   - [ ] `orabreak.c` (107)
   - [ ] `orasql.c` (118)

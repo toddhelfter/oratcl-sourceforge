@@ -38,7 +38,7 @@ Oratcl_Autocom(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
     int tcl_return = TCL_OK;
 
     if (objc < 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle on|off");
+        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle on|off");
         tcl_return = TCL_ERROR;
         goto common_exit;
     }
@@ -53,7 +53,10 @@ Oratcl_Autocom(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CON
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
 
-    Tcl_GetBooleanFromObj(interp, objv[2], &boolval);
+    if (Tcl_GetBooleanFromObj(interp, objv[2], &boolval) != TCL_OK) {
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
     LogPtr->autocom = boolval;
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(boolval));

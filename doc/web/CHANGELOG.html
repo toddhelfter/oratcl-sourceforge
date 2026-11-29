@@ -67,6 +67,7 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* `oralogon` fixes: options after the first are now recognized (`-async`, `-failovercallback`), the password
 	  copy is actually scrubbed from memory (the previous scrub was removed by the optimizer), and a failed logon
 	  now always detaches from the server
+	* `oraautocom` now rejects an invalid value instead of storing an undefined one as the autocommit setting
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

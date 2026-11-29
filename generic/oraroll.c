@@ -37,7 +37,7 @@ Oratcl_Roll(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle");
+        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle");
         tcl_return = TCL_ERROR;
         goto common_exit;
     }
@@ -51,7 +51,7 @@ Oratcl_Roll(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
-    Tcl_DStringInit(&LogPtr->ora_err);
+    Tcl_DStringSetLength(&LogPtr->ora_err, 0);
 
     rc = OCI_TransRollback((dvoid *) LogPtr->svchp, (dvoid *) LogPtr->errhp, (ub4) OCI_DEFAULT);
 

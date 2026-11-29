@@ -36,7 +36,7 @@ Oratcl_Close(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle");
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle");
         tcl_return = TCL_ERROR;
         goto common_exit;
     }

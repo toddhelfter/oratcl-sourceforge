@@ -85,6 +85,31 @@ namespace eval ::oratest::oracommit {
 	  set res 
 	} {changed4}
 
+	test oracommit-2.1 {oraautocom: no arguments names only the command in the usage message} {
+	  catch {oraautocom $tst1_lda} res
+	  set res
+	} {wrong # args: should be "oraautocom lda_handle on|off"}
+
+	test oracommit-2.2 {oraautocom: an invalid value is an error and leaves the setting alone} {
+	  oraautocom $tst1_lda true
+	  set res [list [catch {oraautocom $tst1_lda onn} err] $err]
+	  oraautocom $tst1_lda false
+	  set res
+	} {1 {expected boolean value but got "onn"}}
+
+	test oracommit-2.3 {oraautocom: the setting belongs to one logon, not to all of them} {
+	  oraautocom $tst1_lda true
+	  oraparse $tst1_cur {update oratcl___tests set v_varchar2 = 'changed5' where v_number = 0}
+	  oraexec $tst1_cur
+	  oraparse $tst2_cur {update oratcl___tests set v_varchar2 = 'changed6' where v_number = 0}
+	  oraexec $tst2_cur
+	  oraroll $tst2_lda
+	  oraparse $tst1_cur {select v_varchar2 from oratcl___tests where v_number = 0}
+	  oraexec $tst1_cur
+	  orafetch $tst1_cur -datavariable res
+	  oraautocom $tst1_lda false
+	  set res
+	} {changed5}
 	oraclose $tst1_cur
 	oralogoff $tst1_lda
 	oraclose $tst2_cur
