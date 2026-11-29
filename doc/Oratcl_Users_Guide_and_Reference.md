@@ -1664,7 +1664,7 @@ oraclose $cur1
 oralogoff $lda
 [thelfter@dl320 chapter10]$ tclsh8.6 example10_3.tcl 
 rc = 904
-error = {ORA-00904: "C": invalid identifier}
+error = ORA-00904: "C": invalid identifier
 peo = 11
 select a,b,c from emp
            ^
@@ -1743,6 +1743,8 @@ oramsg  statement-handle all
 Invoking oramsg with the all parameter has oramsg return all values as a list of values in the following order: rc, error, rows, peo, ocicode, sqltype, arraydml. With this feature, a programmer can call oramsg once and use lindex to pull out the particular values of interest. This can be more efficient than invoking oramsg multiple times (see example10_3.tcl). The time saving is marginal in either case.
 
 Oramsg raises a TCL error if the statement-handle is invalid.
+
+Each option returns the plain value, and all returns a flat list of the seven values. Oratcl 5.0 and earlier wrapped every oramsg result in an extra one-element list, so an error message containing spaces came back in braces (for example {ORA-00904: "C": invalid identifier}) and all returned a list that contained the list of values. Scripts that unwrapped the result with lindex (for example lindex [oramsg $cur1 error] 0) need that call removed. Numeric values such as rc and rows are unchanged.
 
 ```
 [thelfter@dl320 chapter10]$ tclsh8.6

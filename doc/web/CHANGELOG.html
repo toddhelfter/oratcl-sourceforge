@@ -70,6 +70,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* `oraautocom` now rejects an invalid value instead of storing an undefined one as the autocommit setting
 	* `orabindexec` with too few arguments no longer crashes Tcl, and `orasql ... -commit` no longer replaces
 	  the Oracle error message of a failed statement with `0`
+	* **Behavior change:** `oramsg` now returns plain values. Before, every result was wrapped in a one-element list, so
+	  an error message containing spaces came back in braces and `oramsg $stm all` was a list holding the list of
+	  values. Scripts that unwrapped the result with `lindex` (for example `lindex [oramsg $stm error] 0`) must drop it
 	* `orafetch` now reports an error for `-datavariable`, `-dataarray` or `-command` given without a value
 	  instead of silently ignoring it
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests

@@ -537,12 +537,18 @@ every extra argument; `oraparse` leaked `ora_err`; stray `;;` and a heap array w
 compile-time constant. **Also look for:** a free or cleanup routine called on a struct that
 is only partly initialized, and struct fields that no constructor sets.
 
-- [ ] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
-  to the interpreter's result list instead of setting it, so `oramsg $stm error` returns the
-  message wrapped in braces whenever it contains spaces or newlines (visible as
-  `{ORA-00942: ...}`), and `oramsg $stm all` is a list inside a list. This is long-standing
-  behavior and the tests tolerate it (`tests/oramsg.test`), so changing it could break
-  scripts; decide deliberately, and document whichever behavior is kept
+- [x] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
+  to the interpreter's result list instead of setting it, so `oramsg $stm error` returned the
+  message wrapped in braces whenever it contained spaces or newlines (visible as
+  `{ORA-00942: ...}`), and `oramsg $stm all` was a list inside a list — **decided: fix it, for
+  5.0.1**. Each option now returns the plain value and `all` a flat list of seven, which is what
+  the man page always said (it also omitted `arraydml_errors` from the `all` format; fixed).
+  Numeric options are unchanged, so scripts that only test `rc` are unaffected; scripts that
+  unwrapped with `lindex` must drop that. Advantages: `string match ORA-* [oramsg $s error]`
+  works, `foreach {rc err ...} [oramsg $s all]` works, `library/oralob.tcl` error messages no
+  longer contain braces, and the workaround code in `tests/oramsg.test` is gone. Release note
+  and the migration advice are in the CHANGELOG and the man page. The affected downstream
+  users in ADOPTERS.md were not checked
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
