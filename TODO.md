@@ -749,11 +749,6 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   warnings
 - [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
   **done** (see above); both run through `make lint`
-- [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
-  lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
-- [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
-  full suite against an Oracle Free container, the same edition as the `FREE` database
-  used for 26AI validation, so tests no longer only run by hand
 - [ ] Apply the `oraconfig.c` cleanups elsewhere: `ckalloc`'d arrays whose size is known at
   compile time, hand-counted buffer sizes, copy-pasted validation blocks, and the `CONST`
   macro (`oratypes.h`) in favor of `const`. For `goto common_exit`: it is a fine C idiom
@@ -761,8 +756,6 @@ data; arithmetic on `int` sizes that are multiplied before they are widened.
   the things it releases have been acquired (`orabindexec.c` did, and crashed), and (b)
   where the label only does `return tcl_return;` (as in most of the small files) prefer a
   plain `return`
-- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
-  library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Decide whether `suppresserrorurl` should stay in `oraconfig`: it is process-wide
   (the OCI client ignores the per-environment scope), while every other option is per
   statement handle, so a handle-less, package-level setting may be a better home —
@@ -832,7 +825,7 @@ stay small and reviewable. The release that carries this work is to be decided t
   GCC 11's `libtsan` aborts with "unexpected memory mapping" on this WSL2 kernel
   (6.18, `setarch -R` does not help). It needs `sudo sysctl vm.mmap_rnd_bits=28` or a newer
   compiler. Build the library with `-fsanitize=thread` and run `tclsh` with `libtsan` preloaded.
-  Related to the ASan/UBSan item in Story 19
+  Related to the ASan/UBSan item in Story 23
 - [ ] Check the TAF failover callback (`callback_fn` in `generic/oralogon.c`): it evaluates a
   Tcl script in `LogPtr->interp` from inside an OCI call. That is only safe if OCI invokes it
   on the interpreter's own thread, which is believed but not verified; if OCI can call it
@@ -870,6 +863,8 @@ user knows to set `NLS_LANG`.
   `U+FFFD U+FFFD c` and a bound `h\u00e9llo` arrived as `h`. **Both are fixed in 5.0.1** (they now convert with
   `Tcl_UtfToChar16DString`/`Tcl_Char16ToUtfDString`, and a test round-trips `h\u00e9llo \u2603`), so the option works again; whether
   to keep it, given that it is deprecated and a UTF-8 client makes it unnecessary, is still open
+- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
+  library shouldn't write to stderr directly, route it through Tcl's channel/log API
 - [ ] Check every place that converts text on the way in or out: `orabind.c`, `orafetch.c`
   and the column buffers, `oraexec.c` (array DML passes the Tcl UTF-8 bytes unconverted),
   `oralong.c`, `oralob.c` and `oralob2.c` (`oralob2` counts CLOB characters, so it depends on
@@ -969,3 +964,26 @@ Event Queues, and Oracle as a Redis server.
 - [ ] Add a few tests that exercise 26ai-only SQL through Oratcl (`BOOLEAN`, `VECTOR`,
   `SELECT` without `FROM`, a property graph query), each skipped cleanly on an older database
   with a `testConstraint`
+
+## Story 23: Sanitizers and continuous integration
+
+Everything that checks Oratcl today is run by hand, against a live Oracle database on the
+maintainer's machine. These two items were moved here from the Story 19 follow-ups. Notes for
+whoever does them, from running the suite many times during Story 19:
+
+- The live suite needs a database and credentials, which it reads only from the environment
+  (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`); `make test` exits non-zero on a failed test, a test
+  file that fails to load, or (since 5.0.1) a leftover `oratcl___tests` table that stops the run
+  (`tests/startup.tcl`). `tests/defs.tcl` sets `NLS_LANG` to `AMERICAN_AMERICA.AL32UTF8` when it is unset
+  (see Story 21)
+- `make lint` needs no database, only `gcc`, `clang-format`, `clang-tidy` and `cppcheck`, so it can be a
+  separate, fast CI job
+- An ASan/UBSan build means compiling `generic/*.c` with `-fsanitize=address,undefined`; `tclsh` itself is
+  not instrumented, so it needs the sanitizer runtime preloaded. ThreadSanitizer cannot be run on the
+  maintainer's WSL2 kernel (Story 20), which is another reason to do this in CI
+
+- [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
+  lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
+- [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
+  full suite against an Oracle Free container, the same edition as the `FREE` database
+  used for 26AI validation, so tests no longer only run by hand
