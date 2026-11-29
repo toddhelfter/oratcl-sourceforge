@@ -31,7 +31,7 @@
  */
 
 int
-Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     int parseonly = 0;
     char *p;
@@ -44,7 +44,7 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
     char *logHashKey;
     Tcl_Obj *res_obj;
 
-    int tcl_return = TCL_OK;
+    int tcl_return;
 
     if (objc < 3) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle sql_str ?-parseonly? | ?-commit?");
@@ -66,12 +66,8 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
     }
 
     tcl_return = Oratcl_Parse(clientData, interp, objc, objv);
-    if (tcl_return != TCL_OK) {
-        goto common_exit;
-    }
-
-    if (parseonly) {
-        goto common_exit;
+    if (tcl_return != TCL_OK || parseonly) {
+        return tcl_return;
     }
 
     tcl_return = Oratcl_Exec(clientData, interp, objc, objv);
@@ -80,28 +76,25 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST o
      * Commit only a statement that executed. Committing after a failure would
      * replace the Oracle error message in the result with the commit's "0".
      */
-    if (postcommit && tcl_return == TCL_OK) {
-        stmHashPtr =
-            Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
-
-        if (stmHashPtr == NULL) {
-            Oratcl_ErrorMsg(interp, objv[0], ": stm_handle ", objv[1], " not open");
-            tcl_return = TCL_ERROR;
-            goto common_exit;
-        }
-
-        StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
-        logHashKey = Tcl_GetHashKey(OratclStatePtr->logHash, StmPtr->logHashPtr);
-
-        res_obj = Tcl_NewStringObj((char *) logHashKey, -1);
-        Tcl_IncrRefCount(res_obj);
-        commitObjv[0] = objv[0];
-        commitObjv[1] = res_obj;
-        tcl_return = Oratcl_Commit(clientData, interp, 2, commitObjv);
-        Tcl_DecrRefCount(res_obj);
+    if (!postcommit || tcl_return != TCL_OK) {
+        return tcl_return;
     }
 
-common_exit:
+    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
+    if (stmHashPtr == NULL) {
+        Oratcl_ErrorMsg(interp, objv[0], ": stm_handle ", objv[1], " not open");
+        return TCL_ERROR;
+    }
+
+    StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+    logHashKey = Tcl_GetHashKey(OratclStatePtr->logHash, StmPtr->logHashPtr);
+
+    res_obj = Tcl_NewStringObj((char *) logHashKey, -1);
+    Tcl_IncrRefCount(res_obj);
+    commitObjv[0] = objv[0];
+    commitObjv[1] = res_obj;
+    tcl_return = Oratcl_Commit(clientData, interp, 2, commitObjv);
+    Tcl_DecrRefCount(res_obj);
 
     return tcl_return;
 }

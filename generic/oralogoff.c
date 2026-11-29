@@ -29,30 +29,26 @@
  */
 
 int
-Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *logHashPtr;
     Tcl_HashEntry *stmHashPtr;
     OratclLogs *LogPtr;
-    OratclStms *StmPtr;
     Tcl_HashSearch search;
 
     sword rc;
-    int tcl_return = TCL_OK;
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "lda_handle");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle");
+        return TCL_ERROR;
     }
 
     logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (logHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": lda_handle ", objv[1], " not valid");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     LogPtr = (OratclLogs *) Tcl_GetHashValue(logHashPtr);
@@ -61,10 +57,10 @@ Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
     /* close the open statement handles for this connection */
     stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
     while (stmHashPtr != NULL) {
-        StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+        OratclStms *StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+
         if (StmPtr->logid == LogPtr->logid) {
             Oratcl_StmFree(StmPtr);
-            StmPtr = NULL;
             Tcl_DeleteHashEntry(stmHashPtr);
             stmHashPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &search);
         } else {
@@ -86,7 +82,5 @@ Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

@@ -54,25 +54,22 @@ Oratcl_ForgetRefCursor(OratclState *OratclStatePtr, const Tcl_HashEntry *stmHash
  */
 
 int
-Oratcl_Close(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Close(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
-    int tcl_return = TCL_OK;
 
     if (objc < 2) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
 
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
@@ -84,7 +81,5 @@ Oratcl_Close(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

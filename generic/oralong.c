@@ -285,8 +285,8 @@ Oralong_Init(Tcl_Interp *interp)
         fprintf(stderr, "value = %s\n", tvars_list[x].value);
 #endif
 
-        rx = Tcl_SetVar2((Tcl_Interp *) interp, (CONST char *) tvars_list[x].ns,
-                         (CONST char *) tvars_list[x].name, (CONST char *) tvars_list[x].value, 0);
+        rx = Tcl_SetVar2((Tcl_Interp *) interp, (const char *) tvars_list[x].ns,
+                         (const char *) tvars_list[x].name, (const char *) tvars_list[x].value, 0);
 
         if (rx == NULL) {
             return TCL_ERROR;
@@ -432,7 +432,7 @@ Oratcl_LongRowCount(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr,
  */
 
 int
-Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     OratclStms *StmPtr;
@@ -526,7 +526,7 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CO
         /* piece_len is updated with the bytes received, so reset it for every piece */
         piece_len = (ub4) StmPtr->longpsize;
         rc = OCI_StmtSetPieceInfo(defnp, OCI_HTYPE_DEFINE, LogPtr->errhp, (dvoid *) piece_data,
-                                  &piece_len, piece, (CONST dvoid *) 0, (ub2 *) NULL);
+                                  &piece_len, piece, (const dvoid *) 0, (ub2 *) NULL);
         if (!Oratcl_LongOk(rc)) {
             (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             goto common_exit;
@@ -589,7 +589,7 @@ common_exit:
  */
 
 int
-Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     OratclStms *StmPtr;
@@ -686,7 +686,7 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *C
         }
 
         rc = OCI_StmtSetPieceInfo((dvoid *) bindp, OCI_HTYPE_BIND, LogPtr->errhp,
-                                  (dvoid *) (pData + sent), &chunk, piece, (CONST dvoid *) 0,
+                                  (dvoid *) (pData + sent), &chunk, piece, (const dvoid *) 0,
                                   (ub2 *) 0);
         if (!Oratcl_LongOk(rc)) {
             (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
@@ -694,7 +694,7 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *C
         }
 
         rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
-                             (CONST OCISnapshot *) NULL, (OCISnapshot *) NULL, (ub4) OCI_DEFAULT);
+                             (const OCISnapshot *) NULL, (OCISnapshot *) NULL, (ub4) OCI_DEFAULT);
         if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
             (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             goto common_exit;

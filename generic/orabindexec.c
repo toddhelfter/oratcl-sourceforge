@@ -32,7 +32,7 @@
  */
 
 int
-Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
 
     int bindObjc = 0;

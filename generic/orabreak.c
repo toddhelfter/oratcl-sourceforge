@@ -29,16 +29,12 @@
  */
 
 int
-Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
     OratclLogs *LogPtr;
-
-    sword rc;
-
-    int tcl_return = TCL_OK;
 
     if (objc < 2) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle");
@@ -49,8 +45,7 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
 
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
@@ -60,26 +55,22 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
     if (LogPtr->async == 1) {
-        rc = OCI_Break((dvoid *) LogPtr->srvhp, LogPtr->errhp);
+        sword rc = OCI_Break((dvoid *) LogPtr->srvhp, LogPtr->errhp);
 
         if (rc != OCI_SUCCESS) {
             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
 
         rc = OCI_Reset((dvoid *) LogPtr->srvhp, LogPtr->errhp);
 
         if (rc != OCI_SUCCESS) {
             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
     }
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

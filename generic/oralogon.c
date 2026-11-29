@@ -53,7 +53,7 @@ Oratcl_Scrub(void *buf, size_t len)
  */
 
 int
-Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     OCIFocbkStruct failover;
@@ -92,7 +92,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
     char buf[25];
 
     if (objc < 2) {
-        Tcl_WrongNumArgs(interp, objc, objv, "connect_string ?-async?");
+        Tcl_WrongNumArgs(interp, 1, objv, "connect_string ?-async?");
         tcl_return = TCL_ERROR;
         goto common_exit;
     }
@@ -225,14 +225,14 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST
         goto common_exit;
     }
 
-    (void) OCI_HandleAlloc((CONST dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->errhp,
+    (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->errhp,
                            OCI_HTYPE_ERROR, (size_t) 0, (dvoid **) 0);
 
     /* server contexts */
-    (void) OCI_HandleAlloc((CONST dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->srvhp,
+    (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->srvhp,
                            OCI_HTYPE_SERVER, (size_t) 0, (dvoid **) 0);
 
-    (void) OCI_HandleAlloc((CONST dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->svchp,
+    (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->svchp,
                            OCI_HTYPE_SVCCTX, (size_t) 0, (dvoid **) 0);
 
     /*

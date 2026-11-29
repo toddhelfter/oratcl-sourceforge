@@ -31,7 +31,7 @@
  */
 
 int
-Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
@@ -44,9 +44,6 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
     ub4 oci_mode = OCI_DEFAULT;
     ub4 rowcnt;
     sword rc;
-    int ca = 0;
-
-    int tcl_return = TCL_OK;
 
     if (objc < 2) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-commit?");
@@ -57,8 +54,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
 
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
@@ -124,12 +120,8 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 
     if (rc == OCI_STILL_EXECUTING) {
         Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
-        if (LogPtr->async == 1) {
-            tcl_return = TCL_OK;
-        } else {
-            tcl_return = TCL_ERROR;
-        }
-        goto common_exit;
+        /* only an async logon expects the statement to still be running */
+        return LogPtr->async == 1 ? TCL_OK : TCL_ERROR;
     }
 
     if (rc != OCI_SUCCESS && StmPtr->array_dml) {
@@ -181,8 +173,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
             StmPtr->array_dml_errors = err_list;
             (void) OCI_HandleFree((dvoid *) tmp_errhp, OCI_HTYPE_ERROR);
 
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
     }
 
@@ -193,8 +184,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
         StmPtr->col_list = NULL;
         Oratcl_ColFree(StmPtr->bind_list);
         StmPtr->bind_list = NULL;
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
     Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
 
@@ -213,8 +203,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
         if (rc == OCI_ERROR || rc == OCI_INVALID_HANDLE) {
             Oratcl_ErrorMsg(interp, objv[0], ": OCIAttrGet failed", (Tcl_Obj *) NULL,
                             (char *) NULL);
-            tcl_return = TCL_ERROR;
-            goto common_exit;
+            return TCL_ERROR;
         }
 
         /* set "rows" to rpc (rows processed count) */
@@ -249,8 +238,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 #endif
                             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &RefPtr->ora_rc,
                                             &RefPtr->ora_err);
-                            tcl_return = TCL_ERROR;
-                            goto common_exit;
+                            return TCL_ERROR;
                         }
 
                         OCI_AttrGet((dvoid *) RefPtr->stmhp, (ub4) OCI_HTYPE_STMT,
@@ -260,8 +248,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
                         if (Oratcl_ColDescribe(interp, RefPtr) == -1) {
                             Oratcl_ErrorMsg(interp, objv[0], ": Oratcl_ColDescribe failed for ",
                                             (Tcl_Obj *) NULL, (char *) tmp_col->column.name);
-                            tcl_return = TCL_ERROR;
-                            goto common_exit;
+                            return TCL_ERROR;
                         }
                         RefPtr->append_cnt = 0;
                         RefPtr->fetchidx = RefPtr->fetchmem;
@@ -279,10 +266,8 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
             StmPtr->fetchidx = 0;
 
             /* set results, same as orafetch */
-            ca = Oratcl_ColAppend(interp, StmPtr, NULL, NULL, 0);
-            if (ca == -1) {
-                tcl_return = TCL_ERROR;
-                goto common_exit;
+            if (Oratcl_ColAppend(interp, StmPtr, NULL, NULL, 0) < 0) {
+                return TCL_ERROR;
             }
 
             StmPtr->fetch_end = 1;
@@ -292,7 +277,5 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
         }
     }
 
-common_exit:
-
-    return tcl_return;
+    return TCL_OK;
 }

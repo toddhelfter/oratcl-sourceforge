@@ -276,7 +276,7 @@ Oratcl_InfoNls(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *LogPtr, Tcl_Obj 
  */
 
 int
-Oratcl_Info(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Info(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     OratclLogs *LogPtr;
@@ -389,7 +389,7 @@ Oratcl_Info(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
  */
 
 int
-Oratcl_Lda_List(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Lda_List(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *logHashPtr;
@@ -426,7 +426,7 @@ Oratcl_Lda_List(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CO
  */
 
 int
-Oratcl_Stm_List(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Stm_List(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     const OratclLogs *LogPtr;
