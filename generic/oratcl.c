@@ -162,7 +162,7 @@ OCINLSNUMERICINFOGET	OCI_NlsNumericInfoGet;
  */
 
 void
-Oratcl_ErrorMsg(Tcl_Interp *interp, Tcl_Obj *obj0, char *msg0, Tcl_Obj *obj1, char *msg1)
+Oratcl_ErrorMsg(Tcl_Interp *interp, Tcl_Obj *obj0, const char *msg0, Tcl_Obj *obj1, const char *msg1)
 {
 	Tcl_Obj		*newPtr;
 

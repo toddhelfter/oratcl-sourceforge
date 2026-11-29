@@ -10,49 +10,64 @@
  *
  */
 
+#include <limits.h>
+#include <stddef.h>
 
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
 
-/*
- * Option names, in the order oraconfig lists them. The enum values index
- * this table, so the two must stay in the same order.
- */
-static const char *options[] = {"longsize",
-				"bindsize",
-				"nullvalue",
-				"fetchrows",
-				"lobpsize",
-				"longpsize",
-				"utfmode",
-				"numbsize",
-				"datesize",
-				"unicode",
-				"suppresserrorurl",
-				NULL};
+/* how an option's value is validated and stored */
+enum {
+	CFG_INT,		/* integer in [min, max], stored in an int field of OratclStms */
+	CFG_BOOL,		/* boolean, stored in an int field of OratclStms */
+	CFG_NULLVALUE,		/* Tcl_Obj owned by the statement */
+	CFG_SUPPRESSURL		/* OCI client attribute, applied process-wide */
+};
 
-enum optindex {OPT_LONG,
-	       OPT_BIND,
-	       OPT_NULL,
-	       OPT_CACHE,
-	       OPT_LOBP,
-	       OPT_LONGP,
-	       OPT_UTFMODE,
-	       OPT_NUMB,
-	       OPT_DATE,
-	       OPT_UNICODE,
-	       OPT_SUPPRESSURL,
-	       OPT_COUNT};
+typedef struct {
+	const char	*name;		/* must stay first: Tcl_GetIndexFromObjStruct reads it */
+	int		kind;
+	int		min;
+	int		max;
+	size_t		offset;		/* of the int field in OratclStms (CFG_INT, CFG_BOOL) */
+	const char	*deprecated;	/* written to stderr when the option is set true */
+} ConfigOpt;
+
+/* the options in the order oraconfig lists them; the NULL name ends the table */
+static const ConfigOpt configOpts[] = {
+	{"longsize",  CFG_INT, 0, MAX_LONG_SIZE, offsetof(OratclStms, longsize), NULL},
+	{"bindsize",  CFG_INT, 0, INT_MAX, offsetof(OratclStms, bindsize), NULL},
+	{"nullvalue", CFG_NULLVALUE, 0, 0, 0, NULL},
+	{"fetchrows", CFG_INT, 1, MAX_FETCH_ROWS, offsetof(OratclStms, fetchrows), NULL},
+	{"lobpsize",  CFG_INT, 0, MAX_LOBP_SIZE, offsetof(OratclStms, lobpsize), NULL},
+	{"longpsize", CFG_INT, 0, MAX_LONGP_SIZE, offsetof(OratclStms, longpsize), NULL},
+	{"utfmode",   CFG_BOOL, 0, 0, offsetof(OratclStms, utfmode), NULL},
+	{"numbsize",  CFG_INT, 1, MAX_NUMB_SIZE, offsetof(OratclStms, numbsize), NULL},
+	{"datesize",  CFG_INT, 1, MAX_DATE_SIZE, offsetof(OratclStms, datesize), NULL},
+	{"unicode",   CFG_BOOL, 0, 0, offsetof(OratclStms, unicode),
+	 "oraconfig: unicode option is deprecated in Oratcl 5.0+. "
+	 "Use NLS_LANG=AL32UTF8 for UTF-8 support.\n"},
+	{"suppresserrorurl", CFG_SUPPRESSURL, 0, 0, 0, NULL},
+	{NULL, 0, 0, 0, 0, NULL}
+};
+
+#define CONFIG_OPT_COUNT	((int) (sizeof(configOpts) / sizeof(configOpts[0])) - 1)
+
+static int *
+Oratcl_ConfigField(OratclStms *StmPtr, const ConfigOpt *opt)
+{
+	return (int *) ((char *) StmPtr + opt->offset);
+}
 
 /*
  * Oratcl_GetSuppressUrl --
- *    Reads OCI_ATTR_SUPPRESS_ERROR_URL from the logon's environment handle.
- *    Returns 0 when the client does not know the attribute.
+ *    Reads OCI_ATTR_SUPPRESS_ERROR_URL from the logon's environment handle
+ *    into *value. Returns 0 when the client does not know the attribute.
  */
 
 static int
-Oratcl_GetSuppressUrl(OratclLogs *LogPtr)
+Oratcl_GetSuppressUrl(OratclLogs *LogPtr, int *value)
 {
 	ub4	flag = 0;
 	sword	rc;
@@ -64,43 +79,114 @@ Oratcl_GetSuppressUrl(OratclLogs *LogPtr)
 			 (ub4) OCI_ATTR_SUPPRESS_ERROR_URL,
 			 (OCIError *) LogPtr->errhp);
 
-	return (rc == OCI_SUCCESS && flag) ? 1 : 0;
+	*value = (rc == OCI_SUCCESS && flag) ? 1 : 0;
+	return rc == OCI_SUCCESS;
 }
 
 /*
  * Oratcl_ConfigGetValue --
- *    Returns a new Tcl_Obj holding the current value of one option. Used by
- *    both the list-everything and the single-option forms of oraconfig.
+ *    Returns a new Tcl_Obj holding the current value of one option.
  */
 
 static Tcl_Obj *
-Oratcl_ConfigGetValue(OratclStms *StmPtr, OratclLogs *LogPtr, int option)
+Oratcl_ConfigGetValue(OratclStms *StmPtr, OratclLogs *LogPtr, const ConfigOpt *opt)
 {
-	switch (option) {
-	case OPT_LONG:
-		return Tcl_NewIntObj(StmPtr->longsize);
-	case OPT_BIND:
-		return Tcl_NewIntObj(StmPtr->bindsize);
-	case OPT_NULL:
+	int	flag;
+
+	switch (opt->kind) {
+	case CFG_INT:
+		return Tcl_NewIntObj(*Oratcl_ConfigField(StmPtr, opt));
+	case CFG_BOOL:
+		return Tcl_NewBooleanObj(*Oratcl_ConfigField(StmPtr, opt));
+	case CFG_NULLVALUE:
 		return Tcl_DuplicateObj(StmPtr->nullvalue);
-	case OPT_CACHE:
-		return Tcl_NewIntObj(StmPtr->fetchrows);
-	case OPT_LOBP:
-		return Tcl_NewIntObj(StmPtr->lobpsize);
-	case OPT_LONGP:
-		return Tcl_NewIntObj(StmPtr->longpsize);
-	case OPT_UTFMODE:
-		return Tcl_NewBooleanObj(StmPtr->utfmode);
-	case OPT_NUMB:
-		return Tcl_NewIntObj(StmPtr->numbsize);
-	case OPT_DATE:
-		return Tcl_NewIntObj(StmPtr->datesize);
-	case OPT_UNICODE:
-		return Tcl_NewBooleanObj(StmPtr->unicode);
-	case OPT_SUPPRESSURL:
-		return Tcl_NewBooleanObj(Oratcl_GetSuppressUrl(LogPtr));
+	case CFG_SUPPRESSURL:
+		(void) Oratcl_GetSuppressUrl(LogPtr, &flag);
+		return Tcl_NewBooleanObj(flag);
 	}
 	return Tcl_NewObj();
+}
+
+/*
+ * Oratcl_ConfigParse --
+ *    Checks that valueObj is acceptable for opt and, for integer and boolean
+ *    kinds, leaves the parsed number in *valuePtr. Nothing is modified, so a
+ *    caller can validate every option of a command before applying any.
+ */
+
+static int
+Oratcl_ConfigParse(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *LogPtr,
+		   const ConfigOpt *opt, Tcl_Obj *valueObj, int *valuePtr)
+{
+	int	current;
+
+	*valuePtr = 0;
+
+	if (opt->kind == CFG_INT) {
+		if (Tcl_GetIntFromObj(NULL, valueObj, valuePtr) != TCL_OK
+		    || *valuePtr < opt->min || *valuePtr > opt->max) {
+			Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+				"%s: option %s: expected integer between %d and %d but got \"%s\"",
+				Tcl_GetString(cmdObj), opt->name, opt->min, opt->max,
+				Tcl_GetString(valueObj)));
+			return TCL_ERROR;
+		}
+	} else if (opt->kind == CFG_BOOL || opt->kind == CFG_SUPPRESSURL) {
+		if (Tcl_GetBooleanFromObj(NULL, valueObj, valuePtr) != TCL_OK) {
+			Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+				"%s: option %s: expected boolean value but got \"%s\"",
+				Tcl_GetString(cmdObj), opt->name, Tcl_GetString(valueObj)));
+			return TCL_ERROR;
+		}
+		/* clients without the attribute never add the URL, so turning it off is a no-op */
+		if (opt->kind == CFG_SUPPRESSURL && *valuePtr
+		    && !Oratcl_GetSuppressUrl(LogPtr, &current)) {
+			Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+				"%s: option %s is not supported by this Oracle client",
+				Tcl_GetString(cmdObj), opt->name));
+			return TCL_ERROR;
+		}
+	}
+	return TCL_OK;
+}
+
+/*
+ * Oratcl_ConfigApply --
+ *    Stores a value that Oratcl_ConfigParse already accepted.
+ */
+
+static void
+Oratcl_ConfigApply(OratclStms *StmPtr, OratclLogs *LogPtr, const ConfigOpt *opt,
+		   Tcl_Obj *valueObj, int value)
+{
+	Tcl_Obj	*newObj;
+	ub4	urlflag;
+
+	switch (opt->kind) {
+	case CFG_INT:
+	case CFG_BOOL:
+		if (opt->deprecated && value) {
+			fprintf(stderr, "%s", opt->deprecated);
+		}
+		*Oratcl_ConfigField(StmPtr, opt) = value;
+		break;
+	case CFG_NULLVALUE:
+		newObj = Tcl_DuplicateObj(valueObj);
+		Tcl_IncrRefCount(newObj);
+		Tcl_DecrRefCount(StmPtr->nullvalue);
+		StmPtr->nullvalue = newObj;
+		break;
+	case CFG_SUPPRESSURL:
+		/* the OCI client applies this attribute process-wide, not per environment handle */
+		urlflag = (ub4) (value ? 1 : 0);
+		(void) OCI_AttrSet((dvoid *) LogPtr->envhp,
+				   (ub4) OCI_HTYPE_ENV,
+				   (dvoid *) &urlflag,
+				   (ub4) 0,
+				   (ub4) OCI_ATTR_SUPPRESS_ERROR_URL,
+				   (OCIError *) LogPtr->errhp);
+		break;
+	}
 }
 
 /*
@@ -108,41 +194,37 @@ Oratcl_ConfigGetValue(OratclStms *StmPtr, OratclLogs *LogPtr, int option)
  *
  * Oratcl_Config --
  *    Implements the oraconfig command:
- *    usage: oraconfig stm_handle field value
+ *    usage: oraconfig stm_handle ?optionName? ?value ?optionName value? ...?
  *
  *    results:
- *	table information
+ *	no options:    list of alternating option names and values
+ *	one option:    the current value of that option
+ *	option/value:  sets the options; every value is validated before any
+ *	               is applied, so a bad value leaves the statement unchanged
  *      TCL_OK -
  *      TCL_ERROR -
  *----------------------------------------------------------------------
  */
 
 int
-Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST objv[])
+Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
 	OratclState	*OratclStatePtr = (OratclState *) clientData;
 	Tcl_HashEntry	*stmHashPtr;
 	OratclStms	*StmPtr;
-
-	int		option;
-	int		value;
 	OratclLogs	*LogPtr;
-	ub4		urlflag;
-	int		i;
-	int		tcl_rc;
-	sword		rc;
-	Tcl_Obj		**infoObjv;
+	Tcl_Obj		*infoObjv[2 * CONFIG_OPT_COUNT];
 	int		infoObjc;
-
-	int		tcl_return = TCL_OK;
+	int		index;
+	int		value;
+	int		i;
 
 	if ((objc < 2) || (((objc % 2) == 1) && (objc != 3))) {
 		Tcl_WrongNumArgs(interp,
 				 1,
 				 objv,
 				 "stm_handle optionName value ?optionName value? ...");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
+		return TCL_ERROR;
 	}
 
 	stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash,
@@ -154,222 +236,52 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONS
 				": handle ",
 				objv[1],
 				" not open");
-		tcl_return = TCL_ERROR;
-		goto common_exit;
+		return TCL_ERROR;
 	}
 
 	StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
 	LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
 	if (objc == 2) {
-		/* return list of alternating option names and values */
-		infoObjv = (Tcl_Obj **) ckalloc (2 * OPT_COUNT * sizeof(*infoObjv));
 		infoObjc = 0;
-		for (i = 0; i < OPT_COUNT; i++) {
-			infoObjv[infoObjc++] = Tcl_NewStringObj(options[i], -1);
-			infoObjv[infoObjc++] = Oratcl_ConfigGetValue(StmPtr, LogPtr, i);
+		for (i = 0; i < CONFIG_OPT_COUNT; i++) {
+			infoObjv[infoObjc++] = Tcl_NewStringObj(configOpts[i].name, -1);
+			infoObjv[infoObjc++] = Oratcl_ConfigGetValue(StmPtr, LogPtr, &configOpts[i]);
 		}
 		Tcl_SetObjResult(interp, Tcl_NewListObj(infoObjc, infoObjv));
-		ckfree((char *) infoObjv);
-		tcl_return = TCL_OK;
-		goto common_exit;
+		return TCL_OK;
 	}
 
 	if (objc == 3) {
-		/* return current value of given option */
-		if (Tcl_GetIndexFromObj(interp,
-					objv[2],
-					(const char **)options,
-					"optionName",
-					0,
-					&option)) {
-			tcl_return = TCL_ERROR;
-			goto common_exit;
+		if (Tcl_GetIndexFromObjStruct(interp, objv[2], configOpts,
+					      sizeof(ConfigOpt), "optionName",
+					      TCL_EXACT, &index) != TCL_OK) {
+			return TCL_ERROR;
 		}
-
 		Tcl_SetObjResult(interp,
-				 Oratcl_ConfigGetValue(StmPtr, LogPtr, option));
-		tcl_return = TCL_OK;
-		goto common_exit;
+				 Oratcl_ConfigGetValue(StmPtr, LogPtr, &configOpts[index]));
+		return TCL_OK;
+	}
+
+	/* validate every option first so a bad value leaves the statement untouched */
+	for (i = 3; i < objc; i += 2) {
+		if (Tcl_GetIndexFromObjStruct(interp, objv[i-1], configOpts,
+					      sizeof(ConfigOpt), "optionName",
+					      TCL_EXACT, &index) != TCL_OK
+		    || Oratcl_ConfigParse(interp, objv[0], LogPtr, &configOpts[index],
+					  objv[i], &value) != TCL_OK) {
+			return TCL_ERROR;
+		}
 	}
 
 	for (i = 3; i < objc; i += 2) {
-		if (Tcl_GetIndexFromObj(interp,
-					objv[i-1],
-					(const char **)options,
-					"optionName",
-					0,
-					&option)) {
-			tcl_return = TCL_ERROR;
-			goto common_exit;
-		}
-
-		if (option == OPT_LONG) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 0 || value > MAX_LONG_SIZE) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->longsize = value;
-		}
-		if (option == OPT_BIND) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 0) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->bindsize = value;
-		}
-		if (option == OPT_NULL) {
-			StmPtr->nullvalue = Tcl_DuplicateObj(objv[i]);
-		}
-		if (option == OPT_CACHE) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 1 || value > MAX_FETCH_ROWS) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->fetchrows = value;
-		}
-		if (option == OPT_LOBP) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 0 || value > MAX_LOBP_SIZE) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->lobpsize = value;
-		}
-		if (option == OPT_LONGP) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 0 || value > MAX_LONGP_SIZE) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->longpsize = value;
-		}
-		if (option == OPT_UTFMODE) {
-			tcl_rc = Tcl_GetBooleanFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->utfmode = value;
-		}
-		if (option == OPT_NUMB) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 1 || value > MAX_NUMB_SIZE) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->numbsize = value;
-		}
-		if (option == OPT_DATE) {
-			tcl_rc = Tcl_GetIntFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK || value < 1 || value > MAX_DATE_SIZE) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			StmPtr->datesize = value;
-		}
-		if (option == OPT_UNICODE) {
-			tcl_rc = Tcl_GetBooleanFromObj(interp, objv[i], &value);
-			/* test for valid integer */
-			if (tcl_rc != TCL_OK) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			if (value) {
-				fprintf(stderr, "oraconfig: unicode option is deprecated in Oratcl 5.0+. "
-					"Use NLS_LANG=AL32UTF8 for UTF-8 support.\n");
-			}
-			StmPtr->unicode = value;
-		}
-		if (option == OPT_SUPPRESSURL) {
-			tcl_rc = Tcl_GetBooleanFromObj(interp, objv[i], &value);
-			if (tcl_rc != TCL_OK) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": invalid value",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-			/* the OCI client applies this attribute process-wide, not per environment handle */
-			urlflag = (ub4) (value ? 1 : 0);
-			rc = OCI_AttrSet((dvoid *) LogPtr->envhp,
-					 (ub4) OCI_HTYPE_ENV,
-					 (dvoid *) &urlflag,
-					 (ub4) 0,
-					 (ub4) OCI_ATTR_SUPPRESS_ERROR_URL,
-					 (OCIError *) LogPtr->errhp);
-			/* clients without the attribute never add the URL, so turning it off is a no-op */
-			if (rc != OCI_SUCCESS && value) {
-				Oratcl_ErrorMsg(interp,
-						objv[0],
-						": suppresserrorurl is not supported by this Oracle client",
-						(Tcl_Obj *) NULL,
-						(char *) NULL);
-				tcl_return = TCL_ERROR;
-				goto common_exit;
-			}
-		}
+		(void) Tcl_GetIndexFromObjStruct(interp, objv[i-1], configOpts,
+						 sizeof(ConfigOpt), "optionName",
+						 TCL_EXACT, &index);
+		(void) Oratcl_ConfigParse(interp, objv[0], LogPtr, &configOpts[index],
+					  objv[i], &value);
+		Oratcl_ConfigApply(StmPtr, LogPtr, &configOpts[index], objv[i], value);
 	}
 
-common_exit:
-
-	return tcl_return;
+	return TCL_OK;
 }
