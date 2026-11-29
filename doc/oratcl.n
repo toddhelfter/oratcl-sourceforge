@@ -170,8 +170,8 @@ Whether the Oracle client omits the "Help: <url>" line it appends to error
 messages (Oracle 23c/26AI clients).  It applies to every connection, including
 those that are already open, and to the errors of \fBoralogon\fR itself, so it can
 be set before the first logon.  It has the same effect as the
-\fBORA_SUPPRESS_ERROR_URL\fR environment variable, which the client reads only when
-it starts.  Setting it to true raises a Tcl error if a logon is open and the
+\fBORA_SUPPRESS_ERROR_URL\fR environment variable, but a value set with
+\fBoraclient\fR takes precedence over the variable.  Setting it to true raises a Tcl error if a logon is open and the
 Oracle client does not support it.  The default is false.
 .IP \fInls_lang\fR
 The \fBNLS_LANG\fR environment variable, which decides the character set the
@@ -181,8 +181,12 @@ alone needs its leading dot, as in \fB.AL32UTF8\fR, the right setting for Tcl,
 whose strings are UTF-8.  An empty value removes the variable.  The Oracle
 client reads \fBNLS_LANG\fR once per process, when the first \fBoralogon\fR creates
 its environment, so a different value raises a Tcl error once a logon has been
-made; setting the value it already has is accepted.  It returns the value of
-the environment variable, or an empty string if it is not set.
+made; setting the value it already has is accepted.  The client uses
+\fBNLS_LANG\fR from the environment by itself, so \fBoraclient\fR is needed only
+to set it from Tcl.  It returns the value the client will use or has used:
+before the first logon the environment variable, afterwards the value the client
+read, even if the variable has been changed since; an empty string means that
+\fBNLS_LANG\fR is not set.
 .RE
 .sp
 .TP

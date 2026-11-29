@@ -60,7 +60,7 @@ continuing to add parallel LOB commands.
 - [ ] This is a research/design story before implementation — scope out a concrete plan
   once the above is understood
 
-**Moved here from Story 19** (findings made while converting `orafetch`, `oralob` and `oralong`; they
+**Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`; they
 all depend on what becomes of the PL/SQL-wrapper commands and on fetching LONG and LOB values inline):
 
 - [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
@@ -494,307 +494,16 @@ made yet — Todd wants to think it over):
    wherever it's used, not just deferred like options 1 and 2 get automatically from the
    current Tcl-level design.
 
-## Story 19: Modernize code standards and development process
-
-Raised during the `oraconfig.c` review for 5.0.1, which fixed that file (single option
-table, atomic multi-option sets, descriptive errors, `nullvalue` refcount fix). The same
-treatment was then applied to `oralogon.c` and `oralogoff.c`. What's left is applying it to
-the remaining files, plus a few follow-ups. **Story 20 (thread safety) is deliberately
-sequenced after this story.**
-
-**Standards now in the tree** (files are converted one at a time, as they're touched):
-`.clang-format` (4 spaces, no tabs, Linux braces, 100 columns), `.clang-tidy` (the checks
-and why some are disabled), and `make lint`, which runs clang-format, `gcc -Wall -Wextra
--Wshadow`, cppcheck and clang-tidy over `LINT_FILES` in `Makefile.in`. The files
-converted so far are ticked in the checklist below. A
-formatting-only change should be its own commit, verified by comparing the compiled
-machine code (`objdump -d`, gcc -O2, with and without `TCL_THREADS`) before and after.
-
-What the analyzers and review found in `oralogon.c`/`oralogoff.c` (all fixed for 5.0.1):
-options were matched against `objv[2]` instead of `objv[i]` (so only the first option was
-recognized, and `-failovercallback` could read past the end of `objv`); the password copy
-was zeroed with `memset` right before `ckfree`, which gcc removes at `-O2`, so the 5.0
-binaries never scrubbed it; the `attached` flag was inverted so a failed logon after a
-good attach (e.g. a wrong password) skipped `OCI_ServerDetach`; `memset(NULL, ...)` on the
-no-argument path; the logon's `ora_err` buffer was never freed.
-
-Found in `oraclose.c`/`oraautocom.c`/`oracommit.c`/`oraroll.c` by reading them (the analyzers
-reported nothing): `oraautocom` ignored the result of `Tcl_GetBooleanFromObj`, so a bad value
-such as `onn` stored an uninitialized `int` as the logon's autocommit setting and returned
-success; its usage error echoed the handle; `oracommit` and `oraroll` re-initialized
-`ora_err` without freeing it. **Check each remaining file for the same patterns**, since
-`make lint` does not catch them: an ignored `Tcl_Get*FromObj` result; `Tcl_WrongNumArgs(interp,
-objc, ...)` (the second argument should be the number of leading words to echo, normally 1;
-found in `oradesc.c`, `orainfo.c`, `oratcl.c`); and
-`Tcl_DStringInit` on a buffer that may already hold memory (should be `Tcl_DStringSetLength(...,
-0)`; the call right after allocating the struct is fine; candidates are in `orabind.c`,
-`oradesc.c`, `oraexec.c`, `orainfo.c`, `oralong.c`).
-
-Found in `oraplexec.c`/`orabreak.c`/`orasql.c`/`orabindexec.c`, again by reading (the
-analyzers reported nothing): `orabindexec` called with too few arguments jumped to its
-cleanup, which does `Tcl_DecrRefCount` on every argument, *before* the matching
-`Tcl_IncrRefCount` calls, so it freed the caller's objects and segfaulted after enough
-repetitions; `orasql ... -commit` ran the commit even when the statement had failed, and
-the commit's `0` replaced the Oracle error message (and the commit's own return code was
-ignored); the usage errors echoed the handle; `orabreak` leaked `ora_err`. **Also look for:**
-an error return that jumps to a cleanup label before the resources it releases exist, and a
-"post-step" (commit, close, free) that runs after a failure and overwrites the result.
-
-The same work found that **`tests/orabindexec.test` had not run any test since `243a732`**
-(the 26AI skip in PR #39): that commit replaced the first test's `test ... {` and
-`-constraints` lines with a comment, so the file failed to load, and `all.tcl` printed the
-error but counted nothing and still exited 0. The file is repaired (its other tests, 1.1 to
-1.3 and 1.6, pass; 1.4 and 1.5 stay skipped for the 26AI behavior in Story 17), and
-`tests/all.tcl` now lists files that fail to load and files with failing tests at the end
-and exits 1, so `make test` fails on either. Worth knowing for Story 17: the claim there that
-the rest of the suite was "unblocked" was based on a run that did not include this file.
-
-Found in `oraopen.c`/`oraparse.c`/`oramsg.c`/`orafetch.c` (clang-tidy had one finding, a false
-positive; the rest came from reading): `oraopen` called `Oratcl_StmFree` on a failed handle
-allocation while the struct's pointer fields (`col_list`, `bind_list`, `nullvalue`,
-`array_dml_errors`) were still uninitialized, and never initialized `iters`, which `oraexec`
-reads; `orafetch` silently ignored `-datavariable`, `-dataarray` or `-command` given with no
-value, and leaked the earlier reference when one was repeated; `oramsg`'s usage error echoed
-every extra argument; `oraparse` leaked `ora_err`; stray `;;` and a heap array whose size is a
-compile-time constant. **Also look for:** a free or cleanup routine called on a struct that
-is only partly initialized, and struct fields that no constructor sets.
-
-Found in `oraexec.c` (the analyzers found one `-Wextra` sign-compare warning; everything else
-came from reading, then confirmed against the live database): closing a REF CURSOR handle that
-is bound to a pending PL/SQL block, then executing the block, **segfaulted Tcl** (`orabind`
-binds the address of a field inside the cursor handle's own struct and keeps its hash-entry
-pointer; `oraclose` freed both and `oraexec` dereferenced the dead entry); every array DML
-error text was a 3072-character string padded with NULs and stale bytes, because the length
-passed to `Tcl_NewStringObj` was `sizeof(errbuf)`; a handle stayed in array DML mode for good
-after one `orabind -arraydml`, so an ordinary statement that failed on it reported
-`ORA-24381: error(s) in array DML` (and rc 24381) instead of its real error; `oramsg
-arraydml_errors` kept reporting the errors of an earlier execute, and each execute leaked the
-previous list. Fixed in `oraexec.c`, `oraclose.c` (clears the binding of a closing handle) and
-`oraparse.c` (a re-parsed statement is ordinary again). Also restructured so an array DML
-execute that fails with no batch errors falls into the normal error path instead of being
-treated as success (by reading; I could not construct a case that reaches it). **A lesson
-worth keeping:** I first removed the `OCI_HandleAlloc` of the batch-error handle, reasoning
-that `OCI_ParamGet` overwrites the pointer, and the error entries came back empty (row 0, code
-0, no text). `OCI_ParamGet` fills in a *pre-allocated* handle, so the allocation is required;
-`arraydml-2.1` now guards it. **Also look for:** a hash-entry or handle pointer stored in one
-object (`bindPtr`) that outlives the object it points to, and state set by one command
-(`array_dml`) that no later command resets.
-
-Found in `oralob2.c` (the analyzers reported nothing; `oralob2` had **no tests at all**, so
-everything below was found by reading and confirmed against the live database): a CLOB was
-silently truncated to about `lobpsize/4` characters (2,500 by default) because the read loop
-only continued on `OCI_NEED_DATA`, which a one-piece read never returns, so it stopped after
-one `OCILobRead2` call; every BLOB read failed with `ORA-24801` because the read amounts
-were set for a character LOB (`char_amt` must be 0 for a BLOB); `-table` and `-column` were
-pasted into the SELECT with no check (SQL injection); `-datavariable` naming an array
-returned success without storing anything, because the result of `Tcl_ObjSetVar2` was
-ignored; a NULL LOB returned an empty result instead of 0; a trailing option with no value was
-silently dropped and reported as "all five options are required". Fixed, with a new
-`tests/oralob2.test` that reads multi-byte CLOBs and BLOBs at buffer sizes from 1 to 100000.
-The name check is a shared function, `Oratcl_IsSqlName` (declared in `oratclExtern.h`).
-**Also look for:** a loop whose continue condition is one return code that the call never
-produces; a SQL string built with `%s` from a script argument (`oralob.c`, `oralong.c`, and
-anything using `snprintf` into SQL); the result of `Tcl_ObjSetVar2`/`Tcl_SetVar2Ex` ignored,
-or a `Tcl_NewStringObj` name passed to it and never released.
-
-Found in `oradesc.c` (analyzers again found nothing; the existing 12 tests passed): `oradesc $lda` with no
-table name crashed Tcl (`objv[2]` read when `objc` is 2; the check was `objc < 2`); two synonyms pointing at each
-other looped forever (`while (ora_rc == 4043)`, now capped at 32 hops, then ORA-01775); the synonym target was
-rebuilt unquoted, so a mixed-case target was folded to upper case and not found; a synonym of a view did not work
-(the synonym branch only tried `OCI_PTYPE_TABLE` afterwards); `oramsg` after `oradesc` concatenated the message of
-every failed lookup (`Tcl_DStringInit` on a string that holds memory, then appends); the column type-name DString
-was never freed. Fixed, with 12 new tests. Not a bug, checked: the column descriptors do not leak (RSS flat over
-8000 describes of a 100-column table). **Also look for:** `objc` checked with `<` when the code indexes
-`objv[n]`; a retry loop whose exit depends on the database eventually answering differently.
-
-Found in `orabind.c` (analyzers: three `-Wextra` warnings and a clang-tidy "garbage value" that pointed at a real
-uninitialized read; everything below came from reading, and all but the last four items were then reproduced live): a rebind copied the new value into the
-buffer with no length check, so a value longer than `bindsize` overflowed the heap and killed Tcl (the first bind
-checked, the rebind did not); the "cursor from the same login handle" test compared `StmPtr->logid` with
-`LogPtr->logid`, where `LogPtr` is derived from `StmPtr` (always equal), so it never fired -- it now compares the
-cursor's `logid`; the array DML check allowed only UPDATE and INSERT, and set `array_dml = 1` *before* the check, so a
-refused `-arraydml` left the statement stuck in array mode; a second `orabind -arraydml` hit `else if (!array_dml)` and
-did nothing, so `oraexec` ran the first lists again (rows inserted twice); an unbalanced name and a rebind of an unknown
-name were silently ignored; on a failed bind the columns were freed while the OCI bind handles still pointed at
-them; `arg_pcp_len` was read uninitialized in array mode; the `unicode` copy used `Tcl_GetUnicodeFromObj` (32-bit
-`Tcl_UniChar` in Tcl 9) as 16-bit `utext`; `OCI_ATTR_MAXDATA_SIZE` was set from a `ub2` (truncates above 32 K).
-A dead `Tcl_DecrRefCount` in the array callback would have been a double free (the column already releases the
-list). Fixed with 11 new tests. The three `oraplexec` tests that passed a trailing name with no value now omit it.
-**Also look for:** a check that compares a value with something derived from it; a flag set before the validation that
-can refuse it; a "first time only" branch that makes the repeat call do nothing; handles Oracle still holds after the
-memory behind them is freed.
-
-Found in `oralob.c` (the analyzers reported nothing, and most of the file is Tcl in string literals, so formatting it
-would only rewrap about 1,600 lines of string data; fixed in place instead, as decided with the maintainer): `lob_alloc`
-error paths used an undefined `$stm` (the message was `can't read "stm"` instead of Oracle's); `lob_compare` took the
-second lob's length from the first (`han2_siz` used `han1_len`), so lobs of different length compared equal; `lob_substr`
-was missing a `return -code error` for a lob handle that is not open; `lob_trim` without `-length` trimmed to zero; `lob_write`
-and `lob_substr` left `bindsize` changed on an error path; `lob_read` looped forever if a read returned nothing;
-`oralob` options were not checked (`-oratcl_ok 5` would have replaced a constant). Fixed with 10 new tests; 8 of them fail
-on the old code. **Also look for:** an error path that references a variable of another proc; a `return -code error`
-missing after `set err_txt`; configuration changed before a step that can fail and restored only on success.
-
-Found in `orainfo.c` (the analyzers reported only dead `rc` stores, an unused-parameter warning and an odd NULL check
-in the list code; the bugs below came from reading, and the first three were not flagged by any tool): `orainfo release` and the numeric `nlsgetinfo` items declared the
-output as a pointer (`ub4 *rlsnumb = 0`, `sb4 *nlsnumb = NULL`) and then passed `&rlsnumb`/`&nlsnumb`, so OCI wrote 4 bytes into
-an 8-byte pointer and the code read the pointer back as the number; that works only on a little-endian machine (HP-UX,
-Solaris/SPARC and AIX in Story 13 are big-endian); `nlsgetinfo` ignored its return code and returned an uninitialized
-buffer on failure; `orainfo status` ignored its return code; `Tcl_DStringInit` on the logon handle's error string leaked it;
-extra arguments were ignored everywhere; `Tcl_WrongNumArgs(interp, objc, ...)` repeated the arguments. Fixed with 10 new
-tests. `orainfo release` reported `23.0.0.0.0` on 26ai because `OCIServerRelease` predates the 18c numbering; it now calls
-`OCIServerRelease2` (fallback to the old call for a client older than 18c) and reports `23.26.3.0.0`. The `loginhandle` typo
-alias stays. **Also look for:** an output parameter
-declared as a pointer instead of a value; an OCI call whose return code is ignored before its output is used.
-
-Found in `oralong.c` (analyzers: four sign-compare warnings and two narrowing conversions; the bugs below came from
-reading and were reproduced live). **Security:** the SQL templates were `update %s set %s = :lng where rowid = '%s'` and
-`select %s from %s where rowid = '%s'` with the *rowid* pasted in unchecked (unlike `oralob`, where the rowid is a bind
-variable), so `oralong alloc ... -rowid "x' or '1'='1"` followed by `oralong write` updated more than one row (it also left
-the session in `ORA-03127`, because a piecewise bind cannot run on several rows), and `-rowid "$rid' or id = 3 --"` read or
-wrote a row the caller never named. Fixed by validating the rowid (letters, digits, `+`, `/`) and the table name in
-`long_alloc`. Other bugs: an empty LONG (stored as NULL) failed to read with `ORA-01405`, raised on the *second* fetch inside
-the piece loop; `OCI_NEED_DATA` was passed to `Oratcl_Checkerr` on every piece, so `oramsg` held `ORA-03130` after every
-successful read and the text grew with the number of pieces; a read of a missing row returned an empty message;
-`[oramsg $handle error]` used the LONG handle (`oralong.0`) where the statement handle `$stm` is needed, so every error was
-replaced by `oramsg: handle oralong.0 not valid`; `longpsize` 0 looped forever; `longwrite` crashed on a variable that does
-not exist (`Tcl_GetStringFromObj(NULL)`); `Tcl_ObjSetVar2` was unchecked. Checked and correct: the piece arithmetic of the
-write loop (round trips at every size around 1, 2 and 3 pieces, for LONG and LONG RAW, match). Fixed with 9 new tests.
-**Also look for:** a result code that is a normal *continue* signal (`OCI_NEED_DATA`) being handled as an error;
-user text pasted *inside quotes* in SQL (`'%s'`), which escapes with a single `'`.
-
-Found in `oratcl.c` part 1 (setup and lifecycle code; analyzers: unused parameters, wide multiplications, a `sizeof` of a
-pointer, and clang-tidy null-dereference warnings that belong to part 2): `package require Oratcl` gave an empty error when
-`ORACLE_LIBRARY` named a missing file, and an obscure `can't read "env(ORACLE_HOME)"` (with a leaked buffer) when neither
-variable was set (reproduced); the missing-function check tested `OCIInitialize`, which is never called, so a library lacking a
-function that is called without a check loaded and crashed later; `Oralob_Init`/`Oralong_Init` results were ignored;
-`Oratcl_Checkerr` did `errstr[strlen(errstr) - 1] = '\0'`, one byte *before* the buffer when Oracle returned an empty message
-(by reading only, not reproduced), and cut the last character of a message that did not end in a newline;
-`Oratcl_ColAlloc` used `sizeof` of the pointer for three arrays (4 times too large), left rows after the first uninitialized
-and had empty `if` bodies for failed allocations; `Oratcl_ColFree` tested the address of a LOB slot instead of the locator it
-holds. Also: `tests/startup.tcl` exited 0 when `oratcl___tests` existed and stdin was closed, so `make test` passed without
-running a test (a stale table from my own interrupted probe run showed it). Fixed, with `tests/load.test`.
-**Also look for:** a check that tests a symbol nothing uses; an array index of `strlen(s) - 1` on a possibly empty string;
-a test harness that can exit 0 without having run anything. **Note for part 2:** `Oratcl_ColDescribe` allocates the LOB
-`valuep` buffer without zeroing it, and `Oratcl_ColFree` now frees the locator in every slot that is not NULL, so part 2 must
-zero that buffer (or a failed descriptor allocation frees garbage).
-
-Found in `oratcl.c` part 2 (the column code: `Oratcl_ColAppend`, `Oratcl_ColDescribe`, `Oratcl_Cols`, `Oratcl_Attributes`;
-analyzers: sign and widening warnings, two variable scopes, and clang-tidy null-dereference warnings that were false positives
-on a path `Oratcl_ColAlloc` already guarded). **Reproduced live:** `BINARY_FLOAT` and `BINARY_DOUBLE` were fetched into a buffer
-of their *storage* size (4 and 8 bytes) although their text is longer, so `1.5` came back as `1.5E` and `2.25` as `2.25E+00`,
-silently; a BLOB fetched with `orafetch` was built with `strlen`, so a value starting with a NUL byte was empty and any NUL cut
-it short; the `unicode` option returned half of every value under Tcl 9 (`Tcl_UniChar` is 32 bits). **By reading:** every
-error return in `Oratcl_ColAppend` leaked the result list and the LOB buffer, and none set a message (`orafetch` raised an error
-with an empty text; `oraexec` checked only `== -1`); the results of `Tcl_ObjSetVar2` were ignored, so `-datavariable` naming an
-array "succeeded"; `Oratcl_ColDescribe` allocated the LOB locator slots without zeroing them and did not give them to the
-column until after the allocation loop, so a failure freed garbage and leaked the locators made so far; every early `return -1`
-leaked the column list; `(longsize + 1) * fetchrows` was computed in `int`, so a large `longsize` with a large `fetchrows`
-under-allocated the fetch buffer (`longsize` goes up to 2147483647); a statement with no columns would have been freed and
-then stored in `col_list` (use after free; not reachable today, since only SELECT statements are described);
-`Oratcl_Cols` appended to the interpreter's shared result object. **Checked and correct:** multi-byte CLOBs larger than
-`lobpsize` (100,000 two-byte characters at `lobpsize` 1000), and LOB columns with `fetchrows` 5. Not changed:
-`oracols $stm` without an option returns the names (`mode = 1`), not `all`; the `longsize` cap (see Story 8).
-Fixed, with 6 new tests in `tests/orafetch.test`, four of which fail on the old code. **Also look for:** a buffer sized from
-a type's *storage* size where the *text* form is what is fetched; a C string function (`strlen`, `strcpy`) applied to binary
-data; arithmetic on `int` sizes that are multiplied before they are widened.
-
-- [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held
-  in C strings (not C), and `lob_alloc` only formats `-table`/`-column` into the PL/SQL block after `oradesc` has
-  described the table and the column has matched a described column, so every injection attempt tried (`where`,
-  `;`, a subquery, `@dblink`, a union in the column) was refused. The earlier note that an injected value ran
-  arbitrary PL/SQL was wrong for `oralob`. What remains: Oracle accepts a comment or whitespace around a name
-  (`oratcl_lob/**/`), so the text was not strictly a plain name; `lob_alloc` now also checks `-table` with the
-  `oralob2` rule
-
-- [x] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
-  to the interpreter's result list instead of setting it, so `oramsg $stm error` returned the
-  message wrapped in braces whenever it contained spaces or newlines (visible as
-  `{ORA-00942: ...}`), and `oramsg $stm all` was a list inside a list — **decided: fix it, for
-  5.0.1**. Each option now returns the plain value and `all` a flat list of seven, which is what
-  the man page always said (it also omitted `arraydml_errors` from the `all` format; fixed).
-  Numeric options are unchanged, so scripts that only test `rc` are unaffected; scripts that
-  unwrapped with `lindex` must drop that. Advantages: `string match ORA-* [oramsg $s error]`
-  works, `foreach {rc err ...} [oramsg $s all]` works, `library/oralob.tcl` error messages no
-  longer contain braces, and the workaround code in `tests/oramsg.test` is gone. Release note
-  and the migration advice are in the CHANGELOG and the man page. The affected downstream
-  users in ADOPTERS.md were not checked
-
-- [x] Convert the `generic/*.c` files to the project style one at a time (format in its
-  own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **23 of 23
-  done.** Remaining files are listed smallest first (line counts in parentheses):
-  - [x] `oraconfig.c` (265)
-  - [x] `oralogoff.c` (92)
-  - [x] `oralogon.c` (445)
-  - [x] `oraclose.c` (69)
-  - [x] `oraautocom.c` (70)
-  - [x] `oracommit.c` (82)
-  - [x] `oraroll.c` (82)
-  - [x] `oraplexec.c` (92)
-  - [x] `orabreak.c` (107)
-  - [x] `orasql.c` (118)
-  - [x] `orabindexec.c` (119)
-  - [x] `oraopen.c` (155)
-  - [x] `oraparse.c` (181)
-  - [x] `oramsg.c` (190)
-  - [x] `orafetch.c` (246)
-  - [x] `oraexec.c` (356)
-  - [x] `oralob2.c` (376)
-  - [x] `oradesc.c` (465)
-  - [x] `orabind.c` (534)
-  - [x] `oralob.c` (844; embedded Tcl, bugs fixed in place, deliberately not in `LINT_FILES`)
-  - [x] `orainfo.c` (890)
-  - [x] `oralong.c` (903; embedded Tcl kept as data between `clang-format off`/`on`)
-  - [x] `oratcl.c` (1769; done in two parts: setup and lifecycle code, then the column code)
-- [x] Compiler warnings: every one of the 23 `generic/*.c` files is clean under `-Wall -Wextra` (checked 2026-11-29,
-  and `make lint` checks 22 of them with `-Wshadow` too), and the build now uses `-Wextra`. It could not be done in
-  `Makefile.in`, because `CFLAGS_WARNING` is substituted from the shared TEA macro (`tclconfig/tcl.m4`: `-Wall` for GCC,
-  empty for any other compiler); `configure.in` now appends `-Wextra` when `$GCC = yes`. `configure` was patched by hand
-  with the same text, because it was generated by Autoconf 2.72 and a regeneration with another version would rewrite the
-  whole file (the next regeneration with 2.72 will produce the same result from `configure.in`). A clean rebuild gives no
-  warnings
-- [x] Add a `.clang-format` and static analysis (`clang-tidy` and/or `cppcheck`) —
-  **done** (see above); both run through `make lint`
-- [x] Apply the `oraconfig.c` cleanups elsewhere: `ckalloc`'d arrays whose size is known at
-  compile time, hand-counted buffer sizes, copy-pasted validation blocks, and the `CONST`
-  macro (`oratypes.h`) in favor of `const`. For `goto common_exit`: it is a fine C idiom
-  *when the label releases something*, so keep it there, but (a) never jump to it before
-  the things it releases have been acquired (`orabindexec.c` did, and crashed), and (b)
-  where the label only does `return tcl_return;` (as in most of the small files) prefer a
-  plain `return`
-  **Done (5.0.1):** the `ckalloc`'d arrays, hand-counted buffers and copy-pasted validation blocks were
-  fixed file by file during the conversion; `CONST` is now `const` in every Oratcl source and header (56
-  uses; `oratypes.h`, Oracle's own header, still defines it; machine code verified identical for all 23
-  files); and a plain `return` replaces `goto common_exit` in `oraautocom.c`, `orabreak.c`, `oraclose.c`,
-  `oracommit.c`, `oraexec.c`, `oralogoff.c`, `oraroll.c` and `orasql.c`. The gotos that remain (`oradesc.c`,
-  `orafetch.c`, `oralogon.c`, `oralong.c`, `oraparse.c`, `orabindexec.c`, `oraplexec.c`, `oratcl.c`) all
-  jump to a label that releases something
-- [x] `suppresserrorurl` is process-wide (the OCI client ignores the per-environment scope) while every `oraconfig`
-  option is per statement handle. **Resolved in 5.0.1: it moved out of `oraconfig` into a new `oraclient` command** for
-  the settings of the Oracle client library, which apply to the whole process (the option had never been released, so
-  there is no alias). Tested before deciding: the option, set through one logon, also changed a *new* logon (so it is
-  process-wide), and `ORA_SUPPRESS_ERROR_URL` set from Tcl after the first logon changed nothing (the client reads the
-  variable once, at start). So `oraclient suppresserrorurl` keeps the script's choice under a mutex and `oralogon`
-  applies it to each new environment before it attaches, which also covers `oralogon`'s own errors (ORA-01017), the case
-  `oraconfig` could not. Rejected: an `oralogon` option (it returns a per-connection handle, but the setting is global,
-  so a later logon would silently change every open connection); a per-logon flag that strips the `Help:` line in
-  `Oratcl_Checkerr` (depends on Oracle's message format). `oraclient nls_lang` was added with it: the client reads
-  `NLS_LANG` once per process, at the first logon (tested), so it is refused afterwards instead of being ignored
-  (Story 21). Other process-wide settings that could join `oraclient` later: `TNS_ADMIN`, session pool parameters (Story 22)
-
-## Story 20: Thread safety for Tcl 9 (high priority; starts after Story 19)
+## Story 20: Thread safety for Tcl 9 (high priority)
 
 Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
 in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
 it on several threads. Thread safety should be treated as a correctness requirement, not an
 option. Raised while reviewing `oralogon.c` for 5.0.1.
 
-**Sequencing: start this after Story 19 is finished.** Too many half-finished changes at
-once rarely end well, and tasks 2 and 3 below touch `orainfo.c`, `oraexec.c` and
-`oratcl.c`, which Story 19 has not converted yet. Doing the style conversion first means
-the thread-safety changes land in files that are already formatted and lint-clean, and
-stay small and reviewable. The release that carries this work is to be decided then
-(provisionally 5.0.2).
+**Sequencing:** the style conversion of every `generic/*.c` file is finished (5.0.1), so the
+thread-safety changes land in files that are already formatted and lint-clean, and stay small
+and reviewable. The release that carries this work is to be decided (provisionally 5.0.2).
 
 **What was checked (2026-11-29):**
 - Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
@@ -820,7 +529,7 @@ stay small and reviewable. The release that carries this work is to be decided t
 - [ ] 2. Replace the `static` buffer that every thread shares with a local buffer:
   `static char errbuf[ORA_MSG_SIZE]` in `generic/oraexec.c` (the array-DML error path, where
   threads can genuinely overwrite each other's messages). The other one, `static text svr` in
-  `generic/orainfo.c`, was removed in 5.0.1 when `orainfo.c` was converted (Story 19)
+  `generic/orainfo.c`, was removed in 5.0.1 when `orainfo.c` was converted (5.0.1)
 - [ ] 3. `Oratcl_Init` (`generic/oratcl.c`; since 5.0.1 the load is in `Oratcl_OpenClient` and `Oratcl_LoadSymbols`,
   so the once-only part can wrap those two calls) runs the `dlopen` and rewrites the process-wide
   `OCI_*` function-pointer table once per interpreter, with no lock, while other threads may
@@ -904,9 +613,8 @@ Oratcl still calls the OCI functions it was written against. Oracle has since ad
 versions of several of them, and the 26ai database adds column types and login methods that
 need driver support. Raised by the maintainer while reviewing `orainfo.c` for 5.0.1, where
 `OCIServerRelease` reported `23.0.0.0.0` on 26ai and `OCIServerRelease2` reports the full
-`23.26.3.0.0` (that one is done). **Sequencing:** start this after Story 19 (most of the
-OCI table is loaded in `generic/oratcl.c`, which is the last file to convert) and after
-Story 21 (the client character set changes how text lengths are counted).
+`23.26.3.0.0` (that one is done). **Sequencing:** start this after Story 21 (the client
+character set changes how text lengths are counted).
 
 ### Part A: newer versions of OCI calls
 
@@ -988,8 +696,8 @@ Event Queues, and Oracle as a Redis server.
 ## Story 23: Sanitizers and continuous integration
 
 Everything that checks Oratcl today is run by hand, against a live Oracle database on the
-maintainer's machine. These two items were moved here from the Story 19 follow-ups. Notes for
-whoever does them, from running the suite many times during Story 19:
+maintainer's machine. These two items were moved here from the 5.0.1 code clean-up. Notes for
+whoever does them, from running the suite many times during it:
 
 - The live suite needs a database and credentials, which it reads only from the environment
   (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`); `make test` exits non-zero on a failed test, a test

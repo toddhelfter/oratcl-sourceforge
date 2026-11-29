@@ -1,6 +1,6 @@
 # Oratcl C style: 4-space indentation, no tabs, Linux-style braces,
 # return type on its own line.
-# Applied file by file as code is touched; see TODO.md Story 19.
+# Applied file by file as code is touched; see CLAUDE.md.
 BasedOnStyle: LLVM
 UseTab: Never
 IndentWidth: 4

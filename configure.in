@@ -144,7 +144,7 @@ TEA_CONFIG_CFLAGS
 
 #--------------------------------------------------------------------
 # Build with -Wextra as well as -Wall when using GCC: every source file is
-# warning-free under it (see TODO.md, Story 19). TEA_CONFIG_CFLAGS sets
+# warning-free under it (see CHANGELOG.md, 5.0.1). TEA_CONFIG_CFLAGS sets
 # CFLAGS_WARNING to -Wall for GCC and to nothing for any other compiler.
 #--------------------------------------------------------------------
 

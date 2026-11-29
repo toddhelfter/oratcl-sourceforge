@@ -236,8 +236,9 @@ Oratcl
                     including those that are already open, and to the errors
                     of <B>oralogon</B> itself, so it can be set before the first
                     logon.  It has the same effect as the
-                    ORA_SUPPRESS_ERROR_URL environment variable, which the
-                    client reads only when it starts.  Setting it to true
+                    ORA_SUPPRESS_ERROR_URL environment variable, but a value
+                    set with <B>oraclient</B> takes precedence over the variable.
+                    Setting it to true
                     raises a Tcl error if a logon is open and the Oracle
                     client does not support it.  The default is false.
 
@@ -251,8 +252,13 @@ Oratcl
                     process, when the first <B>oralogon</B> creates its
                     environment, so a different value raises a Tcl error
                     once a logon has been made; setting the value it already
-                    has is accepted.  It returns the value of the environment
-                    variable, or an empty string if it is not set.
+                    has is accepted.  The client uses NLS_LANG from the
+                    environment by itself, so <B>oraclient</B> is needed only to
+                    set it from Tcl.  It returns the value the client will use
+                    or has used: before the first logon the environment
+                    variable, afterwards the value the client read, even if
+                    the variable has been changed since; an empty string means
+                    that NLS_LANG is not set.
 
      <B>oraclose</B> <I>statement</I>-<I>handle</I>
           Closes the  cursor  associated  with  <I>statement</I>-<I>handle</I>.
