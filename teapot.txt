@@ -1,11 +1,11 @@
 Package Oratcl 5.0
-Meta platform        linux-glibc-x86_64
+Meta platform        macosx16.2-arm
 Meta as::author      {Todd Helfter}
 Meta as::author      {Tom Poindexter}
 Meta as::origin      http://sourceforge.net/projects/oratcl
 Meta category        Database interface
 Meta description     Tcl interface to Oracle database, versions 8i, 9i, 10g, 11g
-Meta entryload       libtcl9Oratcl5.0.so
+Meta entryload       libtcl9Oratcl5.0.dylib
 Meta excluded        *.a *.tap *.lib oratcl_utils.tcl
 Meta license         BSD
 Meta require         {Tcl 9.1}
