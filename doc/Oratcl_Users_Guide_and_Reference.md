@@ -100,6 +100,8 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **oralob2 read** (new in 5.0) now reads the whole LOB. In Oratcl 5.0 a CLOB was silently cut off after about a quarter of the oraconfig lobpsize setting in characters (by default 2,500 characters), and every BLOB read failed with ORA-24801. Both are fixed, so a script that worked around the truncation can drop the workaround. Three behaviors also changed. The -table and -column values are placed into the SELECT that fetches the LOB, so they must now be plain names (letters, digits, _, $ and #, or a double-quoted name, with an optional owner. prefix on -table); a value such as a table alias, an expression or anything containing a space, quote or parenthesis is an error. An option with no value, a -datavariable that names an array, and a rowid that matches no row are errors instead of being ignored or reported misleadingly. A NULL LOB now returns 0, like any other read, and sets the variable to an empty string.
 
+**oradesc** is stricter and more reliable. It now requires exactly a logon handle and a table name; before, extra arguments were ignored and a missing table name crashed Tcl. A synonym chain is followed to the table or view at the end of it, including a synonym of a view and a target with a mixed-case name, and a loop of synonyms fails with ORA-01775 instead of never returning. oramsg after oradesc now reports only the last call, not the failed lookups that came before it.
+
 The text of several wrong # args messages also changed: they no longer repeat the arguments you passed, so a script that matches that text needs updating.
 
 Getting Started with Oratcl

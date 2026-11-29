@@ -104,6 +104,22 @@ namespace eval ::tcl::test::oradesc {
 	    {create view oratcl_desc_view_1 as select * from oratcl_desc_tbl_1}
 
 
+	# a synonym for a view
+	ora_create_objects $desc_stm oratcl_desc_syn_view \
+	    {create synonym oratcl_desc_syn_view for oratcl_desc_view_1}
+
+	# a mixed case table reached through a mixed case synonym
+	ora_create_objects $desc_stm oratcl_desc_mixed_tbl \
+	    {create table "oratcl_Desc_Mixed" (desc_char char(10))}
+	ora_create_objects $desc_stm oratcl_desc_mixed_syn \
+	    {create synonym "oratcl_desc_mixed_syn" for "oratcl_Desc_Mixed"}
+
+	# two synonyms that point at each other
+	ora_create_objects $desc_stm oratcl_desc_loop_a \
+	    {create synonym oratcl_desc_loop_a for oratcl_desc_loop_b}
+	ora_create_objects $desc_stm oratcl_desc_loop_b \
+	    {create synonym oratcl_desc_loop_b for oratcl_desc_loop_a}
+
 	#
 	# a simple function to compare two nested lists.
 	#
@@ -251,6 +267,76 @@ namespace eval ::tcl::test::oradesc {
 		-result 1
 	}
 
+	test oradesc-5.1 {oradesc: describe a synonym of a view} {
+		-constraints {oratcl_desc_syn_view oratcl_desc_view_1}
+		-body {
+			set desc_res [oradesc $desc_lda oratcl_desc_syn_view]
+			set test_res [test_list desc_res desc_tbl_1]
+		}
+		-result 1
+	}
+
+	test oradesc-5.2 {oradesc: names that are not upper case are kept} {
+		-constraints {oratcl_desc_mixed_tbl oratcl_desc_mixed_syn}
+		-body {
+			set desc_res [oradesc $desc_lda {"oratcl_desc_mixed_syn"}]
+			set test_res [test_list desc_res desc_tbl_2]
+		}
+		-result 1
+	}
+
+	test oradesc-6.0 {oradesc: a loop of synonyms is an error, not a hang} {
+		-constraints {oratcl_desc_loop_a oratcl_desc_loop_b}
+		-body {
+			oradesc $desc_lda oratcl_desc_loop_a
+		}
+		-returnCodes {1}
+		-result {ORA-01775: looping chain of synonyms}
+	}
+
+	test oradesc-6.1 {oradesc: oramsg holds only the failing message} {
+		-body {
+			catch {oradesc $desc_lda ORATCL_NOEXIST_TBL_1}
+			list [oramsg $desc_lda rc] \
+			     [regexp -all {ORA-04043} [oramsg $desc_lda error]]
+		}
+		-result {4043 1}
+	}
+
+	test oradesc-6.2 {oradesc: oramsg is clear after a described synonym} {
+		-constraints oratcl_desc_syn_1
+		-body {
+			oradesc $desc_lda oratcl_desc_syn_1
+			list [oramsg $desc_lda rc] [oramsg $desc_lda error]
+		}
+		-result {0 {}}
+	}
+
+	test oradesc-7.0 {oradesc: no table name} {
+		-body {
+			oradesc $desc_lda
+		}
+		-returnCodes {1}
+		-result {wrong # args: should be "oradesc lda_handle table_name"}
+	}
+
+	test oradesc-7.1 {oradesc: too many arguments} {
+		-body {
+			oradesc $desc_lda oratcl_desc_tbl_1 extra
+		}
+		-returnCodes {1}
+		-result {wrong # args: should be "oradesc lda_handle table_name"}
+	}
+
+	test oradesc-7.2 {oradesc: lda_handle that is not open} {
+		-body {
+			oradesc oratcl_no_such_lda oratcl_desc_tbl_1
+		}
+		-returnCodes {1}
+		-match glob
+		-result {*lda_handle oratcl_no_such_lda not valid*}
+	}
+
 	# cleanup.
 	catch {orasql $desc_stm {drop public synonym oratcl_public_syn_1}}
 	catch {orasql $desc_stm {drop synonym oratcl_desc_syn_1}}
@@ -259,6 +345,11 @@ namespace eval ::tcl::test::oradesc {
 	catch {orasql $desc_stm {drop table oratcl_desc_tbl_1}}
 	catch {orasql $desc_stm {drop table oratcl_desc_tbl_2}}
 	catch {orasql $desc_stm {drop view oratcl_desc_view_1}}
+	catch {orasql $desc_stm {drop synonym oratcl_desc_syn_view}}
+	catch {orasql $desc_stm {drop synonym "oratcl_desc_mixed_syn"}}
+	catch {orasql $desc_stm {drop table "oratcl_Desc_Mixed"}}
+	catch {orasql $desc_stm {drop synonym oratcl_desc_loop_a}}
+	catch {orasql $desc_stm {drop synonym oratcl_desc_loop_b}}
 
 	oraclose $desc_stm
 	oralogoff $desc_lda
