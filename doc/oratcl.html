@@ -622,10 +622,17 @@
                All five options are required:
 
                -<I>table</I> $<I>table</I>
-                    The name of the table containing the LOB column.
+                    The name of the table containing the LOB column,
+                    optionally qualified with its owner (owner.table).
+                    The name is placed in the SELECT that fetches the LOB,
+                    so it must be a plain name: letters, digits, _, $ and
+                    #, or a double-quoted name.  Anything else, such as a
+                    space, a quote or a parenthesis, raises a Tcl error.
 
                -<I>column</I> $<I>column</I>
-                    The name of the LOB column.
+                    The name of the LOB column, with the same rules as
+                    -table but without an owner qualifier.  A NULL LOB
+                    sets the variable to an empty string.
 
                -<I>rowid</I> $<I>rowid</I>
                     The rowid of the row containing the LOB, as returned

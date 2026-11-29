@@ -560,6 +560,33 @@ that `OCI_ParamGet` overwrites the pointer, and the error entries came back empt
 object (`bindPtr`) that outlives the object it points to, and state set by one command
 (`array_dml`) that no later command resets.
 
+Found in `oralob2.c` (the analyzers reported nothing; `oralob2` had **no tests at all**, so
+everything below was found by reading and confirmed against the live database): a CLOB was
+silently truncated to about `lobpsize/4` characters (2,500 by default) because the read loop
+only continued on `OCI_NEED_DATA`, which a one-piece read never returns, so it stopped after
+one `OCILobRead2` call; every BLOB read failed with `ORA-24801` because the read amounts
+were set for a character LOB (`char_amt` must be 0 for a BLOB); `-table` and `-column` were
+pasted into the SELECT with no check (SQL injection); `-datavariable` naming an array
+returned success without storing anything, because the result of `Tcl_ObjSetVar2` was
+ignored; a NULL LOB returned an empty result instead of 0; a trailing option with no value was
+silently dropped and reported as "all five options are required". Fixed, with a new
+`tests/oralob2.test` that reads multi-byte CLOBs and BLOBs at buffer sizes from 1 to 100000.
+The name check is a shared function, `Oratcl_IsSqlName` (declared in `oratclExtern.h`).
+**Also look for:** a loop whose continue condition is one return code that the call never
+produces; a SQL string built with `%s` from a script argument (`oralob.c`, `oralong.c`, and
+anything using `snprintf` into SQL); the result of `Tcl_ObjSetVar2`/`Tcl_SetVar2Ex` ignored,
+or a `Tcl_NewStringObj` name passed to it and never released.
+
+- [ ] `oralob.c` builds anonymous **PL/SQL blocks** from `-table` and `-column` with `%s`
+  (`generic/oralob.c`, the `declare lob_loc ...; begin select %s into lob_loc from %s ...`
+  templates), so an injected value runs arbitrary PL/SQL, not just a SELECT. Validate both
+  with `Oratcl_IsSqlName` when `oralob.c` is converted, check how `oralong.c` and
+  `library/oralob.tcl`/`oralong.tcl` build theirs, and document the stricter names in the
+  Users Guide upgrade section like `oralob2`
+- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
+  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
+  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
+
 - [x] Decide whether `oramsg` should keep wrapping its result in a one-element list. It appends
   to the interpreter's result list instead of setting it, so `oramsg $stm error` returned the
   message wrapped in braces whenever it contained spaces or newlines (visible as
@@ -575,7 +602,7 @@ object (`bindPtr`) that outlives the object it points to, and state set by one c
 
 - [ ] Convert the `generic/*.c` files to the project style one at a time (format in its
   own commit, then fix what `make lint` reports). A file is done when it is formatted,
-  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **16 of 23
+  `make lint` passes with it, and it is listed in `LINT_FILES` in `Makefile.in`. **17 of 23
   done.** Remaining files are listed smallest first (line counts in parentheses):
   - [x] `oraconfig.c` (265)
   - [x] `oralogoff.c` (92)
@@ -593,7 +620,7 @@ object (`bindPtr`) that outlives the object it points to, and state set by one c
   - [x] `oramsg.c` (190)
   - [x] `orafetch.c` (246)
   - [x] `oraexec.c` (356)
-  - [ ] `oralob2.c` (376)
+  - [x] `oralob2.c` (376)
   - [ ] `oradesc.c` (465)
   - [ ] `orabind.c` (534)
   - [ ] `oralob.c` (844)

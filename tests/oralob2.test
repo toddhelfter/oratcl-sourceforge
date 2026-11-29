@@ -1,0 +1,304 @@
+# oralob2.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise oralob2 read: CLOB and BLOB values larger than the read buffer,
+# multi-byte characters, NULL LOBs, and the checks on its arguments
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+	source [file  join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::oralob2 {
+    namespace import ::tcltest::*
+
+    testConstraint testoralob2 [llength [info commands oralob2]]
+
+    # three rows: 1 = values larger than any read buffer used below, 2 = NULL
+    # LOBs, 3 = values that fit in a single read
+    proc fixture_create {} {
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	catch {oraparse $stm {drop table oratcl___lob2}; oraexec $stm}
+	oraparse $stm {create table oratcl___lob2 (id number, c clob, b blob)}
+	oraexec $stm
+	oraparse $stm {
+	    declare
+	        v_c clob;
+	        v_b blob;
+	    begin
+	        insert into oratcl___lob2 (id, c, b) values (1, empty_clob(), empty_blob())
+	            returning c, b into v_c, v_b;
+	        for i in 1 .. 20 loop
+	            dbms_lob.writeappend(v_c, 1000,
+	                rpad(unistr('a\00e9'), 1000, unistr('a\00e9')));
+	            dbms_lob.writeappend(v_b, 1000,
+	                utl_raw.cast_to_raw(rpad('ABCDEFGH', 1000, 'ABCDEFGH')));
+	        end loop;
+	        insert into oratcl___lob2 (id, c, b) values (2, null, null);
+	        insert into oratcl___lob2 (id, c, b)
+	            values (3, 'tiny clob', utl_raw.cast_to_raw('tiny blob'));
+	        commit;
+	    end;
+	}
+	oraexec $stm
+	oraclose $stm
+	oralogoff $lda
+    }
+
+    proc fixture_drop {} {
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	catch {oraparse $stm {drop table oratcl___lob2}; oraexec $stm}
+	oraclose $stm
+	oralogoff $lda
+    }
+
+    # the rowid of the fixture row with the given id
+    proc rowid_of {stm id} {
+	orasql $stm "select rowid from oratcl___lob2 where id = $id"
+	orafetch $stm -datavariable row
+	lindex $row 0
+    }
+
+    # a CLOB or BLOB of any length used to be cut off after lobpsize/4
+    # characters (and every BLOB read failed with ORA-24801)
+    test oralob2-1.1 {oralob2: a CLOB longer than the read buffer is read completely} {
+	-constraints testoralob2
+	-setup {
+		fixture_create
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 1]
+	}
+	-body {
+		set res {}
+		foreach size {1 100 3000 10000 100000} {
+			oraconfig $tst(stm) lobpsize $size
+			oralob2 read $tst(stm) -table oratcl___lob2 -column c -rowid $tst(rid) \
+				-lobtype clob -datavariable data
+			lappend res [expr {$data eq [string repeat "a\u00e9" 10000]}]
+		}
+		set res
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain data
+	}
+	-result {1 1 1 1 1}
+    }
+
+    test oralob2-1.2 {oralob2: a BLOB longer than the read buffer is read completely} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 1]
+	}
+	-body {
+		set res {}
+		foreach size {1 100 3000 10000 100000} {
+			oraconfig $tst(stm) lobpsize $size
+			oralob2 read $tst(stm) -table oratcl___lob2 -column b -rowid $tst(rid) \
+				-lobtype blob -datavariable data
+			lappend res [expr {$data eq [string repeat ABCDEFGH 2500]}]
+		}
+		set res
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain data
+	}
+	-result {1 1 1 1 1}
+    }
+
+    test oralob2-1.3 {oralob2: a LOB that fits in one read} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 3]
+	}
+	-body {
+		oralob2 read $tst(stm) -table oratcl___lob2 -column c -rowid $tst(rid) \
+			-lobtype clob -datavariable c
+		oralob2 read $tst(stm) -table oratcl___lob2 -column b -rowid $tst(rid) \
+			-lobtype blob -datavariable b
+		list $c $b
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain c b
+	}
+	-result {{tiny clob} {tiny blob}}
+    }
+
+    test oralob2-1.4 {oralob2: a NULL LOB sets the variable to empty and returns 0} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 2]
+	}
+	-body {
+		set rc [oralob2 read $tst(stm) -table oratcl___lob2 -column c -rowid $tst(rid) \
+			-lobtype clob -datavariable nulldata]
+		list $rc [info exists nulldata] $nulldata
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain nulldata
+	}
+	-result {0 1 {}}
+    }
+
+    test oralob2-2.1 {oralob2: -datavariable naming an array is an error} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 3]
+		array set arr {a 1}
+	}
+	-body {
+		oralob2 read $tst(stm) -table oratcl___lob2 -column c -rowid $tst(rid) \
+			-lobtype clob -datavariable arr
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain arr
+	}
+	-returnCodes error
+	-result {can't set "arr": variable is array}
+    }
+
+    test oralob2-2.2 {oralob2: an option without its value is an error} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+		oralob2 read $tst(stm) -table oratcl___lob2 -column c -datavariable
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {oralob2: option -datavariable requires a value}
+    }
+
+    test oralob2-2.3 {oralob2: a valid rowid that matches no row is an error} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		# the rowid of a row that has since been deleted
+		oraparse $tst(stm) {insert into oratcl___lob2 (id) values (4)}
+		oraexec $tst(stm)
+		set tst(rid) [rowid_of $tst(stm) 4]
+		oraparse $tst(stm) {delete from oratcl___lob2 where id = 4}
+		oraexec $tst(stm)
+		oracommit $tst(lda)
+	}
+	-body {
+		oralob2 read $tst(stm) -table oratcl___lob2 -column c -rowid $tst(rid) \
+			-lobtype clob -datavariable data
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+	}
+	-returnCodes error
+	-result {oralob2: no row found for that rowid}
+    }
+
+    # -table and -column are pasted into the SELECT, so only plain names are accepted
+    test oralob2-3.1 {oralob2: SQL in -table or -column is refused} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 3]
+	}
+	-body {
+		set res {}
+		foreach {opt value} [list \
+			-table "oratcl___lob2 WHERE 1=0 UNION ALL SELECT to_clob('x') FROM dual --" \
+			-table "oratcl___lob2 t" \
+			-table "a.b.c" \
+			-table "" \
+			-column "c, b" \
+			-column "(select 1 from dual)" \
+			-column "c\"" \
+			-column "t.c"] {
+			set args [list -table oratcl___lob2 -column c]
+			dict set args $opt $value
+			set code [catch {oralob2 read $tst(stm) {*}$args -rowid $tst(rid) \
+				-lobtype clob -datavariable data} err]
+			lappend res [list $code [string match "*is not a valid * name*" $err]]
+		}
+		set res
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain data
+	}
+	-result {{1 1} {1 1} {1 1} {1 1} {1 1} {1 1} {1 1} {1 1}}
+    }
+
+    test oralob2-3.2 {oralob2: owner-qualified and quoted names are accepted} {
+	-constraints testoralob2
+	-setup {
+		set tst(lda) [oralogon $::ora_constr]
+		set tst(stm) [oraopen $tst(lda)]
+		set tst(rid) [rowid_of $tst(stm) 3]
+		# the owner is whoever the test is connected as
+		orasql $tst(stm) {select user from dual}
+		orafetch $tst(stm) -datavariable owner
+		set tst(owner) [lindex $owner 0]
+	}
+	-body {
+		oralob2 read $tst(stm) -table "$tst(owner).oratcl___lob2" -column c -rowid $tst(rid) \
+			-lobtype clob -datavariable plain
+		oralob2 read $tst(stm) -table {"ORATCL___LOB2"} -column {"C"} -rowid $tst(rid) \
+			-lobtype clob -datavariable quoted
+		list $plain $quoted
+	}
+	-cleanup {
+		oraclose $tst(stm)
+		oralogoff $tst(lda)
+		array unset tst
+		unset -nocomplain plain quoted owner
+	}
+	-result {{tiny clob} {tiny clob}}
+    }
+
+    fixture_drop
+
+    cleanupTests
+}
+namespace delete ::tcl::test::oralob2
+return

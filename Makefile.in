@@ -247,8 +247,9 @@ test: binaries libraries
 # is clean. Needs gcc, clang-format, clang-tidy and cppcheck.
 LINT_FILES = generic/oraautocom.c generic/orabindexec.c generic/orabreak.c generic/oraclose.c \
   generic/oracommit.c generic/oraconfig.c generic/oraexec.c generic/orafetch.c \
-  generic/oralogoff.c generic/oralogon.c generic/oramsg.c generic/oraopen.c \
-  generic/oraparse.c generic/oraplexec.c generic/oraroll.c generic/orasql.c
+  generic/oralob2.c generic/oralogoff.c generic/oralogon.c generic/oramsg.c \
+  generic/oraopen.c generic/oraparse.c generic/oraplexec.c generic/oraroll.c \
+  generic/orasql.c
 
 lint:
 	cd $(srcdir) && clang-format --dry-run -Werror $(LINT_FILES)
