@@ -819,3 +819,90 @@ user knows to set `NLS_LANG`.
 - [ ] Document it in the Users Guide and man page, and in the "Upgrading to Oratcl 5.0.x"
   section as a behavior change (CLAUDE.md rule), because a script written against a
   single-byte client character set will now see UTF-8
+
+## Story 22: Adopt newer OCI functions and Oracle 26ai features
+
+Oratcl still calls the OCI functions it was written against. Oracle has since added newer
+versions of several of them, and the 26ai database adds column types and login methods that
+need driver support. Raised by the maintainer while reviewing `orainfo.c` for 5.0.1, where
+`OCIServerRelease` reported `23.0.0.0.0` on 26ai and `OCIServerRelease2` reports the full
+`23.26.3.0.0` (that one is done). **Sequencing:** start this after Story 19 (most of the
+OCI table is loaded in `generic/oratcl.c`, which is the last file to convert) and after
+Story 21 (the client character set changes how text lengths are counted).
+
+### Part A: newer versions of OCI calls
+
+What `generic/oratcl.c` loads today (via `DLSYM`): `OCIAttrGet`, `OCIAttrSet`,
+`OCIBindByName`, `OCIBindDynamic`, `OCIBreak`, `OCIClientVersion`, `OCIDefineByPos`,
+`OCIDescribeAny`, `OCIDescriptorAlloc`, `OCIDescriptorFree`, `OCIEnvCreate`, `OCIEnvInit`,
+`OCIErrorGet`, `OCIHandleAlloc`, `OCIHandleFree`, `OCIInitialize`, `OCILobGetLength`,
+`OCILobGetLength2`, `OCILobRead`, `OCILobRead2`, `OCINlsGetInfo`, `OCINlsNumericInfoGet`,
+`OCIParamGet`, `OCIParamSet`, `OCIReset`, `OCIServerAttach`, `OCIServerDetach`,
+`OCIServerRelease`, `OCIServerRelease2`, `OCIServerVersion`, `OCISessionBegin`,
+`OCISessionEnd`, `OCIStmtExecute`, `OCIStmtFetch`, `OCIStmtGetPieceInfo`, `OCIStmtPrepare`,
+`OCIStmtSetPieceInfo`, `OCITerminate`, `OCITransCommit`, `OCITransRollback`. Already
+adopted: `OCILobRead2`, `OCILobGetLength2`, `OCIServerRelease2`. Candidates (all present in
+the 23.26 SDK):
+
+- [ ] `OCIBindByName2` and `OCIDefineByPos2`: 64-bit (`sb8`) buffer lengths instead of
+  `sb4`. `orabind` casts every length to `sb4`, and `orafetch`/`oracols` cap column sizes
+  (`OratclDesc.size` is a `ub2`). This is the natural place to remove those limits, and it
+  ties into the 16-bit size fields met while converting `orabind.c`
+- [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): client-side statement caching, so a
+  statement parsed in a loop is not parsed again. Changes the lifetime of the statement
+  handle, so check `oraparse`, `oraclose` and the REF CURSOR handling first
+- [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
+  calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
+  `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
+- [ ] `OCIEnvCreate` to `OCIEnvNlsCreate`: already tracked in Story 21 (UTF-8 client)
+- [ ] `orainfo server` can use the version text that `OCIServerRelease2` already returns
+  instead of a separate `OCIServerVersion` call
+- [ ] Session pools (`OCISessionPoolCreate`) instead of one `OCIServerAttach` +
+  `OCISessionBegin` per logon: a different kind of change (it affects `oralogon`,
+  `oralogoff`, and Story 20's threading rules), so decide whether it belongs here
+- [ ] For every call adopted: keep the older call as a fallback while a client older than the
+  call is supported (`orainfo release` does this: `OCIServerRelease2` is used when the
+  symbol loads, `OCIServerRelease` otherwise), add a test, and add a CHANGELOG entry
+
+### Part B: Oracle 26ai database features
+
+**Probed 2026-11-29** (Oracle 26ai `FREE`, Instant Client 23.26): a table with `BOOLEAN`,
+`VECTOR(3, FLOAT32)` and `JSON` columns fetches without any change to Oratcl, as text:
+`orafetch` returned `1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}`. What is
+missing is smaller: `oradesc` reports the type of all three as `UNKNOWN` (no entry for
+type codes 252 `SQLT_BOL`, 127 `SQLT_VEC` and 119 `SQLT_JSON` in `Oratcl_Attributes`,
+`generic/oratcl.c`), and for `VECTOR` and `JSON` it reports a size of `8200` and, for
+`VECTOR`, a meaningless precision and scale. Test notes: a vector column cannot be created
+in the `SYSTEM` tablespace (`ORA-43853`), so the test table needs `TABLESPACE USERS`; and a
+`BOOLEAN` bind needs a boolean expression (`where :b = true`, not `where :b`).
+
+Features that need driver work:
+
+- [ ] Type names and sizes in `oradesc`/`oracols` for `BOOLEAN`, `VECTOR` and `JSON`
+  (`Oratcl_Attributes`), with tests
+- [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
+  natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
+  `OSON`). Binding a vector from a Tcl list is the part that needs design
+- [ ] `BOOLEAN` binds and fetches as a native type (`SQLT_BOL`) rather than as the text `T`/`F`
+- [ ] Token-based login for Azure AD and OCI IAM OAuth2 (single sign-on): session attributes
+  such as `OCI_ATTR_TOKEN` in `oralogon`, which is a new authentication path rather than a
+  column type
+- [ ] Unicode 15 text: covered by Story 21 (the client character set)
+
+Features that need no driver work (SQL or server side, they already work through `orasql`,
+`oraparse` and `oraexec`), so only the documentation and a few tests are worth doing:
+JSON Relational Duality views, operational property graphs (SQL/PGQ), lock-free
+reservations, priority transactions, data use case domains, schema privileges, the
+`DB_DEVELOPER_ROLE` role, SQL Firewall, in-database machine learning, sharding with Raft
+replication, microservice (cross-service transaction) support, JavaScript stored procedures,
+and the SQL enhancements (direct joins for `UPDATE`/`DELETE`, `SELECT` without `FROM`,
+`GROUP BY` alias or position).
+
+Not Oratcl's concern (they use their own client protocols): Kafka APIs for Transactional
+Event Queues, and Oracle as a Redis server.
+
+- [ ] Add a short "Oracle 26ai" section to the Users Guide listing which of the above work
+  today (with a one-line example each) and which need the changes in this story
+- [ ] Add a few tests that exercise 26ai-only SQL through Oratcl (`BOOLEAN`, `VECTOR`,
+  `SELECT` without `FROM`, a property graph query), each skipped cleanly on an older database
+  with a `testConstraint`
