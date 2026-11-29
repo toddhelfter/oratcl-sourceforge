@@ -133,6 +133,16 @@ typedef	sword (*OCISERVERRELEASE) (dvoid *hndlp,
 				   ub4 *version);
 extern OCISERVERRELEASE OCI_ServerRelease;
 
+/* OCIServerRelease2 (Oracle client 18c and later) returns the full five-digit version */
+typedef	sword (*OCISERVERRELEASE2) (dvoid *hndlp,
+				    OCIError *errhp,
+				    OraText *bufp,
+				    ub4 bufsz,
+				    ub1 hndltype,
+				    ub4 *version,
+				    ub4 mode);
+extern OCISERVERRELEASE2 OCI_ServerRelease2;
+
 typedef	sword (*OCICLIENTVERSION) (sword *major_version,
 				   sword *minor_version,
 				   sword *update_num,

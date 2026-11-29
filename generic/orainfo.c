@@ -167,19 +167,28 @@ Oratcl_InfoServer(Tcl_Interp *interp, OratclLogs *LogPtr)
 static int
 Oratcl_InfoRelease(Tcl_Interp *interp, OratclLogs *LogPtr)
 {
-    OraText rlsbuff[OCI_NLS_MAXBUFSZ];
+    OraText rlsbuff[512];
     ub4 rlsnumb = 0;
     sword rc;
 
-    rc = OCI_ServerRelease(LogPtr->svchp, LogPtr->errhp, rlsbuff, (size_t) OCI_NLS_MAXBUFSZ,
-                           OCI_HTYPE_SVCCTX, &rlsnumb);
+    /* OCIServerRelease2 (client 18c and later) reports 23.26.3.0.0 where OCIServerRelease
+     * says 23.0.0.0.0 */
+    if (OCI_ServerRelease2 != NULL) {
+        rc = OCI_ServerRelease2(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
+                                OCI_HTYPE_SVCCTX, &rlsnumb, OCI_DEFAULT);
+    } else {
+        rc = OCI_ServerRelease(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
+                               OCI_HTYPE_SVCCTX, &rlsnumb);
+    }
     if (rc != OCI_SUCCESS) {
         return Oratcl_InfoFail(interp, LogPtr, rc);
     }
 
-    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%u.%u.%u.%u.%u", (rlsnumb >> 24) & 0xFFU,
-                                           (rlsnumb >> 20) & 0xFU, (rlsnumb >> 12) & 0xFFU,
-                                           (rlsnumb >> 8) & 0xFU, rlsnumb & 0xFFU));
+    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%d.%d.%d.%d.%d", (int) OCI_SERVER_RELEASE_REL(rlsnumb),
+                                           (int) OCI_SERVER_RELEASE_REL_UPD(rlsnumb),
+                                           (int) OCI_SERVER_RELEASE_REL_UPD_REV(rlsnumb),
+                                           (int) OCI_SERVER_RELEASE_REL_UPD_INC(rlsnumb),
+                                           (int) OCI_SERVER_RELEASE_EXT(rlsnumb)));
     return TCL_OK;
 }
 

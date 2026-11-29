@@ -620,9 +620,10 @@ output as a pointer (`ub4 *rlsnumb = 0`, `sb4 *nlsnumb = NULL`) and then passed 
 an 8-byte pointer and the code read the pointer back as the number; that works only on a little-endian machine (HP-UX,
 Solaris/SPARC and AIX in Story 13 are big-endian); `nlsgetinfo` ignored its return code and returned an uninitialized
 buffer on failure; `orainfo status` ignored its return code; `Tcl_DStringInit` on the logon handle's error string leaked it;
-extra arguments were ignored everywhere; `Tcl_WrongNumArgs(interp, objc, ...)` repeated the arguments. Fixed with 9 new
-tests. Not changed: `orainfo release` reports `23.0.0.0.0` on 26ai (it matches `v$instance.version`; the full version
-23.26.3.0.0 is in `orainfo server`), and the `loginhandle` typo alias stays. **Also look for:** an output parameter
+extra arguments were ignored everywhere; `Tcl_WrongNumArgs(interp, objc, ...)` repeated the arguments. Fixed with 10 new
+tests. `orainfo release` reported `23.0.0.0.0` on 26ai because `OCIServerRelease` predates the 18c numbering; it now calls
+`OCIServerRelease2` (fallback to the old call for a client older than 18c) and reports `23.26.3.0.0`. The `loginhandle` typo
+alias stays. **Also look for:** an output parameter
 declared as a pointer instead of a value; an OCI call whose return code is ignored before its output is used.
 
 - [x] `oralob.c` PL/SQL injection: **checked, not exploitable as first suspected.** `oralob` is Tcl code held

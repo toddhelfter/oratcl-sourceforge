@@ -779,6 +779,25 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 
 #define OCI_NLS_MAXBUFSZ   100 /* Max buffer size may need for OCINlsGetInfo */
 
+/*
+ * The five digits of the version number returned by OCIServerRelease2. The same
+ * macros decode OCIServerRelease from a database older than 18.1, which used a
+ * different encoding.
+ */
+#define OCI_SERVER_RELEASE_REL(v) ((sword) (((v) >> 24) & 0x000000FF))
+#define OCI_SERVER_RELEASE_REL_UPD(v) \
+    ((OCI_SERVER_RELEASE_REL(v) < 18) ? ((sword) (((v) >> 20) & 0x0000000F)) \
+                                      : ((sword) (((v) >> 16) & 0x000000FF)))
+#define OCI_SERVER_RELEASE_REL_UPD_REV(v) \
+    ((OCI_SERVER_RELEASE_REL(v) < 18) ? ((sword) (((v) >> 12) & 0x000000FF)) \
+                                      : ((sword) (((v) >> 12) & 0x0000000F)))
+#define OCI_SERVER_RELEASE_REL_UPD_INC(v) \
+    ((OCI_SERVER_RELEASE_REL(v) < 18) ? ((sword) (((v) >> 8) & 0x0000000F)) \
+                                      : ((sword) (((v) >> 4) & 0x000000FF)))
+#define OCI_SERVER_RELEASE_EXT(v) \
+    ((OCI_SERVER_RELEASE_REL(v) < 18) ? ((sword) (((v) >> 0) & 0x000000FF)) \
+                                      : ((sword) (((v) >> 0) & 0x0000000F)))
+
 #define OCI_NLS_BINARY            0x1           /* for the binary comparison */
 #define OCI_NLS_LINGUISTIC        0x2           /* for linguistic comparison */
 #define OCI_NLS_CASE_INSENSITIVE  0x10    /* for case-insensitive comparison */

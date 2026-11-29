@@ -124,6 +124,7 @@ OCITRANSROLLBACK OCI_TransRollback;
 OCITERMINATE	OCI_Terminate;
 OCISERVERVERSION OCI_ServerVersion;
 OCISERVERRELEASE OCI_ServerRelease;
+OCISERVERRELEASE2 OCI_ServerRelease2;
 OCICLIENTVERSION OCI_ClientVersion;
 OCISTMTPREPARE	OCI_StmtPrepare;
 OCISTMTGETPIECEINFO	OCI_StmtGetPieceInfo;
@@ -411,6 +412,7 @@ Oratcl_Init(Tcl_Interp *interp)
 	DLSYM(handle, "OCITransRollback", OCI_TransRollback, OCITRANSROLLBACK);
 	DLSYM(handle, "OCIServerVersion", OCI_ServerVersion, OCISERVERVERSION);
 	DLSYM(handle, "OCIServerRelease", OCI_ServerRelease, OCISERVERRELEASE);
+	DLSYM(handle, "OCIServerRelease2", OCI_ServerRelease2, OCISERVERRELEASE2);
 	DLSYM(handle, "OCIClientVersion", OCI_ClientVersion, OCICLIENTVERSION);
 	DLSYM(handle, "OCITerminate",	OCI_Terminate,	     OCITERMINATE);
 	DLSYM(handle, "OCIParamGet",	OCI_ParamGet,	     OCIPARAMGET);

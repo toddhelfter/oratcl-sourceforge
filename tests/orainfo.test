@@ -120,6 +120,34 @@ namespace eval ::tcl::test::orainfo {
 	-result 1
     }
 
+    test orainfo-2.5 {orainfo: release is the full version of the database} {
+	-constraints testorainfo
+	-setup {
+		set info_lda [oralogon $::ora_constr]
+		set info_stm [oraopen $info_lda]
+		set info_ok [expr {![catch {
+			oraparse $info_stm {select version_full from product_component_version where rownum = 1}
+			oraexec $info_stm
+			orafetch $info_stm -datavariable info_full
+		}]}]
+	}
+	-body {
+		# version_full exists from Oracle 18c; the release needs a 18c or later client as well
+		if {!$info_ok || [orainfo release $info_lda] eq "[lindex [split [orainfo client] .] 0].0.0.0.0"} {
+			return skipped
+		}
+		regexp {^\d+\.\d+\.\d+\.\d+\.\d+} $info_full info_five
+		expr {[orainfo release $info_lda] eq $info_five}
+	}
+	-cleanup {
+		oraclose $info_stm
+		oralogoff $info_lda
+		unset -nocomplain info_stm info_lda info_ok info_full info_five
+	}
+	-match regexp
+	-result {^(1|skipped)$}
+    }
+
     test orainfo-2.1 {orainfo: nlsgetinfo of a text item} {
 	-constraints testorainfo
 	-setup {
