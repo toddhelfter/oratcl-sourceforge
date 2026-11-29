@@ -5,8 +5,8 @@ Database server via the Oracle Call Interface (OCI). It adds Tcl commands to log
 Oracle server, send SQL or PL/SQL, read results back as Tcl lists, manage transactions, and
 work with LOBs — without requiring any Oracle-side PL/SQL wrappers for the common cases.
 
-> **Status:** version 5.0, ported to Tcl 9 and verified against Oracle 23c, with the
-> Oracle 23c/Tcl 9 compatibility and security hardening work tracked in [TODO.md](TODO.md).
+> **Status:** version 5.0.1, ported to Tcl 9 and verified against Oracle 23c and 26ai, with the
+> remaining work tracked in [TODO.md](TODO.md); see [CHANGELOG.md](CHANGELOG.md) for what changed.
 > For the project's origin, ownership history, and related projects, see [WIKI.md](WIKI.md).
 
 ## Features

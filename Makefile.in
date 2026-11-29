@@ -353,7 +353,7 @@ dist-clean:
 
 dist: dist-clean
 	mkdir -p $(DIST_DIR)
-	cp -p $(srcdir)/CHANGELOG.md $(srcdir)/README* $(srcdir)/license* \
+	cp -p $(srcdir)/CHANGELOG.md $(srcdir)/README.md $(srcdir)/license* \
 		$(srcdir)/LICENSE $(srcdir)/COPYRIGHT $(srcdir)/INSTALL \
 		$(srcdir)/aclocal.m4 $(srcdir)/configure $(srcdir)/*.in \
 		$(DIST_DIR)/
