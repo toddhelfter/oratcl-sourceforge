@@ -98,6 +98,9 @@ A patch release for Oracle 26ai (the 5.0 release predates the 26ai validation wo
 	* Loading the package now explains why the Oracle client library could not be loaded (it used to give an empty error), and also
 	  looks in `$ORACLE_HOME/libclntsh` (the Instant Client layout) and the system library path when `ORACLE_LIBRARY` is not set;
 	  an out-of-bounds write in the error-message code is fixed
+	* `orafetch`: `BINARY_FLOAT` and `BINARY_DOUBLE` values are no longer cut short (`1.5` came back as `1.5E`), a BLOB keeps all
+	  its bytes (it was cut at the first NUL byte), and the deprecated `unicode` option works under Tcl 9. **Behavior change:**
+	  a BLOB is returned as its exact bytes, and a `-datavariable` that names an array is an error
 	* Test-suite fixes for 23c/26ai behavior changes, plus new `oramsg` tests
 	* 26ai column added to the FAQ version compatibility table
 

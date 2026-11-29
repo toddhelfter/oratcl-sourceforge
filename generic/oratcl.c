@@ -33,6 +33,7 @@
 #endif
 
 #include <ctype.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 #ifdef __WIN32__
@@ -698,19 +699,12 @@ Oratcl_ColFree(OratclCols *ColPtr)
 
             /* if column is a LOB, the LobLocators have been stored in valuep */
             if ((ColPtr->dty == SQLT_CLOB) || (ColPtr->dty == SQLT_BLOB)) {
+                OCILobLocator **slots = (OCILobLocator **) ColPtr->column.valuep;
                 int nRow;
 
                 for (nRow = 0; nRow < ColPtr->nFetchRows; nRow++) {
-                    OCILobLocator *locator;
-
-                    const unsigned char *slot = (const unsigned char *) ColPtr->column.valuep +
-                                                (size_t) ColPtr->column.valuesz * (size_t) nRow;
-
-                    /* the slot holds a pointer, but it may not be aligned for one */
-                    memcpy(&locator, slot,
-                           sizeof(OCILobLocator *)); /* NOLINT(bugprone-sizeof-expression) */
-                    if (locator != NULL) {
-                        OCI_DescriptorFree((dvoid *) locator, (ub4) OCI_DTYPE_LOB);
+                    if (slots[nRow] != NULL) {
+                        OCI_DescriptorFree((dvoid *) slots[nRow], (ub4) OCI_DTYPE_LOB);
                     }
                 }
             }
@@ -795,9 +789,136 @@ Oratcl_LogFree(OratclLogs *LogPtr)
 }
 
 /*
+ * Oratcl_ReadLob --
+ *    Read the whole LOB of column col in row rn, one lobpsize piece at a time,
+ *    into lobStr. buf is a lobpsize + 1 byte buffer. On failure the interpreter
+ *    result is set and TCL_ERROR returned.
+ */
+
+static int
+Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
+               const OratclCols *col, int rn, char *buf, Tcl_DString *lobStr)
+{
+    OCILobLocator *locator = ((OCILobLocator **) col->column.valuep)[rn];
+    ub4 nLength = 0;
+    ub4 nAMTP;
+    sword rc;
+
+    rc = OCI_LobGetLength(LogPtr->svchp, LogPtr->errhp, locator, &nLength);
+    if (rc != OCI_SUCCESS) {
+        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+        return TCL_ERROR;
+    }
+    if (nLength == 0) {
+        return TCL_OK;
+    }
+
+    nAMTP = nLength;
+    do {
+        rc = OCI_LobRead(LogPtr->svchp, LogPtr->errhp, locator, &nAMTP, (ub4) 1, (dvoid *) buf,
+                         (ub4) StmPtr->lobpsize, (dvoid *) 0,
+                         (sb4(*)(dvoid *, CONST dvoid *, ub4, ub1)) 0, (ub2) 0,
+                         (ub1) SQLCS_IMPLICIT);
+        if (rc != OCI_SUCCESS && rc != OCI_NEED_DATA) {
+            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+            return TCL_ERROR;
+        }
+        if (nAMTP == 0) {
+            Tcl_SetObjResult(interp, Tcl_ObjPrintf("reading the LOB of column %s returned no data",
+                                                   (char *) col->column.name));
+            return TCL_ERROR;
+        }
+        Tcl_DStringAppend(lobStr, buf, (Tcl_Size) nAMTP);
+    } while (rc == OCI_NEED_DATA);
+
+    return TCL_OK;
+}
+
+/*
+ * Oratcl_ColValue --
+ *    The Tcl object for the value of column col in row rn, or NULL (with the
+ *    interpreter result set) if a LOB could not be read. buf is the LOB read
+ *    buffer, used only for LOB columns.
+ */
+
+static Tcl_Obj *
+Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
+                const OratclCols *col, int rn, const char *null_str, char *buf)
+{
+    Tcl_DString convStr;
+    Tcl_Obj *obj;
+    const char *data;
+    size_t stride;
+
+    if (col->indp[rn] == -1) {
+        /* NULL: for a cursor "", by default "0" for a number and "", else the user's nullvalue */
+        if (col->column.typecode == SQLT_CUR) {
+            data = "";
+        } else if (strcmp(null_str, "default") == 0) {
+            data = (col->column.typecode == SQLT_NUM) ? "0" : "";
+        } else {
+            data = null_str;
+        }
+        return Tcl_NewStringObj(data, -1);
+    }
+
+    if (col->column.valuesz == 0) {
+        return Tcl_NewStringObj("", 0);
+    }
+
+    Tcl_DStringInit(&convStr);
+
+    if (col->dty == SQLT_BLOB || col->dty == SQLT_CLOB) {
+        Tcl_DString lobStr;
+
+        Tcl_DStringInit(&lobStr);
+        if (Oratcl_ReadLob(interp, StmPtr, LogPtr, col, rn, buf, &lobStr) != TCL_OK) {
+            Tcl_DStringFree(&lobStr);
+            return NULL;
+        }
+        if (col->dty == SQLT_BLOB) {
+            /* binary data: it may hold NUL bytes, and no encoding applies */
+            obj = Tcl_NewByteArrayObj((const unsigned char *) Tcl_DStringValue(&lobStr),
+                                      Tcl_DStringLength(&lobStr));
+        } else if (StmPtr->utfmode) {
+            Tcl_ExternalToUtfDString(NULL, Tcl_DStringValue(&lobStr), Tcl_DStringLength(&lobStr),
+                                     &convStr);
+            obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
+        } else {
+            obj = Tcl_NewStringObj(Tcl_DStringValue(&lobStr), Tcl_DStringLength(&lobStr));
+        }
+        Tcl_DStringFree(&lobStr);
+        Tcl_DStringFree(&convStr);
+        return obj;
+    }
+
+    if (StmPtr->unicode) {
+        /* the buffer holds UTF-16 (Oracle's utext), and rlenp is its length in characters */
+        stride = ((size_t) col->column.valuesz + 1) * sizeof(utext);
+        Tcl_Char16ToUtfDString((const unsigned short *) (col->column.valuep + stride * (size_t) rn),
+                               (Tcl_Size) col->rlenp[rn], &convStr);
+        obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
+        Tcl_DStringFree(&convStr);
+        return obj;
+    }
+
+    stride = (size_t) col->column.valuesz + 1;
+    data = col->column.valuep + stride * (size_t) rn;
+    if (StmPtr->utfmode) {
+        Tcl_ExternalToUtfDString(NULL, data, -1, &convStr);
+        obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
+        Tcl_DStringFree(&convStr);
+    } else {
+        obj = Tcl_NewStringObj(data, -1);
+    }
+    return obj;
+}
+
+/*
  *----------------------------------------------------------------------
  * Oratcl_ColAppend
  *      appends column results to tcl result
+ *      returns 0, or -1 (with the interpreter result set) on error
  *----------------------------------------------------------------------
  */
 
@@ -805,198 +926,87 @@ int
 Oratcl_ColAppend(Tcl_Interp *interp, OratclStms *StmPtr, Tcl_Obj *listvar, Tcl_Obj *arrayvar,
                  int hashType)
 {
-    int rn;
-    OratclCols *ColPtr;
-    OratclCols *col;
-    char *null_str;
-    int idx;
-
-    Tcl_DString uniStr;
-    Tcl_DString lobStr;
-    char *tmp = NULL;
-    char *pValue = NULL;
-    Tcl_Obj *val_obj;
-    Tcl_Obj *tmp_obj;
+    int rn = StmPtr->fetchidx;
+    const OratclCols *ColPtr;
+    const OratclCols *col;
+    const OratclLogs *LogPtr;
+    const char *null_str;
+    char *lobBuf = NULL;
     Tcl_Obj *lst_obj = NULL;
-    OratclLogs *LogPtr;
+    int idx;
+    int tcl_return = -1;
 
     /* quick sanity check */
-    rn = StmPtr->fetchidx;
     if (rn < 0 || rn >= StmPtr->fetchmem) {
-        /* TMH Does this ever happen ??? if so can it be tested for? */
         return 0;
     }
 
-    if (arrayvar) {
-        (void) Tcl_UnsetVar2(interp, Tcl_GetStringFromObj(arrayvar, NULL), (char *) NULL, 0);
-    }
-
-    /*
-     * If PL/SQL, use bind_list else use col_list.
-     */
+    /* If PL/SQL, use bind_list else use col_list. */
     if (StmPtr->sqltype == OCI_STMT_BEGIN || StmPtr->sqltype == OCI_STMT_DECLARE) {
         ColPtr = StmPtr->bind_list;
     } else {
         ColPtr = StmPtr->col_list;
     }
 
-    null_str = Tcl_GetStringFromObj(StmPtr->nullvalue, NULL);
+    null_str = Tcl_GetString(StmPtr->nullvalue);
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
-    if (listvar) {
-        lst_obj = Tcl_NewListObj(0, NULL);
-    }
 
-    /*
-     * Check for a LOB column and allocate a buffer piece.
-     * The buffer piece can be used for multiple columns.
-     */
-    for (col = ColPtr, idx = 1; col != NULL; col = col->next, idx++) {
-        if ((col->dty == SQLT_BLOB) || (col->dty == SQLT_CLOB)) {
-            pValue = ckalloc(StmPtr->lobpsize + 1);
-            if (pValue == NULL) {
+    /* One LOB buffer is allocated for all the LOB columns. */
+    for (col = ColPtr; col != NULL; col = col->next) {
+        if (col->dty == SQLT_BLOB || col->dty == SQLT_CLOB) {
+            lobBuf = Tcl_AttemptAlloc((size_t) StmPtr->lobpsize + 1);
+            if (lobBuf == NULL) {
+                Tcl_SetObjResult(interp, Tcl_NewStringObj("cannot allocate lobpsize bytes", -1));
                 return -1;
             }
-            pValue[0] = '\0';
+            lobBuf[0] = '\0';
             break;
         }
     }
 
+    if (arrayvar) {
+        (void) Tcl_UnsetVar2(interp, Tcl_GetString(arrayvar), (char *) NULL, 0);
+    }
+    if (listvar) {
+        lst_obj = Tcl_NewListObj(0, NULL);
+        Tcl_IncrRefCount(lst_obj);
+    }
+
     for (col = ColPtr, idx = 1; col != NULL; col = col->next, idx++) {
+        Tcl_Obj *val_obj = Oratcl_ColValue(interp, StmPtr, LogPtr, col, rn, null_str, lobBuf);
 
-        Tcl_DStringInit(&uniStr);
-        Tcl_DStringInit(&lobStr);
-
-        /* for cursor type, just return a null */
-        /* get pointer to next row column data buffer */
-
-        if ((sb2) col->indp[rn] == -1) {
-            if (col->column.typecode == SQLT_CUR) {
-                tmp = "";
-            } else {
-                /* default :: if number "0" else "" */
-                if (*null_str == 'd' && strcmp(null_str, "default") == 0) {
-
-                    if (col->column.typecode == SQLT_NUM) {
-                        tmp = "0";
-                    } else {
-                        tmp = "";
-                    }
-                } else {
-                    /* return user defined nullvalue */
-                    tmp = null_str;
-                }
-            }
-        } else if (col->column.valuesz > 0) {
-
-            /*
-             *  Read the LOB value
-             */
-
-            if ((col->dty == SQLT_BLOB) || (col->dty == SQLT_CLOB)) {
-                OCILobLocator **pLocator;
-                ub4 nLength = 0;
-                ub4 nAMTP;
-                sword nStatus;
-                ub4 nOffset = 1;
-
-                pLocator = (OCILobLocator **) (col->column.valuep + (rn * col->column.valuesz));
-
-                (void) OCI_LobGetLength(LogPtr->svchp, LogPtr->errhp, *pLocator, &nLength);
-
-                if (nLength > 0) {
-
-                    nAMTP = nLength;
-
-                    do {
-
-                        nStatus =
-                            OCI_LobRead(LogPtr->svchp, LogPtr->errhp, *pLocator, &nAMTP,
-                                        (ub4) nOffset, (dvoid *) (pValue), StmPtr->lobpsize,
-                                        (dvoid *) 0, (sb4(*)(dvoid *, CONST dvoid *, ub4, ub1)) 0,
-                                        (ub2) 0, (ub1) SQLCS_IMPLICIT);
-
-                        if ((nStatus != OCI_SUCCESS) && (nStatus != OCI_NEED_DATA)) {
-                            ckfree(pValue);
-                            Tcl_DStringFree(&lobStr);
-                            return -3;
-                        }
-
-                        if (nAMTP == 0) {
-                            Tcl_DStringFree(&lobStr);
-                            return -4;
-                        }
-
-                        Tcl_DStringAppend(&lobStr, pValue, nAMTP);
-
-                    } while (nStatus == OCI_NEED_DATA);
-
-                    tmp = Tcl_DStringValue(&lobStr);
-
-                } else {
-                    tmp = "";
-                }
-
-            } else {
-                if (StmPtr->unicode) {
-                    tmp = (char *) col->column.valuep +
-                          (col->column.valuesz + 1) * sizeof(utext) * rn;
-                } else {
-                    tmp = col->column.valuep + (rn * (col->column.valuesz + 1));
-                }
-            }
-
-            if (StmPtr->utfmode) {
-                Tcl_ExternalToUtfDString(NULL, tmp, -1, &uniStr);
-                tmp = Tcl_DStringValue(&uniStr);
-            }
-
-        } else {
-            tmp = "";
+        if (val_obj == NULL) {
+            goto common_exit;
         }
+        Tcl_IncrRefCount(val_obj);
 
         if (arrayvar) {
-
-            if (StmPtr->unicode) {
-                val_obj = Tcl_NewUnicodeObj((const Tcl_UniChar *) tmp, col->rlenp[rn]);
-            } else {
-                val_obj = Tcl_NewStringObj((char *) tmp, strlen(tmp));
-            }
-            Tcl_IncrRefCount(val_obj);
+            Tcl_Obj *key_obj;
+            Tcl_Obj *stored;
 
             if (hashType) {
-                tmp_obj = Tcl_NewStringObj((char *) col->column.name, (int) col->column.namesz);
+                key_obj =
+                    Tcl_NewStringObj((char *) col->column.name, (Tcl_Size) col->column.namesz);
             } else {
-                tmp_obj = Tcl_NewIntObj(idx);
+                key_obj = Tcl_NewIntObj(idx);
             }
-
-            Tcl_IncrRefCount(tmp_obj);
-            Tcl_ObjSetVar2(interp, arrayvar, tmp_obj, val_obj, TCL_LEAVE_ERR_MSG);
-            Tcl_DecrRefCount(tmp_obj);
-
-            Tcl_DecrRefCount(val_obj);
+            Tcl_IncrRefCount(key_obj);
+            stored = Tcl_ObjSetVar2(interp, arrayvar, key_obj, val_obj, TCL_LEAVE_ERR_MSG);
+            Tcl_DecrRefCount(key_obj);
+            if (stored == NULL) {
+                Tcl_DecrRefCount(val_obj);
+                goto common_exit;
+            }
         }
 
-        if (listvar) {
-            if (StmPtr->unicode) {
-                tmp_obj = Tcl_NewUnicodeObj((const Tcl_UniChar *) tmp, col->rlenp[rn]);
-            } else {
-                tmp_obj = Tcl_NewStringObj(tmp, strlen(tmp));
-            }
-            Tcl_IncrRefCount(tmp_obj);
-            Tcl_ListObjAppendElement(interp, lst_obj, tmp_obj);
-            Tcl_DecrRefCount(tmp_obj);
+        if (lst_obj) {
+            Tcl_ListObjAppendElement(interp, lst_obj, val_obj);
         }
-
-        Tcl_DStringFree(&uniStr);
-        Tcl_DStringFree(&lobStr);
+        Tcl_DecrRefCount(val_obj);
     }
 
-    if (listvar) {
-        Tcl_ObjSetVar2(interp, listvar, NULL, lst_obj, 0);
-    }
-
-    if (pValue) {
-        ckfree(pValue);
+    if (listvar && Tcl_ObjSetVar2(interp, listvar, NULL, lst_obj, TCL_LEAVE_ERR_MSG) == NULL) {
+        goto common_exit;
     }
 
     StmPtr->fetchidx += 1;
@@ -1004,202 +1014,269 @@ Oratcl_ColAppend(Tcl_Interp *interp, OratclStms *StmPtr, Tcl_Obj *listvar, Tcl_O
     StmPtr->ora_rc = 0;
     StmPtr->ora_row = StmPtr->append_cnt;
     Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
-    return 0;
+    tcl_return = 0;
+
+common_exit:
+
+    if (lst_obj) {
+        Tcl_DecrRefCount(lst_obj);
+    }
+    if (lobBuf) {
+        ckfree(lobBuf);
+    }
+    return tcl_return;
+}
+
+/*
+ * Oratcl_ColSizes --
+ *    Choose the OCI type that column col is fetched as and the size of its
+ *    buffer (in characters) from its Oracle type.
+ */
+
+static void
+Oratcl_ColSizes(const OratclStms *StmPtr, OratclCols *col)
+{
+    col->dty = SQLT_STR;
+    col->column.valuesz = col->column.size;
+
+    switch (col->column.typecode) {
+    case SQLT_CHR: /* 1 */
+    case SQLT_CUR: /* 102 */
+        break;
+    case SQLT_LNG: /* 8 */
+    case SQLT_LBI: /* 24 */
+        col->column.valuesz = (ub4) StmPtr->longsize;
+        break;
+    case SQLT_BIN: /* 23 */
+        col->column.valuesz = (ub4) col->column.size * 2;
+        break;
+    case SQLT_NUM:      /* 2 */
+    case SQLT_IBFLOAT:  /* 100: the text of a float is longer than its 4 bytes */
+    case SQLT_IBDOUBLE: /* 101: and that of a double longer than its 8 */
+        col->column.valuesz = (ub4) StmPtr->numbsize;
+        break;
+    case SQLT_DAT: /* 12 */
+        col->column.valuesz = (ub4) StmPtr->datesize;
+        break;
+    case SQLT_RID: /* 11 */
+    case SQLT_RDD: /* 104 */
+        col->column.valuesz = 140;
+        break;
+    case SQLT_TIMESTAMP:     /* 187 */
+    case SQLT_TIMESTAMP_TZ:  /* 188  */
+    case SQLT_INTERVAL_YM:   /* 189  */
+    case SQLT_INTERVAL_DS:   /* 190  */
+    case SQLT_TIMESTAMP_LTZ: /* 232  */
+        col->column.valuesz = 75;
+        break;
+    case SQLT_CLOB: /* 112  */
+    case SQLT_BLOB: /* 113  */
+        col->column.valuesz = sizeof(OCILobLocator *);
+        col->dty = col->column.typecode;
+        break;
+    default:
+        /* the size Oracle reports */
+        break;
+    }
+}
+
+/*
+ * Oratcl_ColDefine --
+ *    Allocate the fetch buffer of column col (one slot per fetched row) and
+ *    define it as output position pos of the statement. A failure sets the
+ *    interpreter result; what was allocated is released with the column.
+ */
+
+static int
+Oratcl_ColDefine(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, OratclCols *col,
+                 ub4 pos)
+{
+    size_t rows = (size_t) StmPtr->fetchrows;
+    sword rc;
+
+    if (col->dty == SQLT_BLOB || col->dty == SQLT_CLOB) {
+        OCILobLocator **slots;
+        size_t i;
+
+        slots = (OCILobLocator **) Tcl_AttemptAlloc(rows * (size_t) col->column.valuesz);
+        if (slots == NULL) {
+            Tcl_SetObjResult(interp, Tcl_NewStringObj("cannot allocate the LOB locators", -1));
+            return TCL_ERROR;
+        }
+        memset(slots, 0, rows * (size_t) col->column.valuesz);
+
+        /* the column owns the slots from here on, so a failure below frees the locators made */
+        col->column.valuep = (char *) slots;
+        for (i = 0; i < rows; i++) {
+            rc = OCI_DescriptorAlloc((dvoid *) LogPtr->envhp, (dvoid **) &slots[i],
+                                     (ub4) OCI_DTYPE_LOB, (size_t) 0, (dvoid **) 0);
+            if (rc != OCI_SUCCESS) {
+                Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+                return TCL_ERROR;
+            }
+        }
+
+        rc = OCI_DefineByPos(StmPtr->stmhp, &col->defnp, LogPtr->errhp, pos,
+                             (dvoid *) col->column.valuep, (sb4) col->column.valuesz, col->dty,
+                             (sb2 *) col->indp, (ub2 *) col->rlenp, (ub2 *) col->rcodep,
+                             (ub4) OCI_DEFAULT);
+    } else {
+        size_t stride = (size_t) col->column.valuesz + 1;
+
+        if (StmPtr->unicode) {
+            stride *= sizeof(utext);
+        }
+        if (stride > INT_MAX || (rows != 0 && stride > SIZE_MAX / rows)) {
+            Tcl_SetObjResult(interp,
+                             Tcl_ObjPrintf("column %s needs too much memory for fetchrows %d: "
+                                           "reduce longsize or fetchrows",
+                                           (char *) col->column.name, StmPtr->fetchrows));
+            return TCL_ERROR;
+        }
+        col->column.valuep = Tcl_AttemptAlloc(stride * rows);
+        if (col->column.valuep == NULL) {
+            Tcl_SetObjResult(interp, Tcl_ObjPrintf("cannot allocate %lu bytes for column %s",
+                                                   (unsigned long) (stride * rows),
+                                                   (char *) col->column.name));
+            return TCL_ERROR;
+        }
+
+        rc =
+            OCI_DefineByPos(StmPtr->stmhp, &col->defnp, LogPtr->errhp, pos,
+                            (dvoid *) col->column.valuep, (sb4) stride, col->dty, (sb2 *) col->indp,
+                            (ub2 *) col->rlenp, (ub2 *) col->rcodep, (ub4) OCI_DEFAULT);
+
+        /* if unicode, we must set the character set attribute */
+        if (rc == OCI_SUCCESS && StmPtr->unicode) {
+            ub2 myucs2id = OCI_UCS2ID;
+
+            OCI_AttrSet((dvoid *) col->defnp, OCI_HTYPE_DEFINE, &myucs2id, 0, OCI_ATTR_CHARSET_ID,
+                        LogPtr->errhp);
+        }
+    }
+
+    if (rc != OCI_SUCCESS) {
+        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+        return TCL_ERROR;
+    }
+    return TCL_OK;
 }
 
 /*
  *----------------------------------------------------------------------
  * Oratcl_ColDescribe
  *   parse result columns, allocate memory for fetches
- *   return -1 on error, 1 if ok
+ *   return -1 on error, else the number of columns
  *----------------------------------------------------------------------
  */
 
 int
 Oratcl_ColDescribe(Tcl_Interp *interp, OratclStms *StmPtr)
 {
-    OratclLogs *LogPtr;
-
-    sword rc;
-    ub2 myucs2id = OCI_UCS2ID;
-    sb4 mybindmax = 0;
-
-    OratclCols *new_col_head;
-    OratclCols *new_col;
-    OratclCols *last_col;
-
-    OCIParam *parmdp;
-    ub4 parmcnt;
+    OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+    OratclCols *head = NULL;
+    OratclCols *tail = NULL;
+    ub4 parmcnt = 0;
     ub4 parmix;
-
-    LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+    sword rc;
 
     /* get the parameter count info */
-    parmcnt = 0;
     rc = OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub4 *) &parmcnt, NULL,
                      OCI_ATTR_PARAM_COUNT, LogPtr->errhp);
-
     Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
     if (rc != OCI_SUCCESS) {
         return -1;
     }
 
-    new_col_head = Oratcl_ColAlloc(StmPtr->fetchrows);
-    if (new_col_head == NULL) {
-        return -1;
-    }
-    new_col = new_col_head;
-    last_col = new_col_head;
+    StmPtr->fetchmem = StmPtr->fetchrows;
 
     for (parmix = 1; parmix <= parmcnt; parmix++) {
+        OCIParam *parmdp;
+        OratclCols *col = Oratcl_ColAlloc(StmPtr->fetchrows);
+
+        if (col == NULL) {
+            Tcl_SetObjResult(interp, Tcl_NewStringObj("cannot allocate a column", -1));
+            Oratcl_ColFree(head);
+            return -1;
+        }
+        /* in the list from here on, so that any failure frees it with the others */
+        if (tail == NULL) {
+            head = col;
+        } else {
+            tail->next = col;
+        }
+        tail = col;
 
         rc = OCI_ParamGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (OCIError *) LogPtr->errhp,
-                          (dvoid *) &parmdp, (ub4) parmix);
-
-        Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-        if (rc != OCI_SUCCESS) {
-            Oratcl_ColFree(new_col_head);
-            return -1;
-        }
-
-        rc = Oratcl_Attributes(interp, LogPtr->errhp, parmdp, &new_col->column, 0);
+                          (dvoid *) &parmdp, parmix);
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         if (rc != OCI_SUCCESS) {
-            Oratcl_ColFree(new_col_head);
+            Oratcl_ColFree(head);
             return -1;
         }
 
-        new_col->dty = SQLT_STR;
-        new_col->column.valuesz = new_col->column.size;
-
-        switch (new_col->column.typecode) {
-        case SQLT_CHR: /* 1 */
-        case SQLT_CUR: /* 102 */
-            break;
-        case SQLT_LNG: /* 8 */
-        case SQLT_LBI: /* 24 */
-            new_col->column.valuesz = StmPtr->longsize;
-            break;
-        case SQLT_BIN: /* 23 */
-            new_col->column.valuesz = new_col->column.size * 2;
-            break;
-        case SQLT_NUM: /* 2 */
-            new_col->column.valuesz = StmPtr->numbsize;
-            break;
-        case SQLT_DAT: /* 12 */
-            new_col->column.valuesz = StmPtr->datesize;
-            break;
-        case SQLT_RID: /* 11 */
-        case SQLT_RDD: /* 104 */
-            new_col->column.valuesz = 140;
-            break;
-        case SQLT_TIMESTAMP:     /* 187 */
-        case SQLT_TIMESTAMP_TZ:  /* 188  */
-        case SQLT_INTERVAL_YM:   /* 189  */
-        case SQLT_INTERVAL_DS:   /* 190  */
-        case SQLT_TIMESTAMP_LTZ: /* 232  */
-            new_col->column.valuesz = 75;
-            break;
-        case SQLT_CLOB: /* 112  */
-        case SQLT_BLOB: /* 113  */
-            new_col->column.valuesz = sizeof(OCILobLocator *);
-            new_col->dty = new_col->column.typecode;
-            break;
-        default:
-            /* Should not be reached */
-            break;
-        }
-
-        StmPtr->fetchmem = StmPtr->fetchrows;
-
-        if ((new_col->dty == SQLT_BLOB) || (new_col->dty == SQLT_CLOB)) {
-
-            int nRow;
-            char *pLocators;
-            pLocators = ckalloc(new_col->column.valuesz * StmPtr->fetchrows);
-            if (pLocators == NULL) {
-                return -1;
-            }
-            for (nRow = 0; nRow < StmPtr->fetchrows; nRow++) {
-                OCILobLocator **pLocator;
-                pLocator = (OCILobLocator **) (pLocators + nRow * new_col->column.valuesz);
-                rc = OCI_DescriptorAlloc((dvoid *) LogPtr->envhp, (dvoid **) pLocator,
-                                         (ub4) OCI_DTYPE_LOB, (size_t) 0, (dvoid **) 0);
-
-                Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
-                if (rc != OCI_SUCCESS) {
-                    Oratcl_ColFree(new_col_head);
-                    return -1;
-                }
-            }
-
-            new_col->column.valuep = pLocators;
-            rc = OCI_DefineByPos(StmPtr->stmhp, &new_col->defnp, LogPtr->errhp, (ub4) parmix,
-                                 (dvoid *) new_col->column.valuep, (sb4) 0, new_col->dty,
-                                 (sb2 *) new_col->indp, (ub2 *) new_col->rlenp,
-                                 (ub2 *) new_col->rcodep, (ub4) OCI_DEFAULT);
-
-        } else {
-
-            if (StmPtr->unicode) {
-                mybindmax = (new_col->column.valuesz + 1) * sizeof(utext);
-                new_col->column.valuep = ckalloc(mybindmax * StmPtr->fetchrows);
-            } else {
-                mybindmax = new_col->column.valuesz + 1;
-                new_col->column.valuep = ckalloc(mybindmax * StmPtr->fetchrows);
-            }
-
-            if (new_col->column.valuep == NULL) {
-                return -1;
-            }
-
-            rc = OCI_DefineByPos(StmPtr->stmhp, &new_col->defnp, LogPtr->errhp, (ub4) parmix,
-                                 (dvoid *) new_col->column.valuep, (sb4) mybindmax, new_col->dty,
-                                 (sb2 *) new_col->indp, (ub2 *) new_col->rlenp,
-                                 (ub2 *) new_col->rcodep, (ub4) OCI_DEFAULT);
-
-            /* if unicode, we must set the character set attribute */
-            if (rc == OCI_SUCCESS && StmPtr->unicode) {
-                OCI_AttrSet((dvoid *) new_col->defnp, OCI_HTYPE_DEFINE, &myucs2id, 0,
-                            OCI_ATTR_CHARSET_ID, LogPtr->errhp);
-            }
-        }
-
+        rc = Oratcl_Attributes(interp, LogPtr->errhp, parmdp, &col->column, 0);
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
-
         if (rc != OCI_SUCCESS) {
-            Oratcl_ColFree(new_col_head);
+            Oratcl_ColFree(head);
             return -1;
         }
 
-        last_col = new_col;
-        new_col = Oratcl_ColAlloc(StmPtr->fetchrows);
-        if (new_col == NULL) {
-            Oratcl_ColFree(new_col_head);
+        Oratcl_ColSizes(StmPtr, col);
+        if (Oratcl_ColDefine(interp, StmPtr, LogPtr, col, parmix) != TCL_OK) {
+            Oratcl_ColFree(head);
             return -1;
         }
-        last_col->next = new_col;
     }
 
-    last_col->next = NULL;
-    Oratcl_ColFree(new_col);
     Oratcl_ColFree(StmPtr->col_list);
-    StmPtr->col_list = new_col_head;
+    StmPtr->col_list = head;
 
-    return (parmcnt);
+    return (int) parmcnt;
+}
+
+/* the options of oracols: the fields of a column, in the order "all" returns them */
+enum {
+    OPT_COLS_ALL,
+    OPT_COLS_NAME,
+    OPT_COLS_SIZE,
+    OPT_COLS_TYPE,
+    OPT_COLS_PREC,
+    OPT_COLS_SCALE,
+    OPT_COLS_NULLOK
+};
+
+/* The value of one field of the oracols result for column col. */
+static Tcl_Obj *
+Oratcl_ColField(const OratclCols *col, int field)
+{
+    switch (field) {
+    case OPT_COLS_NAME:
+        return Tcl_NewStringObj((char *) col->column.name, -1);
+    case OPT_COLS_SIZE:
+        return Tcl_NewIntObj(col->column.size);
+    case OPT_COLS_TYPE:
+        return Tcl_NewStringObj(Tcl_DStringValue(&col->column.typename),
+                                Tcl_DStringLength(&col->column.typename));
+    case OPT_COLS_PREC:
+        return col->column.typecode == SQLT_NUM ? Tcl_NewIntObj(col->column.prec)
+                                                : Tcl_NewStringObj("", 0);
+    case OPT_COLS_SCALE:
+        return col->column.typecode == SQLT_NUM ? Tcl_NewIntObj(col->column.scale)
+                                                : Tcl_NewStringObj("", 0);
+    default:
+        return Tcl_NewIntObj(col->column.nullok);
+    }
 }
 
 /*
  *----------------------------------------------------------------------
  * Oratcl_Cols --
  *    Implements the oracols command:
- *    usage: oracols stm_handle
+ *    usage: oracols stm_handle ?option?
  *
  *    results:
- * latest column names as tcl list
+ *    latest column names as tcl list
  *      TCL_OK - handle is opened
  *      TCL_ERROR - wrong # args, or handle not opened,
  *----------------------------------------------------------------------
@@ -1210,109 +1287,55 @@ Oratcl_Cols(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *CONST 
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
-    OratclStms *StmPtr;
+    const OratclStms *StmPtr;
+    const OratclCols *ColPtr;
+    const OratclCols *col;
+    Tcl_Obj *result;
+    int mode = OPT_COLS_NAME; /* oracols without an option returns the names */
 
-    int mode = 1;
+    static const char *const options[] = {"all",       "name",  "size",   "type",
+                                          "precision", "scale", "nullok", NULL};
 
-    OratclCols *ColPtr;
-    OratclCols *col;
-    int oColsc;
-    Tcl_Obj **oCols = NULL;
-    int oColslen = 6;
-    Tcl_Obj *oResult;
-
-    static const char *options[] = {"all",       "name",  "size",   "type",
-                                    "precision", "scale", "nullok", NULL};
-
-    enum optindex { OPT_ALL, OPT_NAME, OPT_SIZE, OPT_TYPE, OPT_PREC, OPT_SCALE, OPT_NULLOK };
-
-    int tcl_return = TCL_OK;
-
-    if (objc == 1 || objc > 3) {
-        Tcl_WrongNumArgs(interp, objc, objv, "stm_handle ?-option?");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+    if (objc < 2 || objc > 3) {
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-option?");
+        return TCL_ERROR;
     }
 
-    if (objc == 3) {
-        if (Tcl_GetIndexFromObj(interp, objv[2], (const char **) options, "option", 0, &mode)) {
-            tcl_return = TCL_ERROR;
-            goto common_exit;
-        }
+    if (objc == 3 && Tcl_GetIndexFromObj(interp, objv[2], options, "option", 0, &mode) != TCL_OK) {
+        return TCL_ERROR;
     }
 
-    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
-
+    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetString(objv[1]));
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": handle ", objv[1], " not open");
-        tcl_return = TCL_ERROR;
-        goto common_exit;
+        return TCL_ERROR;
     }
-
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
 
-    oResult = Tcl_GetObjResult(interp);
-    oCols = (Tcl_Obj **) ckalloc(oColslen * sizeof(*oCols));
-
-    /*
-     * If PL/SQL, use bind_list else use col_list.
-     */
+    /* If PL/SQL, use bind_list else use col_list. */
     if (StmPtr->sqltype == OCI_STMT_BEGIN || StmPtr->sqltype == OCI_STMT_DECLARE) {
         ColPtr = StmPtr->bind_list;
     } else {
         ColPtr = StmPtr->col_list;
     }
 
+    result = Tcl_NewListObj(0, NULL);
     for (col = ColPtr; col != NULL; col = col->next) {
+        if (mode == OPT_COLS_ALL) {
+            Tcl_Obj *row = Tcl_NewListObj(0, NULL);
+            int field;
 
-        oColsc = 0;
-        if (mode == OPT_ALL || mode == OPT_NAME) {
-            oCols[oColsc++] = Tcl_NewStringObj((char *) col->column.name, -1);
-        }
-        if (mode == OPT_ALL || mode == OPT_SIZE) {
-            oCols[oColsc++] = Tcl_NewIntObj(col->column.size);
-        }
-
-        if (mode == OPT_ALL || mode == OPT_TYPE) {
-            oCols[oColsc++] = Tcl_NewStringObj(Tcl_DStringValue(&col->column.typename),
-                                               Tcl_DStringLength(&col->column.typename));
-        }
-
-        if (mode == OPT_ALL || mode == OPT_PREC) {
-            if (col->column.typecode == 2) {
-                oCols[oColsc++] = Tcl_NewIntObj(col->column.prec);
-            } else {
-                oCols[oColsc++] = Tcl_NewStringObj("", -1);
-                ;
+            for (field = OPT_COLS_NAME; field <= OPT_COLS_NULLOK; field++) {
+                Tcl_ListObjAppendElement(interp, row, Oratcl_ColField(col, field));
             }
-        }
-
-        if (mode == OPT_ALL || mode == OPT_SCALE) {
-            if (col->column.typecode == 2) {
-                oCols[oColsc++] = Tcl_NewIntObj(col->column.scale);
-            } else {
-                oCols[oColsc++] = Tcl_NewStringObj("", -1);
-                ;
-            }
-        }
-
-        if (mode == OPT_ALL || mode == OPT_NULLOK) {
-            oCols[oColsc++] = Tcl_NewIntObj(col->column.nullok);
-        }
-
-        if (mode == OPT_ALL) {
-            Tcl_ListObjAppendElement(interp, oResult, Tcl_NewListObj(oColslen, oCols));
+            Tcl_ListObjAppendElement(interp, result, row);
         } else {
-            Tcl_ListObjAppendElement(interp, oResult, oCols[0]);
+            Tcl_ListObjAppendElement(interp, result, Oratcl_ColField(col, mode));
         }
     }
 
-common_exit:
-
-    if (oCols)
-        ckfree((char *) oCols);
-
-    return tcl_return;
+    Tcl_SetObjResult(interp, result);
+    return TCL_OK;
 }
 
 sword
@@ -1325,6 +1348,8 @@ Oratcl_Attributes(Tcl_Interp *interp, OCIError *errhp, OCIParam *parmh, OratclDe
     ub1 prec_ub1;
     sb2 prec_sb2;
 
+    (void) interp;
+
     /* column name */
     rc = OCI_AttrGet((dvoid *) parmh, (ub4) OCI_DTYPE_PARAM, (dvoid *) &namep,
                      (ub4 *) &column->namesz, (ub4) OCI_ATTR_NAME, (OCIError *) errhp);
@@ -1333,6 +1358,9 @@ Oratcl_Attributes(Tcl_Interp *interp, OCIError *errhp, OCIParam *parmh, OratclDe
         return rc;
     }
 
+    if (column->name != NULL) {
+        ckfree((char *) column->name);
+    }
     column->name = (text *) ckalloc((size_t) column->namesz + 1);
     memcpy(column->name, namep, (size_t) column->namesz);
     column->name[column->namesz] = '\0';
@@ -1390,6 +1418,7 @@ Oratcl_Attributes(Tcl_Interp *interp, OCIError *errhp, OCIParam *parmh, OratclDe
     }
 
     /* data type name */
+    Tcl_DStringSetLength(&column->typename, 0);
     switch (column->typecode) {
     case SQLT_CHR: /* 1 */
         Tcl_DStringAppend(&column->typename, "VARCHAR2", -1);
