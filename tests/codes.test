@@ -110,6 +110,18 @@ namespace eval ::tcl::test::codes {
 		-result {-3123}
 	}
 
+	test oratcl::codes-1.8 {::oratcl::codes array: TAF failover constants} {
+		-body {
+			set out {}
+			foreach name {OCI_FO_END OCI_FO_ABORT OCI_FO_REAUTH OCI_FO_BEGIN OCI_FO_ERROR \
+				OCI_FO_NONE OCI_FO_SESSION OCI_FO_SELECT OCI_FO_TXNAL OCI_FO_RETRY} {
+				lappend out $::oratcl::codes($name)
+			}
+			set out
+		}
+		-result {1 2 4 8 16 1 2 4 8 25410}
+	}
+
         cleanupTests
 }
 namespace delete ::tcl::test::codes

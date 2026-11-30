@@ -80,6 +80,12 @@ My own efforts were a little vague in my own mind. However, having found my old 
 
 Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 Version 2.11, April, 1994 Version 2.2, October, 1994 Version 2.3, August, 1995 Version 2.4, September 1996 Version 2.41, December 1996 Version 2.5, November 1997 Version 2.6 September, 1999 Version 2.7 August, 1999 Version 3.0 June, 2000 Version 3.0.1 August, 2000 Version 3.1 October, 2000 Version 3.2 March, 2001 Version 3.3 August, 2001 Version 4.3 November, 2004 Version 4.4 March, 2005 Version 5.0 October, 2026 Version 5.0.1
 
+## Upgrading to Oratcl 5.0.2
+
+Oratcl 5.0.2 has one change that an existing script could notice.
+
+**The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
+
 ## Upgrading to Oratcl 5.0.1
 
 Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, but the ones below change behavior that existing scripts may have relied on, so look for them when you upgrade from 5.0 or earlier.
@@ -733,7 +739,7 @@ oratcl1
 
 The optional -async argument specifies that all commands allowing asynchronous (nonblocking) operation will do so. The commands affected by this advanced option are the Oratcl DML primitives: oraparse, oraexec, orafetch and those macro functions that make use of the primitives such as orasql, orabindexec and oraplexec. See the chapter on Asynchronous Transaction Handling for more details as coding in the asynchronous mode requires a variety of script changes.
 
-The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. The procedure is called with the logon handle, the failover type and the failover event, on the thread that owns the interpreter. Its result is not passed back to Oracle, so it cannot ask for a failover to be retried. TAF support has not been verified against a RAC database in this release. Here is an example.
+The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. The procedure is called with the logon handle, the failover type and the failover event, on the thread that owns the interpreter. ::oratcl::codes holds the events (OCI_FO_BEGIN, OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH, OCI_FO_ERROR) and the types (OCI_FO_NONE, OCI_FO_SESSION, OCI_FO_SELECT, OCI_FO_TXNAL). For an OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to try the failover again; any other result means no retry. The retry has not been verified against a RAC database. Here is an example.
 
 #### Error codes and handling.
 

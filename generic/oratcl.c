@@ -471,7 +471,7 @@ static const struct {
                       {"::oratcl::orabreak", Oratcl_Break},
                       {"oralob2", Oratcl_Lob2}};
 
-/* the OCI return codes, as they are available to scripts in ::oratcl::codes */
+/* the OCI return codes and TAF failover constants, available to scripts in ::oratcl::codes */
 static const struct {
     const char *name;
     const char *value;
@@ -481,7 +481,17 @@ static const struct {
                    {"OCI_INVALID_HANDLE", STR_OCI_INVALID_HANDLE},
                    {"OCI_STILL_EXECUTING", STR_OCI_STILL_EXECUTING},
                    {"OCI_NO_DATA", STR_OCI_NO_DATA},
-                   {"OCI_NEED_DATA", STR_OCI_NEED_DATA}};
+                   {"OCI_NEED_DATA", STR_OCI_NEED_DATA},
+                   {"OCI_FO_END", STR_OCI_FO_END},
+                   {"OCI_FO_ABORT", STR_OCI_FO_ABORT},
+                   {"OCI_FO_REAUTH", STR_OCI_FO_REAUTH},
+                   {"OCI_FO_BEGIN", STR_OCI_FO_BEGIN},
+                   {"OCI_FO_ERROR", STR_OCI_FO_ERROR},
+                   {"OCI_FO_NONE", STR_OCI_FO_NONE},
+                   {"OCI_FO_SESSION", STR_OCI_FO_SESSION},
+                   {"OCI_FO_SELECT", STR_OCI_FO_SELECT},
+                   {"OCI_FO_TXNAL", STR_OCI_FO_TXNAL},
+                   {"OCI_FO_RETRY", STR_OCI_FO_RETRY}};
 
 /*
  * Oratcl_LoadClient --

@@ -224,13 +224,13 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
   `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
   first, and a result set bigger than the client's prefetch so the next fetch has to call the server
-- [ ] **TAF cannot be verified here:** there is no RAC database to test against, and on the single-instance Free
-  database the failover began and then aborted (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, no `OCI_FO_END`, then `ORA-03113`),
-  for a reason not found. For 5.0.2 the man pages and Users Guide now say that TAF has not been verified against RAC
-  and that the callback's result is not passed back. `callback_fn` always returns 0; for `OCI_FO_ERROR` the client
-  needs `OCI_FO_RETRY` (25410) to retry, so a script cannot ask for one. Passing the procedure's integer result back,
-  adding `OCI_FO_RETRY` to `::oratcl::codes` and testing it is only worth doing if someone with a RAC (or a
-  service with server-side failover) can confirm it; Story 22 candidate, otherwise leave as documented
+- [ ] **TAF retry needs a RAC test.** The callback's result is now passed back for `OCI_FO_ERROR` (`OCI_FO_RETRY`,
+  25410, retries) and `::oratcl::codes` has the `OCI_FO_*` constants, but there is no RAC database here, and on the
+  single-instance Free database the failover begins and aborts (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, `ORA-03113`), for a
+  reason not found. Someone with a RAC (or a service with failover configured on the server) can run `tests/taf.test`:
+  set `ORA_TEST_TAF_CONNECT` to a connect string with `FAILOVER_MODE` (see the top of the file; the test user needs
+  `ALTER SYSTEM`) and `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects the failover to finish (`OCI_FO_END`) and the
+  fetch to reach row 500000. If it does not, look at what the callback receives (`taf-1.0` shows the events)
 - [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
   through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
   the getter already did. The one remaining difference: a change another thread made after this interpreter

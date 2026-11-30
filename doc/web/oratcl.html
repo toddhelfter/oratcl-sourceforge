@@ -125,10 +125,14 @@ Oratcl
           after the automatic reconnect to another RAC node.  The
           procedure is called with the logon handle, the failover
           type and the failover event, on the thread that owns the
-          interpreter.  Its result is not passed back to Oracle,
-          so it cannot ask for a failover to be retried.  TAF
-          support has not been verified against a RAC database in
-          this release.
+          interpreter.  ::oratcl::codes holds the events
+          (OCI_FO_BEGIN, OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH,
+          OCI_FO_ERROR) and the types (OCI_FO_NONE, OCI_FO_SESSION,
+          OCI_FO_SELECT, OCI_FO_TXNAL).  For an OCI_FO_ERROR event,
+          returning $::oratcl::codes(OCI_FO_RETRY) asks the client
+          to try the failover again; any other result means no
+          retry.  The retry has not been verified against a RAC
+          database.
 
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
           Logoff from the  Oracle  server  connection  associated

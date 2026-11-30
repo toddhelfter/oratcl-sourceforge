@@ -42,6 +42,7 @@ set testlist [list \
 		arraydml.test \
 		load.test \
 		threads.test \
+		taf.test \
 	]
 
 #	This test hasn't worked right in ages

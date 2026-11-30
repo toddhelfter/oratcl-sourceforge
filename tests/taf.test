@@ -1,0 +1,134 @@
+# taf.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise the -failovercallback option of oralogon (Transparent Application Failover)
+#
+# Needs a connect string whose descriptor asks for TAF, in the environment (never in a file):
+#
+#   ORA_TEST_TAF_CONNECT='user/password@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=h)(PORT=1521))
+#       (CONNECT_DATA=(SERVICE_NAME=s)(FAILOVER_MODE=(TYPE=SELECT)(METHOD=BASIC)(RETRIES=10)(DELAY=1))))'
+#
+# The test logs on with it in a worker thread, fetches part of a large result, and kills that
+# session from the main thread with ALTER SYSTEM DISCONNECT SESSION (so the test user, the one
+# in ORA_TEST_USER, needs the ALTER SYSTEM privilege). A tnsnames.ora alias cannot be used
+# unless it carries FAILOVER_MODE. Without the variable the tests are skipped.
+#
+# taf-1.1 also needs ORA_TEST_TAF_COMPLETE=1: set it on a database where the failover is
+# expected to work (a RAC database, or a service that fails over), and the fetch must then go
+# on to the last row. On a single instance database the failover has been seen to begin and
+# then abort (OCI_FO_BEGIN, OCI_FO_ABORT), which taf-1.0 allows.
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::taf {
+    namespace import ::tcltest::*
+
+    testConstraint tafconnect [info exists ::env(ORA_TEST_TAF_CONNECT)]
+    testConstraint tafcomplete [info exists ::env(ORA_TEST_TAF_COMPLETE)]
+    testConstraint threadpkg [expr {![catch {package require Thread}]}]
+
+    variable rowsWanted 500000
+    variable loadScript [package ifneeded Oratcl [package provide Oratcl]]
+
+    # Runs in the worker thread. The callback records what it was called with and on which
+    # thread, and asks for a retry (at most 3 times) when the failover reports an error.
+    variable worker {
+	set ::events {}
+	set ::retries 0
+	proc tafcb {lda type event} {
+	    lappend ::events [list $type $event [thread::id]]
+	    if {$event == $::oratcl::codes(OCI_FO_ERROR) && [incr ::retries] <= 3} {
+		return $::oratcl::codes(OCI_FO_RETRY)
+	    }
+	    return 0
+	}
+	proc work {conn rows} {
+	    set lda [oralogon $conn -failovercallback tafcb]
+	    set stm [oraopen $lda]
+	    orasql $stm {select sys_context('userenv','sid')||','||
+		(select serial# from v$session where sid = sys_context('userenv','sid')) from dual}
+	    orafetch $stm -datavariable mysess
+	    tsv::set taf sess [lindex $mysess 0]
+	    oraparse $stm "select level from dual connect by level <= $rows"
+	    oraexec $stm
+	    set n 0
+	    set rc 0
+	    while {[set rc [catch {orafetch $stm -datavariable row} fetched]] == 0 && $fetched == 0} {
+		incr n
+		if {$n == 10} {
+		    tsv::set taf stage 1
+		    while {[tsv::get taf stage] != 2} {
+			after 100
+		    }
+		}
+	    }
+	    catch {oralogoff $lda}
+	    return [list $n $::events [thread::id]]
+	}
+    }
+
+    # Logs on in a worker thread, kills its session, returns {rows events worker-thread}.
+    proc killAndFetch {} {
+	variable loadScript
+	variable worker
+	variable rowsWanted
+	variable result
+
+	tsv::set taf stage 0
+	catch {tsv::unset taf sess}
+	set tid [thread::create {thread::wait}]
+	thread::send $tid "$loadScript\n$worker"
+	thread::send -async $tid [list work $::env(ORA_TEST_TAF_CONNECT) $rowsWanted] \
+	    ::tcl::test::taf::result
+	while {[tsv::get taf stage] != 1} {
+	    after 50
+	    update
+	}
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	orasql $stm "alter system disconnect session '[tsv::get taf sess]' immediate"
+	oraclose $stm
+	oralogoff $lda
+	tsv::set taf stage 2
+	vwait ::tcl::test::taf::result
+	thread::release $tid
+	return $result
+    }
+
+    test taf-1.0 {the failover callback runs on the thread that owns the interpreter} {
+	-constraints {tafconnect threadpkg}
+	-body {
+	    lassign [killAndFetch] rows events workerThread
+	    set threads [lsort -unique [lmap e $events {lindex $e 2}]]
+	    list [expr {[llength $events] > 0}] \
+		[expr {[lindex $events 0 1] == $::oratcl::codes(OCI_FO_BEGIN)}] \
+		[expr {$threads eq [list $workerThread]}] \
+		[expr {[lsort -unique [lmap e $events {lindex $e 0}]] eq [list $::oratcl::codes(OCI_FO_SELECT)]}]
+	}
+	-result {1 1 1 1}
+    }
+
+    test taf-1.1 {the failover completes and the fetch goes on to the last row} {
+	-constraints {tafconnect tafcomplete threadpkg}
+	-body {
+	    lassign [killAndFetch] rows events workerThread
+	    set last [lindex $events end 1]
+	    list $rows [expr {$last == $::oratcl::codes(OCI_FO_END)}]
+	}
+	-result {500000 1}
+    }
+
+    cleanupTests
+}
+namespace delete ::tcl::test::taf
+return
