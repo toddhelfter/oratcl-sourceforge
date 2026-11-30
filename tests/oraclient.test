@@ -41,7 +41,7 @@ namespace eval ::tcl::test::oraclient {
     # process's environment (a value of {} removes the variable). The connect string
     # is passed in the script, not in a file.
     proc in_child {body {envs {}}} {
-	set script "package require -exact Oratcl 5.0.1\n"
+	set script "package require -exact Oratcl 5.0.2\n"
 	append script "set constr [list $::ora_constr]\nset server [list $::ora_server]\n$body"
 	set load [package ifneeded Oratcl [package provide Oratcl]]
 	set saved {}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate doc/Oratcl_Users_Guide_and_Reference.pdf from the Markdown guide.
 
-Usage: doc/guide2pdf.py VERSION     (for example: doc/guide2pdf.py 5.0.1)
+Usage: doc/guide2pdf.py VERSION     (for example: doc/guide2pdf.py 5.0.2)
 
 Needs the Python "markdown" package and Google Chrome (headless, for the PDF).
 The conversion note at the top of the guide is replaced by the version line.

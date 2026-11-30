@@ -1,6 +1,6 @@
 # Oratcl TODO
 
-**Current test status** (Oratcl 5.0.1): 285 tests, 285 passed, 0 failed, 0 skipped, against a live Oracle 26ai (`FREE`) database with the 23.26 Instant Client on Ubuntu/WSL2 with Tcl 9.1.0.
+**Current test status** (Oratcl 5.0.2, in progress): 290 tests, 288 passed, 0 failed, 2 skipped (the two `taf.test` tests, which need `ORA_TEST_TAF_CONNECT`), against a live Oracle 26ai (`FREE`) database with the 23.26 Instant Client on Ubuntu/WSL2 with Tcl 9.1.0.
 
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset)
 
