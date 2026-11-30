@@ -155,8 +155,10 @@ acting on any of this.
 
 All three platforms Todd has hardware for (Linux, macOS, Windows) now have 5.0 built and
 spot-checked against a live Oracle 23c database (`package require Oratcl` + `oralogon`
-succeed). Only Linux/WSL2 has run the *full* `tests/all.tcl` suite
-(169 passed, 0 failed, 0 skipped with 5.0; 285 with 5.0.1 against Oracle 26ai). macOS and Windows haven't, for different reasons.
+succeed). Only Linux has run the *full* `tests/all.tcl` suite: WSL2 (169 passed, 0 failed, 0 skipped with 5.0; 285
+with 5.0.1 against Oracle 26ai) and Oracle Linux 8.10 (Tcl 9.0.3, GCC 8.5, Oracle 26ai Free on the same machine, user
+in `FREEPDB1`; 5.0.1 passed, and the 5.0.2 source passed 294 tests, 292 passed, 2 skipped, 0 failed with no compiler
+warnings, 2026-11-29). macOS and Windows haven't, for different reasons.
 Intel (x86_64) and universal macOS binaries have not been tried either.
 
 - [ ] macOS: no particular blocker identified yet beyond not having prioritized it —
@@ -253,9 +255,12 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   functions show up in the stacks only because they call Tcl (`Oralob_Init`, `Oralong_Init` and `Oratcl_Init` creating
   commands, `Oratcl_OpenClient` reading `::env`). The one write to memory inside the Oratcl library is
   `tclStubsPtr`, which `Tcl_InitStubs` sets in every thread that loads an extension (all threads write the same
-  value; every extension has this, and it is the stubs library's, not ours). **The full suite under TSAN did not
-  finish:** the kernel killed `tclsh` (2.3 GB resident) during `oralob.test` on the 3.6 GB VM, whose Oracle Free
-  background processes take about 1.2 GB. Rerun it, in chunks with `-match` if needed, when the VM has about 8 GB
+  value; every extension has this, and it is the stubs library's, not ours). **The first attempt at the full suite
+  under TSAN was killed** by the kernel (2.3 GB resident) on the 3.6 GB VM, whose Oracle Free processes take about
+  1.2 GB. **With the VM at 16 GB it ran to the end:** 290 tests, 288 passed, 2 skipped (the TAF tests), 0 failed, in
+  about a minute, with 4 threads in `threads.test`. TSAN gave 262 warnings, every one located in Tcl's own sources
+  (`tclUnixThrd.c` 220, `tclThreadAlloc.c` 36, `tclStubLib.c` 3, `tclLoad.c`, `tclExecute.c`), none in Oratcl's.
+  That closes the TSAN item for 5.0.2; rerun it after changes to locking or to the load code
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) — DONE in 5.0.2
 
