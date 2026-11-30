@@ -235,14 +235,15 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
   the getter already did. The one remaining difference: a change another thread made after this interpreter
   was created is not seen, which only matters for a program that edits `NLS_LANG` from several threads
-- [ ] Run the threaded test under ThreadSanitizer with a newer compiler, and the full suite under Helgrind or
-  DRD (the Oracle client is noisy there and needs a suppression file). Related to the ASan/UBSan item in Story 23.
-  ThreadSanitizer does not run under WSL2 with GCC 11, so use a Linux VM (or a machine with GCC 13+ or
-  clang 17+, whose runtime copes with the kernel's address randomization): build Tcl 9 and the `Thread` package
-  from source (also with `-fsanitize=thread`, or the report is mostly Tcl's own noise), then
-  `./configure --with-tcl=... --with-oracle-directory=... CFLAGS='-g -O1 -fsanitize=thread'
-  LDFLAGS='-fsanitize=thread'`, `make`, and run `ORA_TEST_THREADS=8 make test` with `TSAN_OPTIONS=second_deadlock_stack=1`
-  against the live database. Expect reports only from Tcl and Oracle's library; any report in `generic/*.c` is ours
+- [x] **ThreadSanitizer run (2026-11-29)** on Oracle Linux 8.10 (kernel 5.4, Tcl 9.0.3 with `Thread` 3.0.4, local Oracle
+  26ai Free) with GCC 14 from `gcc-toolset-14`; only Oratcl was built with `-fsanitize=thread` (`-g -O1`), `tclsh` was run
+  with `LD_PRELOAD=/lib64/libtsan.so.2` (the toolset's `libtsan.so` is a linker script and cannot be preloaded; Tcl and
+  Oracle's library are not instrumented). Eight threads loading the package at the same time: **5.0.1 reports 40 data races, all
+  in `Oratcl_LoadSymbols` (`generic/oratcl.c` lines 357 to 376), one per `OCI_*` table entry; 5.0.2 reports none in
+  `generic/`.** The one warning left is Tcl's own lazy mutex setup in `Tcl_MutexLock`. `tests/threads.test` (logon, bind
+  and fetch, failed parse, array DML error, `orainfo`) passed under TSAN with 4 and with 8 threads, with no report in
+  `generic/` (none at 4 threads; the same `Tcl_MutexLock` warning at 8). Still not done: the full suite under TSAN,
+  and a build of Tcl and `Thread` with `-fsanitize=thread` to remove the Tcl noise
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) (5.0.2)
 
