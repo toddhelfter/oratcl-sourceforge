@@ -147,13 +147,6 @@ defaults to 10,000 characters and the maximum is 15,000 characters.
 Sets or returns the amount of of data (in characters) used in piecewise
 reads and writes to LONG types in the \fBoralong\fR command.  \fILongpsize\fR
 defaults to 50,000 characters and the maximum is 2,147,483,648 characters.
-.IP \fIutfmode\fR
-Sets or returns the UTF translation behavior.  Setting this value to true
-causes \fIorasql\fR, \fIorabindexec\fR, \fIoraplexec\fR, \fIorafetch\fR,
-\fIoralong\fR and \fIoralob\fR to perform UTF translation on values written to
-and read from the database with the system encoding.  It is not recommended that
-this function be enabled when reading or writing long raw type values
-with \fIoralong\fR. The default is false. 
 .IP \fInumbsize\fR
 Sets or returns the amount of of data (in characters) used to store a number
 column.  \fINumbsize\fR defaults to 40 characters and the maximum is 4000 characters.
@@ -193,7 +186,11 @@ made; setting the value it already has is accepted.  The client uses
 to set it from Tcl.  It returns the value the client will use or has used:
 before the first logon the environment variable, afterwards the value the client
 read, even if the variable has been changed since; an empty string means that
-\fBNLS_LANG\fR is not set.
+\fBNLS_LANG\fR is not set.  When \fBNLS_LANG\fR is not set, or names no
+character set, Oratcl asks the client for UTF-8 (AL32UTF8), the encoding of Tcl
+strings, so non-ASCII text arrives intact; a \fBNLS_LANG\fR that names a
+character set is used as it is, and Oratcl then passes Tcl's UTF-8 bytes
+unconverted, so text outside that character set is not stored correctly.
 .RE
 .sp
 .TP

@@ -20,6 +20,18 @@ typedef sword (*OCIENVCREATE)	(OCIEnv **envp,
 				 dvoid **usrmempp);
 extern OCIENVCREATE	OCI_EnvCreate;
 
+typedef sword (*OCIENVNLSCREATE)	(OCIEnv **envp,
+				 ub4 mode,
+				 dvoid *ctxp,
+				 dvoid *(*malocfp)(dvoid *ctxp, size_t size),
+				 dvoid *(*ralocfp)(dvoid *ctxp, dvoid *memptr, size_t newsize),
+				 void (*mfreefp)(dvoid *ctxp, dvoid *memptr),
+				 size_t xtramem_sz,
+				 dvoid **usrmempp,
+				 ub2 charset,
+				 ub2 ncharset);
+extern OCIENVNLSCREATE	OCI_EnvNlsCreate;
+
 typedef	sword (*OCIINITIALIZE)	(ub4 mode,
 				 dvoid *ctxp,
 				 dvoid *(*malocfp) (dvoid *ctxp, size_t size),

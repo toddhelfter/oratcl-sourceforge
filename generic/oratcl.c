@@ -108,6 +108,7 @@ extern int Oralong_Init(Tcl_Interp *interp);
  */
 
 OCIENVCREATE OCI_EnvCreate;
+OCIENVNLSCREATE OCI_EnvNlsCreate;
 OCIINITIALIZE OCI_Initialize;
 OCIENVINIT OCI_EnvInit;
 OCIHANDLEALLOC OCI_HandleAlloc;
@@ -335,6 +336,7 @@ static void
 Oratcl_LoadSymbols(HMODULE handle)
 {
     DLSYM(handle, "OCIEnvCreate", OCI_EnvCreate, OCIENVCREATE);
+    DLSYM(handle, "OCIEnvNlsCreate", OCI_EnvNlsCreate, OCIENVNLSCREATE);
     DLSYM(handle, "OCIInitialize", OCI_Initialize, OCIINITIALIZE);
     DLSYM(handle, "OCIEnvInit", OCI_EnvInit, OCIENVINIT);
     DLSYM(handle, "OCIHandleAlloc", OCI_HandleAlloc, OCIHANDLEALLOC);
@@ -393,6 +395,7 @@ Oratcl_MissingSymbol(void)
         const void *loaded;
     } required[] = {
         {"OCIEnvCreate", (const void *) OCI_EnvCreate},
+        {"OCIEnvNlsCreate", (const void *) OCI_EnvNlsCreate},
         {"OCIHandleAlloc", (const void *) OCI_HandleAlloc},
         {"OCIHandleFree", (const void *) OCI_HandleFree},
         {"OCIDescriptorAlloc", (const void *) OCI_DescriptorAlloc},
@@ -889,8 +892,6 @@ static Tcl_Obj *
 Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
                 const OratclCols *col, int rn, const char *null_str, char *buf)
 {
-    Tcl_DString convStr;
-    Tcl_Obj *obj;
     const char *data;
     size_t stride;
 
@@ -910,10 +911,9 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
         return Tcl_NewStringObj("", 0);
     }
 
-    Tcl_DStringInit(&convStr);
-
     if (col->dty == SQLT_BLOB || col->dty == SQLT_CLOB) {
         Tcl_DString lobStr;
+        Tcl_Obj *obj;
 
         Tcl_DStringInit(&lobStr);
         if (Oratcl_ReadLob(interp, StmPtr, LogPtr, col, rn, buf, &lobStr) != TCL_OK) {
@@ -924,38 +924,16 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
             /* binary data: it may hold NUL bytes, and no encoding applies */
             obj = Tcl_NewByteArrayObj((const unsigned char *) Tcl_DStringValue(&lobStr),
                                       Tcl_DStringLength(&lobStr));
-        } else if (StmPtr->utfmode) {
-            Tcl_ExternalToUtfDString(NULL, Tcl_DStringValue(&lobStr), Tcl_DStringLength(&lobStr),
-                                     &convStr);
-            obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
         } else {
             obj = Tcl_NewStringObj(Tcl_DStringValue(&lobStr), Tcl_DStringLength(&lobStr));
         }
         Tcl_DStringFree(&lobStr);
-        Tcl_DStringFree(&convStr);
-        return obj;
-    }
-
-    if (StmPtr->unicode) {
-        /* the buffer holds UTF-16 (Oracle's utext), and rlenp is its length in characters */
-        stride = ((size_t) col->column.valuesz + 1) * sizeof(utext);
-        Tcl_Char16ToUtfDString((const unsigned short *) (col->column.valuep + stride * (size_t) rn),
-                               (Tcl_Size) col->rlenp[rn], &convStr);
-        obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
-        Tcl_DStringFree(&convStr);
         return obj;
     }
 
     stride = (size_t) col->column.valuesz + 1;
     data = col->column.valuep + stride * (size_t) rn;
-    if (StmPtr->utfmode) {
-        Tcl_ExternalToUtfDString(NULL, data, -1, &convStr);
-        obj = Tcl_NewStringObj(Tcl_DStringValue(&convStr), Tcl_DStringLength(&convStr));
-        Tcl_DStringFree(&convStr);
-    } else {
-        obj = Tcl_NewStringObj(data, -1);
-    }
-    return obj;
+    return Tcl_NewStringObj(data, -1);
 }
 
 /*
@@ -1167,9 +1145,6 @@ Oratcl_ColDefine(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, Ora
     } else {
         size_t stride = (size_t) col->column.valuesz + 1;
 
-        if (StmPtr->unicode) {
-            stride *= sizeof(utext);
-        }
         if (stride > INT_MAX || (rows != 0 && stride > SIZE_MAX / rows)) {
             Tcl_SetObjResult(interp,
                              Tcl_ObjPrintf("column %s needs too much memory for fetchrows %d: "
@@ -1189,14 +1164,6 @@ Oratcl_ColDefine(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, Ora
             OCI_DefineByPos(StmPtr->stmhp, &col->defnp, LogPtr->errhp, pos,
                             (dvoid *) col->column.valuep, (sb4) stride, col->dty, (sb2 *) col->indp,
                             (ub2 *) col->rlenp, (ub2 *) col->rcodep, (ub4) OCI_DEFAULT);
-
-        /* if unicode, we must set the character set attribute */
-        if (rc == OCI_SUCCESS && StmPtr->unicode) {
-            ub2 myucs2id = OCI_UCS2ID;
-
-            OCI_AttrSet((dvoid *) col->defnp, OCI_HTYPE_DEFINE, &myucs2id, 0, OCI_ATTR_CHARSET_ID,
-                        LogPtr->errhp);
-        }
     }
 
     if (rc != OCI_SUCCESS) {

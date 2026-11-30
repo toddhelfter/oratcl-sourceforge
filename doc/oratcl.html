@@ -162,16 +162,6 @@
                     <I>Longpsize</I>  defaults  to 50,000 characters and
                     the maximum is 2,147,483,648 characters.
 
-          <I>utfmode</I>   Sets or returns the UTF translation behavior.
-                    Setting  this  value  to  true causes <I>orasql</I>,
-                    <I>orabindexec</I>, <I>oraplexec</I>, <I>orafetch</I>, <I>oralong</I> and
-                    <I>oralob</I>  to  perform UTF translation on values
-                    written to and read from  the  database  with
-                    the  system  encoding.  It is not recommended
-                    that this function be enabled when reading or
-                    writing  long  raw type values with <I>oralong</I>.
-                    The default is false.
-
           <I>numbsize</I>  Sets or returns the amount  of  of  data  (in
                     characters)   used to represent a number column. 
                     <I>Numbsize</I> defaults to 40 characters and the maximum
@@ -219,7 +209,13 @@
                     or has used: before the first logon the environment
                     variable, afterwards the value the client read, even if
                     the variable has been changed since; an empty string means
-                    that NLS_LANG is not set.
+                    that NLS_LANG is not set.  When NLS_LANG is not set,
+                    or names no character set, Oratcl asks the client for
+                    UTF-8 (AL32UTF8), the encoding of Tcl strings, so
+                    non-ASCII text arrives intact; a NLS_LANG that names a
+                    character set is used as it is, and Oratcl then passes
+                    Tcl's UTF-8 bytes unconverted, so text outside that
+                    character set is not stored correctly.
 
      <B>oraclose</B> <I>statement</I>-<I>handle</I>
           Closes the  cursor  associated  with  <I>statement</I>-<I>handle</I>.

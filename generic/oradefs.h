@@ -858,5 +858,6 @@ OCIFocbkStruct;
 
 
 #define OCI_UTF16ID           1000                       /* UTF16 charset ID */
+#define OCI_AL32UTF8ID        873                        /* AL32UTF8 charset ID */
 #define OCI_UCS2ID            1000                       /* UTF16 charset ID */
 #endif  /* _ORADEFS_H */

@@ -215,8 +215,14 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     /* Tcl 9 is always threaded, so OCI must be too */
     envmode = OCI_OBJECT | OCI_THREADED;
 
-    rc = OCI_EnvCreate((OCIEnv **) &LogPtr->envhp, envmode, (dvoid *) 0, NULL, NULL, NULL, 0,
-                       (dvoid *) 0);
+    if (Oratcl_ClientUsesUtf8(interp)) {
+        /* NLS_LANG names no character set: talk UTF-8, which is what Tcl strings are */
+        rc = OCI_EnvNlsCreate((OCIEnv **) &LogPtr->envhp, envmode, (dvoid *) 0, NULL, NULL, NULL, 0,
+                              (dvoid *) 0, (ub2) OCI_AL32UTF8ID, (ub2) OCI_AL32UTF8ID);
+    } else {
+        rc = OCI_EnvCreate((OCIEnv **) &LogPtr->envhp, envmode, (dvoid *) 0, NULL, NULL, NULL, 0,
+                           (dvoid *) 0);
+    }
 
     if (rc != OCI_SUCCESS) {
         tcl_return = TCL_ERROR;

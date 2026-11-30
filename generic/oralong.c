@@ -544,18 +544,7 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
         Tcl_DStringAppend(&resStr, piece_data, (Tcl_Size) piece_len);
     }
 
-    /* Convert the result to UTF from external encoding */
-    if (StmPtr->utfmode) {
-        Tcl_DString uniStr;
-
-        Tcl_DStringInit(&uniStr);
-        Tcl_ExternalToUtfDString(NULL, Tcl_DStringValue(&resStr), Tcl_DStringLength(&resStr),
-                                 &uniStr);
-        res_obj = Tcl_NewStringObj(Tcl_DStringValue(&uniStr), Tcl_DStringLength(&uniStr));
-        Tcl_DStringFree(&uniStr);
-    } else {
-        res_obj = Tcl_NewStringObj(Tcl_DStringValue(&resStr), Tcl_DStringLength(&resStr));
-    }
+    res_obj = Tcl_NewStringObj(Tcl_DStringValue(&resStr), Tcl_DStringLength(&resStr));
     if (Oratcl_LongSetVar(interp, objv[3], res_obj) != TCL_OK) {
         goto common_exit;
     }
@@ -630,11 +619,7 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *c
     pre_data = Tcl_GetStringFromObj(dataObj, &pre_data_len);
     Tcl_DStringInit(&outStr);
     if (pre_data_len > 0) {
-        if (StmPtr->utfmode) {
-            Tcl_UtfToExternalDString(NULL, pre_data, pre_data_len, &outStr);
-        } else {
-            Tcl_DStringAppend(&outStr, pre_data, pre_data_len);
-        }
+        Tcl_DStringAppend(&outStr, pre_data, pre_data_len);
     }
     pData = Tcl_DStringValue(&outStr);
     pLen = (ub4) Tcl_DStringLength(&outStr);

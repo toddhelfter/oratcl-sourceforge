@@ -47,6 +47,39 @@ typedef struct {
 static const ClientOpt clientOpts[] = {{"suppresserrorurl"}, {"nls_lang"}, {NULL}};
 
 /*
+ * Oratcl_ClientUsesUtf8 --
+ *    Whether oralogon should create its OCI environment with the UTF-8 character
+ *    set: yes unless NLS_LANG names a character set (the part after the dot), in
+ *    which case the client uses that one. Tcl strings are UTF-8, so a client that
+ *    falls back to US7ASCII turns every non-ASCII character into a question mark.
+ *    Before the first logon this looks at ::env(NLS_LANG); afterwards at the value
+ *    the client read then, which it keeps using whatever the variable says now.
+ */
+
+int
+Oratcl_ClientUsesUtf8(Tcl_Interp *interp)
+{
+    char nls[sizeof(nlsAtStart)];
+    const char *dot;
+    int started;
+
+    Tcl_MutexLock(&clientMutex);
+    started = clientStarted;
+    if (started) {
+        snprintf(nls, sizeof(nls), "%s", nlsAtStart);
+    }
+    Tcl_MutexUnlock(&clientMutex);
+
+    if (!started) {
+        const char *live = Tcl_GetVar2(interp, "env", "NLS_LANG", TCL_GLOBAL_ONLY);
+
+        snprintf(nls, sizeof(nls), "%s", live != NULL ? live : "");
+    }
+    dot = strchr(nls, '.');
+    return dot == NULL || dot[1] == '\0';
+}
+
+/*
  * Oratcl_ClientStarted --
  *    Called by oralogon once it has created an OCI environment. From then on
  *    the Oracle client has read NLS_LANG, so it can no longer be changed.

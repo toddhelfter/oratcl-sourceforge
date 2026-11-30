@@ -123,8 +123,6 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     StmPtr->sqltype = 0;
     StmPtr->logHashPtr = logHashPtr;
     StmPtr->logid = LogPtr->logid;
-    StmPtr->utfmode = 0;
-    StmPtr->unicode = 0;
 
     Tcl_SetObjResult(interp, Tcl_NewStringObj(buf, -1));
 

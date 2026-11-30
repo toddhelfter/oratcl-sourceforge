@@ -377,23 +377,6 @@ namespace eval ::tcl::test::orabind {
 		-result {11}
 	}
 
-	test orabind-3.6 {orabind: a unicode mode bind is stored as UTF-16} {
-		-constraints {testoraparse testorabind testoraexec testorafetch}
-		-setup {
-			orabind_open tst3_6 {select :a from dual}
-			oraconfig $tst3_6(stm) unicode 1
-			orabind $tst3_6(stm) :a hello
-			oraconfig $tst3_6(stm) unicode 0
-		}
-		-body {
-			orabind_value $tst3_6(stm)
-		}
-		-cleanup {
-			orabind_close tst3_6
-		}
-		-result {hello}
-	}
-
 	cleanupTests
 }
 namespace delete ::tcl::test::orabind
