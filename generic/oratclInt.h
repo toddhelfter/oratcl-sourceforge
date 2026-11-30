@@ -42,6 +42,7 @@ struct OratclDesc {
 	ub2		typecode;	/* column type code		*/
 	Tcl_DString	typename;	/* column type name		*/
 	ub2		size;       	/* column internal size		*/
+	ub4		textsize;	/* size of the text form, if known	*/
 	text        	*name;		/* column name			*/
 	ub4		namesz; 	/* column name length  		*/
 	int		prec;		/* precision of numeric		*/

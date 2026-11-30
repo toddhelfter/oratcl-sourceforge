@@ -1,0 +1,183 @@
+# types26.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise the column types that Oracle 23ai/26ai added: BOOLEAN, VECTOR and JSON
+#
+# The tests need a database that has these types, and a tablespace named USERS (a VECTOR column
+# cannot live in the SYSTEM tablespace); without them they are skipped.
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::types26 {
+    namespace import ::tcltest::*
+
+    variable have 0
+
+    # a row with a 1500 dimension vector (the text of which is far longer than the 8200
+    # bytes Oracle reports as the column size) and a small JSON document
+    proc bigVectorText {} {
+	set k 0
+	return "\[[join [lmap i [lrepeat 1500 x] {expr {double([incr k]) * 1.25}}] ,]\]"
+    }
+
+    # a JSON document of about 19 KB (n = 1000) or 28 KB (n = 1500)
+    proc bigDoc {n} {
+	set item "\{\"k\":\"vvvvvvvvvv\"\}"
+	return "\[[join [lrepeat $n $item] ,]\]"
+    }
+
+    proc setupTable {} {
+	variable have
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	catch {orasql $stm {drop table oratcl___types26 purge}}
+	set rc [catch {
+	    orasql $stm {create table oratcl___types26 (id number(4), flag boolean,
+		vec vector(3, float32), vecbig vector(1500, float32), doc json) tablespace users}
+	}]
+	if {$rc == 0} {
+	    oraconfig $stm bindsize 40000
+	    oraparse $stm {insert into oratcl___types26 values (1, true, '[1.5,2.5,3.5]',
+		to_vector(:big), '{"a":1,"b":[2,3]}')}
+	    orabind $stm :big [bigVectorText]
+	    oraexec $stm
+	    oraparse $stm {insert into oratcl___types26 (id) values (2)}
+	    oraexec $stm
+	    oraparse $stm {insert into oratcl___types26 (id, doc) values (3, json(:d))}
+	    orabind $stm :d [bigDoc 1500]
+	    oraexec $stm
+	    oracommit $lda
+	    set have 1
+	}
+	oraclose $stm
+	oralogoff $lda
+    }
+
+    proc dropTable {} {
+	set lda [oralogon $::ora_constr]
+	set stm [oraopen $lda]
+	catch {orasql $stm {drop table oratcl___types26 purge}}
+	oraclose $stm
+	oralogoff $lda
+    }
+
+    setupTable
+    testConstraint types26 $have
+
+    test types26-1.0 {oradesc names BOOLEAN, VECTOR and JSON, with no made-up precision or scale} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set res {}
+	    foreach c [oradesc $lda oratcl___types26] {
+		if {[lindex $c 0] in {FLAG VEC VECBIG DOC}} {
+		    lappend res [list [lindex $c 0] [lindex $c 2] [lindex $c 3] [lindex $c 4]]
+		}
+	    }
+	    oralogoff $lda
+	    set res
+	}
+	-result {{FLAG BOOLEAN 0 0} {VEC VECTOR 3 0} {VECBIG VECTOR 1500 0} {DOC JSON 0 0}}
+    }
+
+    test types26-1.1 {oracols names the types, and the precision of a VECTOR is its dimension} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraparse $stm {select flag, vec, doc from oratcl___types26}
+	    set res [list [oracols $stm type] [oracols $stm precision]]
+	    oraclose $stm
+	    oralogoff $lda
+	    set res
+	}
+	-result {{BOOLEAN VECTOR JSON} {{} 3 {}}}
+    }
+
+    test types26-2.0 {a BOOLEAN, a small VECTOR and a JSON document fetch as text, NULLs as empty} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraparse $stm {select id, flag, vec, doc from oratcl___types26 where id < 3 order by id}
+	    oraexec $stm
+	    set rows {}
+	    while {[orafetch $stm -datavariable row] == 0} {
+		lappend rows $row
+	    }
+	    oraclose $stm
+	    oralogoff $lda
+	    set rows
+	}
+	-result {{1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}} {2 {} {} {}}}
+    }
+
+    test types26-2.1 {a VECTOR whose text is longer than the 8200 bytes Oracle reports is not cut off} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraparse $stm {select vecbig from oratcl___types26 where id = 1}
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    oraclose $stm
+	    oralogoff $lda
+	    set v [lindex $row 0]
+	    list [expr {[string length $v] > 8200}] [expr {[string index $v end] eq "\]"}] [llength [split $v ,]]
+	}
+	-result {1 1 1500}
+    }
+
+    # A JSON column is fetched as text in a buffer of at least longsize bytes (default 40960;
+    # Oracle reports only 8200 for the column). A document that does not fit is an error, not a
+    # cut-off (and so invalid) document.
+    test types26-3.0 {a JSON document of 28501 bytes fits the default longsize} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraparse $stm {select doc from oratcl___types26 where id = 3}
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    oraclose $stm
+	    oralogoff $lda
+	    list [string length [lindex $row 0]] [string index [lindex $row 0] 0]
+	}
+	-result {28501 {[}}
+    }
+
+    test types26-3.1 {a JSON document longer than longsize is an error that names longsize; a larger longsize fetches it} {
+	-constraints types26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraconfig $stm longsize 10000
+	    oraparse $stm {select doc from oratcl___types26 where id = 3}
+	    oraexec $stm
+	    set rc [catch {orafetch $stm -datavariable row} err]
+	    oraconfig $stm longsize 40000
+	    oraparse $stm {select doc from oratcl___types26 where id = 3}
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    oraclose $stm
+	    oralogoff $lda
+	    list $rc [string match {column DOC*longsize*} $err] [string length [lindex $row 0]]
+	}
+	-result {1 1 28501}
+    }
+
+    dropTable
+    cleanupTests
+}
+namespace delete ::tcl::test::types26
+return
