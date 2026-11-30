@@ -68,6 +68,12 @@ The analyzers miss most real bugs, so when touching a file also read it for thes
   (`arraydml-2.1` guards it);
 - a test harness that can exit 0 without having run a test.
 
+## Build gotcha
+
+The Makefile has no header dependencies. After changing a header in `generic/` (a struct in
+`oratclInt.h`, a typedef in `oratclTypes.h`), run `make clean && make`; a plain `make` rebuilds
+only the `.c` files you touched and the mixed layouts crash (`Oratcl_Fetch` segfaulted that way).
+
 ## Users Guide PDF
 
 `doc/Oratcl_Users_Guide_and_Reference.pdf` is generated from the Markdown guide for each

@@ -297,6 +297,73 @@ namespace eval ::tcl::test::oraclient {
 	-result {0 1}
     }
 
+    # The client character set: UTF-8 unless NLS_LANG names one. The child process is
+    # given the NLS_LANG to test (none, one without a character set, or an explicit one).
+    variable utfScript {
+	set lda [oralogon $constr]
+	set stm [oraopen $lda]
+	set v "h\u00e9llo \u2603"
+	oraparse $stm {select :v, cast(:v as varchar2(7 char)) from dual}
+	orabind $stm :v $v
+	oraexec $stm
+	orafetch $stm -datavariable row
+	puts [list [lindex $row 0] [string length [lindex $row 0]] [lindex $row 1]]
+	puts [orainfo nlsgetinfo $lda NLS_CHARACTER_SET]
+	oraclose $stm
+	oralogoff $lda
+    }
+
+    # runs utfScript in a new tclsh with NLS_LANG set to nls (removed when empty) and
+    # returns {value length cast-value character-set}
+    proc utfRun {nls} {
+	variable utfScript
+	lassign [split [in_child $utfScript [list NLS_LANG $nls]] \n] row charset
+	list [lindex $row 0] [lindex $row 1] [lindex $row 2] $charset
+    }
+
+    test oraclient-6.0 {client character set: UTF-8 when NLS_LANG is unset} {
+	-constraints testoraclient
+	-body {expr {[utfRun {}] eq [list "h\u00e9llo \u2603" 7 "h\u00e9llo \u2603" AL32UTF8]}}
+	-result 1
+    }
+
+    test oraclient-6.1 {client character set: UTF-8 when NLS_LANG names no character set} {
+	-constraints testoraclient
+	-body {expr {[utfRun AMERICAN_AMERICA] eq [list "h\u00e9llo \u2603" 7 "h\u00e9llo \u2603" AL32UTF8]}}
+	-result 1
+    }
+
+    test oraclient-6.2 {client character set: an explicit AL32UTF8 is UTF-8 too} {
+	-constraints testoraclient
+	-body {expr {[utfRun .AL32UTF8] eq [list "h\u00e9llo \u2603" 7 "h\u00e9llo \u2603" AL32UTF8]}}
+	-result 1
+    }
+
+    test oraclient-6.3 {client character set: an explicit NLS_LANG with a character set wins} {
+	-constraints testoraclient
+	-body {
+	    # the cast value is not compared: ten characters do not fit varchar2(7 char)
+	    set r [utfRun AMERICAN_AMERICA.US7ASCII]
+	    expr {[lindex $r 0] eq "h??llo ???" && [lindex $r 1] == 10 && [lindex $r 3] eq "US7ASCII"}
+	}
+	-result 1
+    }
+
+    test oraclient-6.4 {client character set: an error message with non-ASCII text arrives intact} {
+	-constraints testoraclient
+	-body {
+	    in_child {
+		set lda [oralogon $constr]
+		set stm [oraopen $lda]
+		catch {oraparse $stm "select * from \"\u00fcn\u00ef\""} err
+		puts [string match "*\u00fcn\u00ef*" $err]
+		oraclose $stm
+		oralogoff $lda
+	    } {NLS_LANG {}}
+	}
+	-result 1
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::oraclient

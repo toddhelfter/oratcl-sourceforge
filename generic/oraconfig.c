@@ -29,25 +29,20 @@ typedef struct {
     int kind;
     int min;
     int max;
-    size_t offset;          /* of the int field in OratclStms (CFG_INT, CFG_BOOL) */
-    const char *deprecated; /* written to stderr when the option is set true */
+    size_t offset; /* of the int field in OratclStms (CFG_INT, CFG_BOOL) */
 } ConfigOpt;
 
 /* the options in the order oraconfig lists them; the NULL name ends the table */
 static const ConfigOpt configOpts[] = {
-    {"longsize", CFG_INT, 0, MAX_LONG_SIZE, offsetof(OratclStms, longsize), NULL},
-    {"bindsize", CFG_INT, 0, INT_MAX, offsetof(OratclStms, bindsize), NULL},
-    {"nullvalue", CFG_NULLVALUE, 0, 0, 0, NULL},
-    {"fetchrows", CFG_INT, 1, MAX_FETCH_ROWS, offsetof(OratclStms, fetchrows), NULL},
-    {"lobpsize", CFG_INT, 0, MAX_LOBP_SIZE, offsetof(OratclStms, lobpsize), NULL},
-    {"longpsize", CFG_INT, 0, MAX_LONGP_SIZE, offsetof(OratclStms, longpsize), NULL},
-    {"utfmode", CFG_BOOL, 0, 0, offsetof(OratclStms, utfmode), NULL},
-    {"numbsize", CFG_INT, 1, MAX_NUMB_SIZE, offsetof(OratclStms, numbsize), NULL},
-    {"datesize", CFG_INT, 1, MAX_DATE_SIZE, offsetof(OratclStms, datesize), NULL},
-    {"unicode", CFG_BOOL, 0, 0, offsetof(OratclStms, unicode),
-     "oraconfig: unicode option is deprecated in Oratcl 5.0+. "
-     "Use NLS_LANG=AL32UTF8 for UTF-8 support.\n"},
-    {NULL, 0, 0, 0, 0, NULL}};
+    {"longsize", CFG_INT, 0, MAX_LONG_SIZE, offsetof(OratclStms, longsize)},
+    {"bindsize", CFG_INT, 0, INT_MAX, offsetof(OratclStms, bindsize)},
+    {"nullvalue", CFG_NULLVALUE, 0, 0, 0},
+    {"fetchrows", CFG_INT, 1, MAX_FETCH_ROWS, offsetof(OratclStms, fetchrows)},
+    {"lobpsize", CFG_INT, 0, MAX_LOBP_SIZE, offsetof(OratclStms, lobpsize)},
+    {"longpsize", CFG_INT, 0, MAX_LONGP_SIZE, offsetof(OratclStms, longpsize)},
+    {"numbsize", CFG_INT, 1, MAX_NUMB_SIZE, offsetof(OratclStms, numbsize)},
+    {"datesize", CFG_INT, 1, MAX_DATE_SIZE, offsetof(OratclStms, datesize)},
+    {NULL, 0, 0, 0, 0}};
 
 #define CONFIG_OPT_COUNT ((int) (sizeof(configOpts) / sizeof(configOpts[0])) - 1)
 
@@ -123,9 +118,6 @@ Oratcl_ConfigApply(OratclStms *StmPtr, const ConfigOpt *opt, Tcl_Obj *valueObj, 
     switch (opt->kind) {
     case CFG_INT:
     case CFG_BOOL:
-        if (opt->deprecated && value) {
-            fprintf(stderr, "%s", opt->deprecated);
-        }
         *Oratcl_ConfigField(StmPtr, opt) = value;
         break;
     case CFG_NULLVALUE:

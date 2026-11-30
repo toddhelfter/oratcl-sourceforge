@@ -29,12 +29,12 @@ namespace eval ::tcl::test::oraconfig {
 	}
 	-body {
 		oraconfig $tst(stm) longsize 111 bindsize 222 nullvalue NIL \
-			fetchrows 7 lobpsize 333 longpsize 444 utfmode 1 \
+			fetchrows 7 lobpsize 333 longpsize 444 \
 			numbsize 55 datesize 66
 		set all [oraconfig $tst(stm)]
 		set res {}
 		foreach opt {longsize bindsize nullvalue fetchrows lobpsize longpsize \
-				utfmode numbsize datesize} {
+				numbsize datesize} {
 			lappend res [dict get $all $opt] [oraconfig $tst(stm) $opt]
 		}
 		set res
@@ -44,7 +44,7 @@ namespace eval ::tcl::test::oraconfig {
 		oralogoff $tst(lda)
 		array unset tst
 	}
-	-result {111 111 222 222 NIL NIL 7 7 333 333 444 444 1 1 55 55 66 66}
+	-result {111 111 222 222 NIL NIL 7 7 333 333 444 444 55 55 66 66}
     }
 
     test oraconfig-1.2 {oraconfig: nullvalue can be replaced repeatedly} {
@@ -85,24 +85,6 @@ namespace eval ::tcl::test::oraconfig {
 	}
 	-returnCodes error
 	-result {oraconfig: option numbsize: expected integer between 1 and 4000 but got "abc"}
-    }
-
-    test oraconfig-2.2 {oraconfig: a bad boolean names the option} {
-	-constraints testoraconfig
-	-setup {
-		set tst(lda) [oralogon $::ora_constr]
-		set tst(stm) [oraopen $tst(lda)]
-	}
-	-body {
-		oraconfig $tst(stm) utfmode maybe
-	}
-	-cleanup {
-		oraclose $tst(stm)
-		oralogoff $tst(lda)
-		array unset tst
-	}
-	-returnCodes error
-	-result {oraconfig: option utfmode: expected boolean value but got "maybe"}
     }
 
     test oraconfig-2.3 {oraconfig: one bad value leaves every option in the command unapplied} {
@@ -160,6 +142,25 @@ namespace eval ::tcl::test::oraconfig {
 	-returnCodes error
 	-match glob
 	-result {bad optionName "suppresserrorurl": must be *}
+    }
+
+    test oraconfig-3.2 {oraconfig: utfmode and unicode were removed in 5.0.2 (the client is UTF-8)} {
+	-constraints testoraconfig
+	-setup {
+	    set tst(lda) [oralogon $::ora_constr]
+	    set tst(stm) [oraopen $tst(lda)]
+	}
+	-body {
+	    list [catch {oraconfig $tst(stm) utfmode 1} e1] [catch {oraconfig $tst(stm) unicode 1} e2] \
+		[string match {bad optionName "utfmode"*} $e1] [string match {bad optionName "unicode"*} $e2] \
+		[dict exists [oraconfig $tst(stm)] utfmode] [dict exists [oraconfig $tst(stm)] unicode]
+	}
+	-cleanup {
+	    oraclose $tst(stm)
+	    oralogoff $tst(lda)
+	    array unset tst
+	}
+	-result {1 1 1 1 0 0}
     }
 
     cleanupTests

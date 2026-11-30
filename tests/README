@@ -8,7 +8,9 @@ Oratcl commands.
 
 The files containing i18n in the filename test the
 Oratcl commands with unicode strings. This tests
-the internationalization features of Tcl8.1.
+the internationalization features of Tcl8.1 (that file is
+not run; see unicode.test and the character set tests in
+oraclient.test).
 
 The entire test suite may be run from the source build
 directory with

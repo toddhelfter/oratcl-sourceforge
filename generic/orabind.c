@@ -64,44 +64,23 @@ Oratcl_SameName(const OratclCols *col, const char *name, Tcl_Size nameLen)
 
 /*
  * Oratcl_BindStoreValue --
- *    Copy a bind value into the buffer of a column, converted the way the
- *    statement is configured (UTF-16 for unicode, the system encoding for
- *    utfmode, otherwise the bytes as they are). Returns 0, and stores
- *    nothing, if the converted value does not fit in the buffer.
+ *    Copy a bind value into the buffer of a column as the UTF-8 bytes Tcl
+ *    holds (the client character set is UTF-8 unless NLS_LANG names another).
+ *    Returns 0, and stores nothing, if the value does not fit in the buffer.
  */
 
 static int
-Oratcl_BindStoreValue(const OratclStms *StmPtr, OratclCols *col, Tcl_Obj *valueObj)
+Oratcl_BindStoreValue(OratclCols *col, Tcl_Obj *valueObj)
 {
-    Tcl_DString converted;
-    const char *src;
-    const char *data;
     Tcl_Size srcLen;
-    size_t len;
-    size_t unit = 1;
-    int fits;
+    const char *src = Tcl_GetStringFromObj(valueObj, &srcLen);
+    int fits = (size_t) srcLen <= (size_t) col->column.valuesz;
 
-    src = Tcl_GetStringFromObj(valueObj, &srcLen);
-    Tcl_DStringInit(&converted);
-
-    if (StmPtr->unicode) {
-        data = (const char *) Tcl_UtfToChar16DString(src, srcLen, &converted);
-        unit = sizeof(utext);
-    } else if (StmPtr->utfmode) {
-        data = Tcl_UtfToExternalDString(NULL, src, srcLen, &converted);
-    } else {
-        data = src;
-    }
-    len = (data == src) ? (size_t) srcLen : (size_t) Tcl_DStringLength(&converted);
-
-    /* the buffer holds valuesz units plus a terminator */
-    fits = len <= (size_t) col->column.valuesz * unit;
+    /* the buffer holds valuesz bytes plus a terminator */
     if (fits) {
-        memcpy(col->column.valuep, data, len);
-        memset(col->column.valuep + len, 0, unit);
+        memcpy(col->column.valuep, src, (size_t) srcLen);
+        col->column.valuep[srcLen] = '\0';
     }
-
-    Tcl_DStringFree(&converted);
     return fits;
 }
 
@@ -197,16 +176,14 @@ Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
         col->array_count = arrayCount;
     } else {
         /* allocate adequate space for reuse */
-        size_t unit = StmPtr->unicode ? sizeof(utext) : 1;
-
         col->column.valuesz = (ub4) StmPtr->bindsize;
-        col->column.valuep = Tcl_AttemptAlloc(((size_t) col->column.valuesz + 1) * unit);
+        col->column.valuep = Tcl_AttemptAlloc((size_t) col->column.valuesz + 1);
         if (col->column.valuep == NULL) {
             Oratcl_ColFree(col);
             Oratcl_ErrorMsg(interp, cmdObj, ": allocation failure", nameObj, (char *) NULL);
             return TCL_ERROR;
         }
-        if (!Oratcl_BindStoreValue(StmPtr, col, valueObj)) {
+        if (!Oratcl_BindStoreValue(col, valueObj)) {
             Oratcl_ColFree(col);
             Oratcl_ErrorMsg(interp, cmdObj, ": bind value for ", nameObj,
                             " is too large for bindsize");
@@ -229,20 +206,6 @@ Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
                             (text *) col->column.name, (sb4) col->column.namesz,
                             (dvoid *) &RefPtr->stmhp, (sb4) 0, (ub2) SQLT_RSET, (dvoid *) 0,
                             (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0, (ub4) OCI_DEFAULT);
-    } else if (StmPtr->unicode) {
-        ub2 ucs2id = OCI_UCS2ID;
-        ub4 bindMax = (ub4) (((size_t) col->column.valuesz + 1) * sizeof(utext));
-
-        rc = OCI_BindByName(
-            StmPtr->stmhp, (OCIBind **) &col->bindp, LogPtr->errhp, (text *) col->column.name,
-            (sb4) col->column.namesz, (dvoid *) col->column.valuep, (sb4) bindMax, (ub2) SQLT_STR,
-            (dvoid *) &col->indp[0], (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0, (ub4) OCI_DEFAULT);
-        if (rc == OCI_SUCCESS) {
-            (void) OCI_AttrSet((dvoid *) col->bindp, OCI_HTYPE_BIND, &ucs2id, 0,
-                               OCI_ATTR_CHARSET_ID, LogPtr->errhp);
-            (void) OCI_AttrSet((dvoid *) col->bindp, OCI_HTYPE_BIND, &bindMax, 0,
-                               OCI_ATTR_MAXDATA_SIZE, LogPtr->errhp);
-        }
     } else {
         rc = OCI_BindByName(StmPtr->stmhp, (OCIBind **) &col->bindp, LogPtr->errhp,
                             (text *) col->column.name, (sb4) col->column.namesz,
@@ -327,7 +290,7 @@ Oratcl_BindRefresh(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, int 
                             "' was not bound by the first orabind on this statement");
             return TCL_ERROR;
         }
-        if (!Oratcl_BindStoreValue(StmPtr, col, objv[parm_cnt + 1])) {
+        if (!Oratcl_BindStoreValue(col, objv[parm_cnt + 1])) {
             Oratcl_ErrorMsg(interp, cmdObj, ": bind value for ", objv[parm_cnt],
                             " is too large for bindsize");
             return TCL_ERROR;

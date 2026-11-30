@@ -245,54 +245,19 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   `generic/` (none at 4 threads; the same `Tcl_MutexLock` warning at 8). Still not done: the full suite under TSAN,
   and a build of Tcl and `Thread` with `-fsanitize=thread` to remove the Tcl noise
 
-## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) (5.0.2)
+## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) — DONE in 5.0.2
 
-Tcl strings are UTF-8, but Oratcl hands them to OCI as raw bytes and lets the *client*
-character set decide what they mean. That set comes from `NLS_LANG`, and when `NLS_LANG` is
-unset the Oracle client falls back to `US7ASCII`, which was also the database default when
-Oratcl was first written. Oracle 26ai databases default to `AL32UTF8`, so the old default no
-longer matches. Found while reviewing `orabind.c` for 5.0.1.
+Done: `oralogon` uses `OCIEnvNlsCreate` with AL32UTF8 when `NLS_LANG` is unset or has no character set; an explicit
+character set wins; `oraconfig utfmode` and `unicode` and their conversions were removed. See the CHANGELOG and the
+"Upgrading to Oratcl 5.0.2" section of the Users Guide. What is left, if it is ever wanted:
 
-**What was seen (2026-11-29, Oracle 26ai `FREE`, Instant Client 23.26, `NLS_LANG` unset):**
-`orabind $s :a héllo` on `select :a from dual` returned `h??llo` (6 characters); the same
-script with `NLS_LANG=.AL32UTF8` returned `héllo` (5). `select userenv('language') from dual`
-reports `AMERICAN_AMERICA.AL32UTF8` either way, because it describes the database, not the
-client, so it does not show the problem. Any non-ASCII text silently becomes `?` unless the
-user knows to set `NLS_LANG`.
-
-- [ ] **`oraclient nls_lang` exists (5.0.1)**: it sets `NLS_LANG` from Tcl before the first logon and refuses to
-  change it afterwards, because the Oracle client reads `NLS_LANG` once per process, at the first logon (tested: a value
-  set after the first logon is ignored by every later logon, so the character set cannot be changed per connection through
-  `NLS_LANG`; `OCIEnvNlsCreate` below can). What remains of this story is to make UTF-8 the *default* without the script
-  having to ask
-- [ ] Decide the approach. Leading option: create the OCI environment in `Oratcl_Logon`
-  (`generic/oralogon.c`, the `OCI_EnvCreate` call) with `OCIEnvNlsCreate` and the UTF-8
-  character set ids (`OCI_UTF8ID`, 873) so Oratcl always talks UTF-8 to Oracle and ignores
-  `NLS_LANG`, since Tcl strings are UTF-8 anyway. Alternative: use UTF-8 only when `NLS_LANG`
-  is unset, so an explicit setting still wins. `OCIEnvNlsCreate` must be loaded the same way
-  as `OCIEnvCreate` (`DLSYM` in `generic/oratcl.c`, typedef in `generic/oratcl.h`)
-- [ ] Decide what the deprecated `oraconfig utfmode` and `unicode` options do afterwards.
-  `utfmode` converts a bound value with `Tcl_UtfToExternalDString` (the system encoding), which
-  is wrong once the client is UTF-8; `unicode` binds UTF-16 and is already deprecated.
-  `unicode` was broken under Tcl 9 on both sides: `oratcl.c` and `orabind.c` read and wrote Oracle's 16-bit `utext` as Tcl's
-  `Tcl_UniChar`, which is 32 bits wide in Tcl 9 (`typedef int Tcl_UniChar`), so `select 'abc' from dual` returned
-  `U+FFFD U+FFFD c` and a bound `h\u00e9llo` arrived as `h`. **Both are fixed in 5.0.1** (they now convert with
-  `Tcl_UtfToChar16DString`/`Tcl_Char16ToUtfDString`, and a test round-trips `h\u00e9llo \u2603`), so the option works again; whether
-  to keep it, given that it is deprecated and a UTF-8 client makes it unnecessary, is still open
-- [ ] `oraconfig unicode` writes its deprecation warning with `fprintf(stderr, ...)`; a
-  library shouldn't write to stderr directly, route it through Tcl's channel/log API
-- [ ] Check every place that converts text on the way in or out: `orabind.c`, `orafetch.c`
-  and the column buffers, `oraexec.c` (array DML passes the Tcl UTF-8 bytes unconverted),
-  `oralong.c`, `oralob.c` and `oralob2.c` (`oralob2` counts CLOB characters, so it depends on
-  the client character set), and the error text from `OCIErrorGet`
-- [ ] Byte versus character lengths: with a multi-byte client character set a `VARCHAR2(10)`
-  column can need up to 40 bytes, so check the fetch buffer sizes (`orafetch`, `oracols`)
-  and `bindsize`
-- [ ] Tests that put non-ASCII text through bind, fetch, CLOB and error messages; they must not
-  depend on the caller's `NLS_LANG`
-- [ ] Document it in the Users Guide and man page, and in the "Upgrading to Oratcl 5.0.x"
-  section as a behavior change (CLAUDE.md rule), because a script written against a
-  single-byte client character set will now see UTF-8
+- [ ] Clients with an explicit non-UTF-8 `NLS_LANG` (`WE8ISO8859P1` and the like) get Tcl's UTF-8 bytes unconverted, so
+  accented text is stored as mojibake (it reads back "correctly" through Oratcl, which hides it). `utfmode` used to
+  convert with the system encoding for this case and was removed. If anyone needs it, convert with Tcl's encodings
+  chosen from the client character set (`orainfo nlsgetinfo $lda NLS_CHARACTER_SET`) instead
+- [ ] A test with `NLS_LANG` set to a Latin character set against a database in a Latin character set, if one becomes
+  available (the databases here are AL32UTF8, so byte-versus-character sizing across character sets was only checked
+  for `varchar2(10 char)` in UTF-8)
 
 ## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2)
 

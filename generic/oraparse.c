@@ -63,11 +63,7 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
     stmt = Tcl_GetStringFromObj(objv[2], &stln);
-    if (StmPtr->utfmode) {
-        Tcl_UtfToExternalDString(NULL, stmt, stln, &stmStr);
-    } else {
-        Tcl_DStringAppend(&stmStr, stmt, stln);
-    }
+    Tcl_DStringAppend(&stmStr, stmt, stln);
 
     if (LogPtr->async == 1 && StmPtr->ora_rc == OCI_STILL_EXECUTING) {
         /* NULL Statement */

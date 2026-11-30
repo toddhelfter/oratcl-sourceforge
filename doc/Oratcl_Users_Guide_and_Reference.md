@@ -82,7 +82,11 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.0.2
 
-Oratcl 5.0.2 has one change that an existing script could notice.
+Oratcl 5.0.2 has a few changes that an existing script could notice.
+
+**The client character set is UTF-8 unless NLS_LANG names one.** When NLS_LANG is unset, or has no character set part (AMERICAN_AMERICA), Oratcl now asks the Oracle client for AL32UTF8. Before, the client fell back to US7ASCII, so a non-ASCII character in a bind value, a statement or a fetched row became a question mark unless the script set NLS_LANG itself. A script that set NLS_LANG=.AL32UTF8 (or any NLS_LANG with a character set) behaves as before: an NLS_LANG that names a character set always wins.
+
+**oraconfig utfmode and unicode are removed.** They are now an error like any unknown option, and oraconfig no longer lists them. utfmode converted values to and from the system encoding, which is wrong for a UTF-8 client, and unicode (deprecated since 5.0) bound and fetched UTF-16. Delete them from scripts and let the client character set be UTF-8: leave NLS_LANG unset, or use .AL32UTF8. If you must use a client character set that is not UTF-8, set NLS_LANG for it; Oratcl no longer converts, so it passes Tcl's UTF-8 bytes as they are, and only ASCII text is safe.
 
 **The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
 
@@ -1194,10 +1198,6 @@ numbsiz e
 
 Sets or returns the amount of data (in characters) used to represent a number column. Numbsize defaults to 40 characters and the maximum is 4000 characters.
 
-utfmode Sets or returns the UTF translation behavior. Setting this value to true causes orasql, orabindexec, oraplexec, orafetch, oralong and oralob to perform UTF translation on values written to and read
-
-from the database with the system encoding. It is not recommended that this function be enabled when reading or writing long raw type values with oralong. The default is false.
-
 Error conditions. For numeric values, a value less than or equal to zero or greater than the stated maximum will cause Oratcl to raise a TCL error.
 
 - Setting the fetchrows to larger numbers for queries that return many rows may dramatically decrease the time spent fetching the rows. Changes to fetchrows only affects subsequent oratcl commands.
@@ -1212,7 +1212,7 @@ Option Description
 
 suppresserrorurl Whether the Oracle client omits the "Help: <url>" line it appends to error messages (Oracle 23c/26AI clients). It applies to every connection, including connections that are already open, and to the errors of oralogon itself, so it can be set before the first logon. It has the same effect as the ORA_SUPPRESS_ERROR_URL environment variable (which the client honors by itself if you never use oraclient, and oraclient then reports it), but a value set with oraclient takes precedence over the variable. Setting it to true raises a Tcl error if a logon is open and the Oracle client does not support it. The default is false.
 
-nls_lang The NLS_LANG environment variable, which decides the character set the client uses to talk to Oracle. The value has the form language_territory.characterset and each part is optional; a character set alone needs its leading dot, as in .AL32UTF8, which is the right setting for Tcl because Tcl strings are UTF-8. An empty value removes the variable. The Oracle client reads NLS_LANG only once per process, when the first oralogon creates its environment, so oraclient nls_lang can change it only before the first oralogon; afterwards a different value raises a Tcl error (setting the value it already has is accepted). The client uses NLS_LANG from the environment by itself, so oraclient is needed only to set it from Tcl; oraclient nls_lang returns the value the client will use or has used, which after the first logon is the value it read even if the variable has been changed since. Without it, a client that finds NLS_LANG unset uses US7ASCII and replaces every character it cannot represent with a question mark.
+nls_lang The NLS_LANG environment variable, which decides the character set the client uses to talk to Oracle. The value has the form language_territory.characterset and each part is optional; a character set alone needs its leading dot, as in .AL32UTF8, which is the right setting for Tcl because Tcl strings are UTF-8. An empty value removes the variable. The Oracle client reads NLS_LANG only once per process, when the first oralogon creates its environment, so oraclient nls_lang can change it only before the first oralogon; afterwards a different value raises a Tcl error (setting the value it already has is accepted). The client uses NLS_LANG from the environment by itself, so oraclient is needed only to set it from Tcl; oraclient nls_lang returns the value the client will use or has used, which after the first logon is the value it read even if the variable has been changed since. When NLS_LANG is not set, or names no character set, Oratcl asks the client for UTF-8 (AL32UTF8), the encoding of Tcl strings, so non-ASCII text arrives intact (before 5.0.2 the client fell back to US7ASCII and replaced every character it could not represent with a question mark). A NLS_LANG that names a character set is used as it is, and Oratcl then passes Tcl's UTF-8 bytes unconverted, so text outside that character set is not stored correctly; use .AL32UTF8, or leave NLS_LANG unset.
 
 ```
 package require Oratcl

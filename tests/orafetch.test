@@ -118,13 +118,11 @@ namespace eval ::tcl::test::orafetch {
 		-result {8000}
 	}
 
-	test orafetch-3.4 {orafetch: unicode mode returns the text, not half of it} {
+	test orafetch-3.4 {orafetch: non-ASCII text round-trips through a bind and a fetch} {
 		-body {
-			# the UTF-16 path does not depend on the client's NLS_LANG
 			set text "h\u00e9llo \u2603"
 			set lda [oralogon $::ora_constr]
 			set stm [oraopen $lda]
-			oraconfig $stm unicode 1
 			oraparse $stm {select :v v, 'abc' a, null n from dual}
 			orabind $stm :v $text
 			oraexec $stm
