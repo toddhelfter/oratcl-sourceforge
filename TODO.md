@@ -224,13 +224,15 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
   `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
   first, and a result set bigger than the client's prefetch so the next fetch has to call the server
-- [ ] **TAF retry needs a RAC test.** The callback's result is now passed back for `OCI_FO_ERROR` (`OCI_FO_RETRY`,
-  25410, retries) and `::oratcl::codes` has the `OCI_FO_*` constants, but there is no RAC database here, and on the
-  single-instance Free database the failover begins and aborts (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, `ORA-03113`), for a
-  reason not found. Someone with a RAC (or a service with failover configured on the server) can run `tests/taf.test`:
-  set `ORA_TEST_TAF_CONNECT` to a connect string with `FAILOVER_MODE` (see the top of the file; the test user needs
-  `ALTER SYSTEM`) and `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects the failover to finish (`OCI_FO_END`) and the
-  fetch to reach row 500000. If it does not, look at what the callback receives (`taf-1.0` shows the events)
+- [ ] **TAF retry (low priority, legacy).** The callback's result is passed back for `OCI_FO_ERROR`
+  (`OCI_FO_RETRY`, 25410, retries) and `::oratcl::codes` has the `OCI_FO_*` constants, but nothing has verified a
+  completed failover: there is no RAC database here, and on the single-instance Free database the failover begins and
+  aborts (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, `ORA-03113`), for a reason not found. TAF only saves a single session and
+  read-only queries (an update in a transaction is rolled back, and a SESSION failover loses the running statement),
+  and the current RAC practice is FAN/ONS with a connection pool (Fast Connection Failover) plus application services,
+  which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
+  `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
+  `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
 - [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
   through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
   the getter already did. The one remaining difference: a change another thread made after this interpreter
@@ -244,6 +246,16 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   and fetch, failed parse, array DML error, `orainfo`) passed under TSAN with 4 and with 8 threads, with no report in
   `generic/` (none at 4 threads; the same `Tcl_MutexLock` warning at 8). Still not done: the full suite under TSAN,
   and a build of Tcl and `Thread` with `-fsanitize=thread` to remove the Tcl noise
+  **Second TSAN run (2026-11-29, same VM, Tcl 9.0.3 and its `Thread` 3.0.4 built with `-fsanitize=thread` in
+  `~/tsan-tcl`, Oratcl rebuilt on it):** the 8-thread load race gave 64 warnings and `threads.test` (4 threads) 253,
+  and **none is a race on Oratcl's own data**. Most are Tcl's own recursive-mutex owner check (`PMutexLock`,
+  `tclUnixThrd.c`) and the threaded allocator's deliberate dirty read (`GetBlocks`, `tclThreadAlloc.c`); Oratcl
+  functions show up in the stacks only because they call Tcl (`Oralob_Init`, `Oralong_Init` and `Oratcl_Init` creating
+  commands, `Oratcl_OpenClient` reading `::env`). The one write to memory inside the Oratcl library is
+  `tclStubsPtr`, which `Tcl_InitStubs` sets in every thread that loads an extension (all threads write the same
+  value; every extension has this, and it is the stubs library's, not ours). **The full suite under TSAN did not
+  finish:** the kernel killed `tclsh` (2.3 GB resident) during `oralob.test` on the 3.6 GB VM, whose Oracle Free
+  background processes take about 1.2 GB. Rerun it, in chunks with `-match` if needed, when the VM has about 8 GB
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) — DONE in 5.0.2
 
@@ -301,6 +313,28 @@ the 23.26 SDK):
 - [ ] For every call adopted: keep the older call as a fallback while a client older than the
   call is supported (`orainfo release` does this: `OCIServerRelease2` is used when the
   symbol loads, `OCIServerRelease` otherwise), add a test, and add a CHANGELOG entry
+
+
+**Survey of what Oratcl calls (2026-11-29, 23.26 SDK headers).** 41 OCI entry points are loaded (`generic/oratclTypes.h`,
+the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `OCILobGetLength2` and, since 5.0.2,
+`OCIEnvNlsCreate` are already used. The rest of the candidates, by risk:
+
+| Now | Newer | Effect | Risk | Verdict |
+|---|---|---|---|---|
+| `OCIServerVersion` / `OCIServerRelease` | `OCIServerRelease2` (18c) | full version text; adopted in `orainfo release`, `orainfo server` could reuse it | low | 5.0.2 |
+| `OCIBindByName`, `OCIDefineByPos` | `...2` (11g): 64-bit lengths | removes the `sb4` ceiling; Oratcl's column sizes are `ub2`/`ub4` | high | later, redesign lengths first |
+| `OCIStmtPrepare` | `OCIStmtPrepare2` + `OCIStmtRelease` (10gR2) | client statement cache; changes handle lifetime in close, parse and REF CURSOR paths | high | later, opt-in |
+| `OCISessionBegin` + `OCIServerAttach` | `OCISessionGet` / `OCISessionRelease` (9i) | session pools and caching; changes the logon model | high | later |
+| PL/SQL `DBMS_LOB` writes in `oralob` | `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2` | native LOB writes with 64-bit offsets | high | with Story 8 |
+| `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
+| (none) | `OCIPing` (10g) | liveness check, one round trip | medium | only if asked |
+| (none) | `OCITypeByFullName` | object types | high | skip |
+
+Suggested order for 5.0.2, smallest and safest first: (1) make `oradesc`/`oracols` name and describe the 26ai
+`BOOLEAN`, `VECTOR` and `JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), keeping the text fetch;
+(2) tests for 26ai SQL that already works, each skipped on an older database; (3) reuse `OCIServerRelease2`'s text in
+`orainfo server`. Defer native boolean binds, vector and JSON representations, token login, statement caching and
+64-bit binds, each of which changes semantics and needs its own design.
 
 ### Part B: Oracle 26ai database features
 
