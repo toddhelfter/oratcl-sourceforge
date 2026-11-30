@@ -212,10 +212,8 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     if (ora_conn)
         ora_connlen = strlen(ora_conn);
 
-    envmode = OCI_OBJECT;
-#ifdef TCL_THREADS
-    envmode |= OCI_THREADED;
-#endif
+    /* Tcl 9 is always threaded, so OCI must be too */
+    envmode = OCI_OBJECT | OCI_THREADED;
 
     rc = OCI_EnvCreate((OCIEnv **) &LogPtr->envhp, envmode, (dvoid *) 0, NULL, NULL, NULL, 0,
                        (dvoid *) 0);
@@ -226,7 +224,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     }
 
     /* the client has read NLS_LANG by now, so oraclient can no longer change it */
-    Oratcl_ClientStarted();
+    Oratcl_ClientStarted(interp);
 
     (void) OCI_HandleAlloc((const dvoid *) LogPtr->envhp, (dvoid **) (dvoid *) &LogPtr->errhp,
                            OCI_HTYPE_ERROR, (size_t) 0, (dvoid **) 0);
@@ -409,6 +407,7 @@ sb4
 callback_fn(dvoid *svchp, dvoid *envhp, dvoid *fo_ctx, ub4 fo_type, ub4 fo_event)
 {
     int res;
+    sb4 retry = 0;
     Tcl_Size cbObjc;
     Tcl_Obj **cbObjv;
     Tcl_Obj *cmdObj;
@@ -443,9 +442,21 @@ callback_fn(dvoid *svchp, dvoid *envhp, dvoid *fo_ctx, ub4 fo_type, ub4 fo_event
     res = Tcl_EvalObjv(LogPtr->interp, cbObjc, cbObjv, 0);
     if (res != TCL_OK) {
         Tcl_BackgroundError(LogPtr->interp);
+    } else if (fo_event == OCI_FO_ERROR) {
+        /*
+         * Only OCI_FO_ERROR looks at the result: OCI_FO_RETRY asks the client to try the
+         * failover again. Any other result, which an older callback is likely to leave
+         * (the value of its last command), means no retry.
+         */
+        int answer = 0;
+
+        if (Tcl_GetIntFromObj(NULL, Tcl_GetObjResult(LogPtr->interp), &answer) == TCL_OK &&
+            answer == OCI_FO_RETRY) {
+            retry = OCI_FO_RETRY;
+        }
     }
 
     Tcl_DecrRefCount(cmdObj);
 
-    return 0;
+    return retry;
 }

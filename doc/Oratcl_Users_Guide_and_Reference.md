@@ -80,6 +80,12 @@ My own efforts were a little vague in my own mind. However, having found my old 
 
 Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 Version 2.11, April, 1994 Version 2.2, October, 1994 Version 2.3, August, 1995 Version 2.4, September 1996 Version 2.41, December 1996 Version 2.5, November 1997 Version 2.6 September, 1999 Version 2.7 August, 1999 Version 3.0 June, 2000 Version 3.0.1 August, 2000 Version 3.1 October, 2000 Version 3.2 March, 2001 Version 3.3 August, 2001 Version 4.3 November, 2004 Version 4.4 March, 2005 Version 5.0 October, 2026 Version 5.0.1
 
+## Upgrading to Oratcl 5.0.2
+
+Oratcl 5.0.2 has one change that an existing script could notice.
+
+**The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
+
 ## Upgrading to Oratcl 5.0.1
 
 Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, but the ones below change behavior that existing scripts may have relied on, so look for them when you upgrade from 5.0 or earlier.
@@ -733,7 +739,7 @@ oratcl1
 
 The optional -async argument specifies that all commands allowing asynchronous (nonblocking) operation will do so. The commands affected by this advanced option are the Oratcl DML primitives: oraparse, oraexec, orafetch and those macro functions that make use of the primitives such as orasql, orabindexec and oraplexec. See the chapter on Asynchronous Transaction Handling for more details as coding in the asynchronous mode requires a variety of script changes.
 
-The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. Here is an example.
+The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. The procedure is called with the logon handle, the failover type and the failover event, on the thread that owns the interpreter. ::oratcl::codes holds the events (OCI_FO_BEGIN, OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH, OCI_FO_ERROR) and the types (OCI_FO_NONE, OCI_FO_SESSION, OCI_FO_SELECT, OCI_FO_TXNAL). For an OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to try the failover again; any other result means no retry. The retry has not been verified against a RAC database. Here is an example.
 
 #### Error codes and handling.
 
@@ -2321,6 +2327,16 @@ The Oratcl 4.* package may be used in combination with the Tcl thread extension 
 Steve Shaw, author of hammerora writes the following :
 
 “I know I have said this before, but Oratcl really is remarkable in that when I looked for the best language to write a load test tool the main requirements were a scripted Oracle interface (thread safe) with a multi-threaded capability and only TCL and Oratcl met this requirement and as far as I know still do. Another thing that is impressive is the level of efficiency and scalability in a multithreaded environment, I run tests in a lab environment when I can and I have 2 Itanium servers as load generators and I have compared the database workload between running 1 and 2 load generators. So far without thinktime i have tested up to 48 threads running as fast as possible and the database server always maxes out before the load generator. This is in comparison to a presentation I saw at Oracle Openworld this year on performance where the presenter advised against more than 10-15 threads in a java VM for testing.”
+
+### Threading rules
+
+Oratcl is thread safe under Tcl 9, which is always built with threads. The rules are:
+
+- Use one Oratcl interpreter per thread. Each thread loads the package itself (`package require Oratcl`), and many threads may do so at the same time: the Oracle client library is loaded once per process.
+- Logon handles and statement handles belong to the interpreter that created them. They cannot be passed to another thread (or to a slave interpreter); each thread opens its own connections.
+- Oratcl creates every Oracle environment with `OCI_THREADED`, so separate threads may use separate connections at the same time.
+- The Oracle client's settings are process wide (see `oraclient`): `NLS_LANG` is read once, at the first logon of the process, and `suppresserrorurl` applies to every connection.
+- A small Oracle database may refuse a burst of simultaneous logons with `ORA-12516` or a related listener error. That comes from the database listener, not from Oratcl; retry the logon after a short pause.
 
 Before we get into the coding aspects, let’s make sure our environment is configured properly for threads. I seriously recommend compiling this all from source code, especially if you are not sure of your runtime environment.
 

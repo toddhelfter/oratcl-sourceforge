@@ -22,7 +22,7 @@ the tcl \fBpackage\fR command.
 .B Example
 .IP
 package require Oratcl
-package require -exact Oratcl 5.0.1
+package require -exact Oratcl 5.0.2
 .sp
 .SH "ORATCL COMMANDS"
 .TP
@@ -69,7 +69,14 @@ returned.   See the section below on ASYNCHRONOUS TRANSACTION HANDLING.
 The optional \fI-failovercallback <procname>\fR arguments provide a TAF
 failover functionality to Oratcl.  The given procedure is called on a TAF
 failover.  It is often used to re-execute "alter session" statements after
-the automatic reconnect to another RAC node.
+the automatic reconnect to another RAC node.  The procedure is called with the
+logon handle, the failover type and the failover event, on the thread that
+owns the interpreter.  ::oratcl::codes holds the events (OCI_FO_BEGIN,
+OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH, OCI_FO_ERROR) and the types
+(OCI_FO_NONE, OCI_FO_SESSION, OCI_FO_SELECT, OCI_FO_TXNAL).  For an
+OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to
+try the failover again; any other result means no retry.  The retry has not
+been verified against a RAC database.
 .TP
 .B oralogoff \fIlogon\-handle\fR
 .br
@@ -930,7 +937,11 @@ handles is determined by the Oracle server configuration.  The processes
 \fIinit.ora\fR is the most common limitation.
 .TP
 .B Multithreading
-Oratcl may be used with the thread extension.
+Oratcl may be used with the thread extension.  Use one Oratcl interpreter per
+thread: each thread loads the package itself, and its logon and statement
+handles cannot be passed to another thread.  The Oracle client library is
+loaded once per process, and every Oracle environment is created with
+OCI_THREADED.  The settings of \fBoraclient\fR are process wide.
 .TP
 .B Slave Interpreters
 Oratcl may be used in a Tcl slave interpreter.  However, logon handles and
@@ -1084,7 +1095,7 @@ $HOME/.tnsnames.ora - definitions for Oracle servers.
 None known.
 .sp
 .SH AUTHOR
-Todd Helfter  Version 5.0.1
+Todd Helfter  Version 5.0.2
 .P
 thelfter@gmail.com
 .sp

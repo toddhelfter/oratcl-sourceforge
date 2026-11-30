@@ -33,6 +33,18 @@
 #define STR_OCI_INVALID_HANDLE		"-2"
 #define STR_OCI_STILL_EXECUTING		"-3123"
 
+/* TAF failover events, types and the retry result, as strings for ::oratcl::codes */
+#define STR_OCI_FO_END			"1"
+#define STR_OCI_FO_ABORT		"2"
+#define STR_OCI_FO_REAUTH		"4"
+#define STR_OCI_FO_BEGIN		"8"
+#define STR_OCI_FO_ERROR		"16"
+#define STR_OCI_FO_NONE			"1"
+#define STR_OCI_FO_SESSION		"2"
+#define STR_OCI_FO_SELECT		"4"
+#define STR_OCI_FO_TXNAL		"8"
+#define STR_OCI_FO_RETRY		"25410"
+
 #define OCI_ATTR_ROW_COUNT	9
 
 /* OCI Statement Types */
@@ -694,6 +706,8 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 #define OCI_FO_REAUTH		0x00000004
 #define OCI_FO_BEGIN		0x00000008
 #define OCI_FO_ERROR		0x00000010
+/* what a failover callback returns from an OCI_FO_ERROR event to retry the failover */
+#define OCI_FO_RETRY		25410
 /*------------------------- Fail Over Types ---------------------------------*/
 #define OCI_FO_NONE		0x00000001
 #define OCI_FO_SESSION		0x00000002

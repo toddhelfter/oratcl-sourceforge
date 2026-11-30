@@ -1,0 +1,155 @@
+# threads.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise Oratcl from several threads at once (one interpreter per thread)
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::threads {
+    namespace import ::tcltest::*
+
+    testConstraint threadpkg [expr {![catch {package require Thread}]}]
+
+    # ORA_TEST_THREADS sets how many threads run the logon test (default 16)
+    variable nthreads 16
+    if {[info exists ::env(ORA_TEST_THREADS)] && [string is integer -strict $::env(ORA_TEST_THREADS)]} {
+	set nthreads $::env(ORA_TEST_THREADS)
+    }
+
+    # The package load script of this interpreter (the Makefile passes
+    # -load "package ifneeded ..."), so a thread can load the same library.
+    variable loadScript [package ifneeded Oratcl [package provide Oratcl]]
+
+    # Runs in each thread. The listener of a small database refuses a burst
+    # of connections with ORA-12516 and its relatives; that is not an Oratcl
+    # fault, so a refused logon is retried after a short random pause.
+    variable worker {
+	proc logonRetry {constr} {
+	    for {set try 0} {$try < 30} {incr try} {
+		if {![catch {oralogon $constr} lda]} {
+		    return $lda
+		}
+		if {![regexp {ORA-(12516|12518|12519|12520|12514|12541|12528)} $lda]} {
+		    error $lda
+		}
+		after [expr {100 + int(rand() * 400)}]
+	    }
+	    error "logon still refused after 30 tries: $lda"
+	}
+
+	# Each thread checks its own results, so a value or an error message
+	# that came from another thread's statement shows up as a failure.
+	proc run {n constr rounds} {
+	    set lda [logonRetry $constr]
+	    set stm [oraopen $lda]
+	    for {set i 0} {$i < $rounds} {incr i} {
+		# a bound value comes back unchanged
+		oraparse $stm {select :v from dual}
+		orabind $stm :v [expr {$n * 1000 + $i}]
+		oraexec $stm
+		orafetch $stm -datavariable row
+		if {$row != $n * 1000 + $i} {
+		    error "thread $n round $i: fetched '$row'"
+		}
+
+		# a failing parse carries this thread's own error
+		set bad oratcl___nosuch_${n}_$i
+		if {![catch {oraparse $stm "select * from $bad"}]} {
+		    error "thread $n: parse of a missing table succeeded"
+		}
+		set err [oramsg $stm error]
+		if {![string match "ORA-00942*" $err] || ![string match -nocase "*$bad*" $err]} {
+		    error "thread $n round $i: wrong error '$err'"
+		}
+		if {[oramsg $stm rc] != 942} {
+		    error "thread $n round $i: rc [oramsg $stm rc]"
+		}
+
+		# array DML: the batch error entry names this thread's bad row
+		set values {1 2 3}
+		set badrow [expr {$n % 3}]
+		lset values $badrow 100
+		oraparse $stm {insert into oratcl___tests (v_number) values (:vn)}
+		orabind $stm -arraydml :vn $values
+		catch {oraexec $stm}
+		set entry [lindex [oramsg $stm arraydml_errors] 0]
+		if {[lindex $entry 0] != $badrow || [lindex $entry 1] != 1438 ||
+		    ![string match "ORA-01438*" [lindex $entry 2]]} {
+		    error "thread $n round $i: array DML error '$entry'"
+		}
+		oraroll $lda
+
+		# the information commands read their own handle's state
+		foreach cmd [list [list orainfo server $lda] [list orainfo release $lda] \
+				 {orainfo version} {orainfo client}] {
+		    if {[eval $cmd] eq ""} {
+			error "thread $n: $cmd is empty"
+		    }
+		}
+		oraparse $stm {select 1 from dual}
+	    }
+	    oraclose $stm
+	    oralogoff $lda
+	    return ok
+	}
+    }
+
+    # Run script in count threads at the same time; returns the list of results.
+    proc inThreads {count script} {
+	variable results
+	array unset results
+	set tids {}
+	for {set t 0} {$t < $count} {incr t} {
+	    set tid [thread::create {thread::wait}]
+	    lappend tids $tid
+	    thread::send -async $tid [string map [list @N@ $t] $script] ::tcl::test::threads::results($t)
+	}
+	set out {}
+	for {set t 0} {$t < $count} {incr t} {
+	    if {![info exists results($t)]} {
+		vwait ::tcl::test::threads::results($t)
+	    }
+	    lappend out $results($t)
+	}
+	foreach tid $tids {
+	    thread::release $tid
+	}
+	return $out
+    }
+
+    test threads-1.0 {32 threads load the package at the same time} {
+	-constraints threadpkg
+	-body {
+	    variable loadScript
+	    set script "$loadScript; llength \[info commands oralogon\]"
+	    lsort -unique [inThreads 32 $script]
+	}
+	-result {1}
+    }
+
+    test threads-1.1 {threads each log on, bind, fetch, fail a parse and fail an array DML} {
+	-constraints threadpkg
+	-body {
+	    variable nthreads
+	    variable loadScript
+	    variable worker
+	    set script "$loadScript\n$worker\nrun @N@ [list $::ora_constr] 5"
+	    lsort -unique [inThreads $nthreads $script]
+	}
+	-result {ok}
+    }
+
+    cleanupTests
+}
+namespace delete ::tcl::test::threads
+return
