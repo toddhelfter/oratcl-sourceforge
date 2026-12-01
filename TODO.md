@@ -1,6 +1,6 @@
 # Oratcl TODO
 
-**Current test status** (Oratcl 5.0.2, in progress): 290 tests, 288 passed, 0 failed, 2 skipped (the two `taf.test` tests, which need `ORA_TEST_TAF_CONNECT`), against a live Oracle 26ai (`FREE`) database with the 23.26 Instant Client on Ubuntu/WSL2 with Tcl 9.1.0.
+**Current test status** (Oratcl 5.0.2, in progress; 300 tests, against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 298 passed, 2 skipped, 0 failed; Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset)
 
@@ -150,43 +150,6 @@ acting on any of this.
   history narrative into explicitly named "Tom Poindexter's recollections" / "Todd
   Helfter's recollections" subheadings — the current doc has the same recollection text
   but without those subheadings; consider adopting for readability
-
-## Story 15: Run the full test suite on Windows (Linux, macOS Apple Silicon and Intel are done)
-
-All three platforms Todd has hardware for (Linux, macOS, Windows) now have 5.0 built and
-spot-checked against a live Oracle 23c database (`package require Oratcl` + `oralogon`
-succeed). Linux and macOS have run the *full* `tests/all.tcl` suite: WSL2 (169 passed, 0 failed, 0 skipped with 5.0; 285
-with 5.0.1 against Oracle 26ai) and Oracle Linux 8.10 (Tcl 9.0.3, GCC 8.5, Oracle 26ai Free on the same machine, user
-in `FREEPDB1`; 5.0.1 passed, and the 5.0.2 source passed 294 tests, 292 passed, 2 skipped, 0 failed with no compiler
-warnings, 2026-11-29) and macOS (Apple Silicon, Tcl 9.1.0 from Homebrew with Thread 3.0.7, Oracle 26ai Free 23.26.3.0.0
-in a Docker container, 2026-11-30): **5.0.1 passed 285 tests (283 passed, 2 skipped, 0 failed) and `main` (5.0.2 in
-progress) 294 tests (292 passed, 2 skipped, 0 failed)**; the skips are the known `orabindexec` ones in 5.0.1 and the two
-`taf.test` ones. **macOS Intel** (macOS 12.7.6, Tcl 9.1.0 built from source, Instant Client **19.16**, the last Intel release,
-against Oracle 26ai Free, 2026-11-30): 5.0.1 passed 276 of 285 tests with 7 skipped and 2 failed, both failures tests that
-assumed a 23c-or-later client (`oraplexec-2.4`, `oraclient-2.1`), fixed in 5.0.2, which then passed 300 tests with 286
-passed, 14 skipped and 0 failed (`types26` needs a 23ai client, `oraclient` `helpurl`, TAF). Windows has not run the
-suite. A universal macOS binary has not been tried.
-
-- [x] macOS: done (above). What the run showed, all fixed for 5.0.2: Homebrew's `tclConfig.sh` points `TCL_SRC_DIR` at the
-  bottle's build directory, which is gone, so `make test` set a `TCL_LIBRARY` that did not exist (`Makefile.in` now asks
-  the `tclsh` for `info library` when `$(TCL_SRC_DIR)/library` is missing); `oralob.test` read `sys.props$`, which only SYS
-  can grant, and now reads the public view `nls_database_parameters`; and `tests/all.tcl` ignored tcltest's `-file`, so
-  one test file could not be run (`make test TESTFLAGS='-file oralong.test'` works now, `-notfile` too). One `oradesc` test
-  needs the test user to have `CREATE PUBLIC SYNONYM` and `DROP PUBLIC SYNONYM`, and skips without them
-- [ ] Windows: the suite has never been run there. The harness itself (`tests/all.tcl`, `defs.tcl`, `startup.tcl`) is plain
-  Tcl with no Unix-only code, so `make` is not needed: only `make test`, which just starts `tclsh tests/all.tcl` with a
-  `-load` script, is Unix-specific. The old note that "PowerShell env-var syntax is the problem" was a guess; to try it, in
-  PowerShell from an unpacked source tree (or the repository) with the Windows zip's DLL next to a `pkgIndex.tcl`:
-  ```
-  $env:ORA_TEST_USER='...'; $env:ORA_TEST_PW='...'; $env:ORA_TEST_SERVER='//host:1521/service'
-  $env:ORACLE_HOME='C:\instantclient_23_26'; $env:ORACLE_LIBRARY="$env:ORACLE_HOME\oci.dll"; $env:Path += ";$env:ORACLE_HOME"
-  tclsh91 tests\all.tcl -load "package ifneeded Oratcl 5.0.2 [list load C:/path/tcl9Oratcl502.dll Oratcl]"
-  ```
-  (the credentials only in the environment, never in a file). Expect skips for the tests gated `load_unix` and
-  `client_unix` (they start a child `tclsh` with a changed environment), and watch for tests that use `/` or `sh`-style
-  paths or the Unix `exec`; note what breaks and fix it or add a constraint. A single file runs with `-file oralong.test`
-- [ ] Once Windows runs, update the top-of-file test status line to reflect combined
-  pass/fail counts across all platforms (it still gives the Linux numbers only)
 
 ## Story 20: Thread safety for Tcl 9 (high priority; 5.0.2)
 
