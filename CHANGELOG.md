@@ -4,6 +4,10 @@
 > (1993-2003) into a single Markdown file, most recent changes first. Entry
 > text is otherwise preserved as written at the time.
 
+## 2026-11-30  Todd Helfter <thelfter@gmail.com>
+
+- `doc/Oratcl_Users_Guide_and_Reference.md`, `doc/web/index.html`: the macOS section gives the Intel `--with-tcl` path (`/usr/local/lib`, where Homebrew installs on Intel) next to the Apple Silicon one, says which Instant Client goes with which Mac (23.x for Apple Silicon, 19.16 for Intel, Oracle's last Intel release) and names both release zips (`Darwin-arm64`, `Darwin-x86_64`); the website says prebuilt 5.0.1 binaries exist for both. A `Oratcl501-Darwin-x86_64.zip` built on an Intel Mac was added to the 5.0.1 release.
+
 ## 2026-11-29  Todd Helfter <thelfter@gmail.com>
 
 - `README.md`: the command table listed neither `oraclient` (new in 5.0.1) nor `oralob2`, `oralob`, `oralong`, `oraldalist` or `orastmlist`; it does now.

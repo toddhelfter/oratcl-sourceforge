@@ -258,20 +258,28 @@ end-to-end on a real Windows machine: `package require Oratcl` loaded successful
 Oratcl also builds natively on macOS (both Apple Silicon/arm64 and Intel/x86_64), using
 the same `configure`/`make` workflow, with Tcl 9 and an Oracle Instant Client for macOS
 installed (e.g. via Homebrew for Tcl, and Oracle's Instant Client download for the client
-library):
+library). Homebrew installs under `/opt/homebrew` on Apple Silicon and `/usr/local` on
+Intel, so the `--with-tcl` path differs:
 
 ```bash
-./configure --with-tcl=/opt/homebrew/lib --with-oracle-directory=/path/to/instantclient
+./configure --with-tcl=/opt/homebrew/lib --with-oracle-directory=/path/to/instantclient   # Apple Silicon
+./configure --with-tcl=/usr/local/lib    --with-oracle-directory=/path/to/instantclient   # Intel
 make
 make install
 ```
 
+The Instant Client is per architecture: Oracle ships 23.x for Apple Silicon and 19.16
+(the final Intel release, as a `.dmg`) for Intel Macs. Both connect to current Oracle
+servers, including 26ai.
+
 `make install` puts the library, `pkgIndex.tcl` and `oratcl_utils.tcl` (the `Oratcl::utils`
 package) together in the package directory under Tcl's `lib` directory. To build a zip to
 copy to other Macs instead, run `make package PLATFORM=Darwin-arm64` (or `Darwin-x86_64`):
-it creates `Oratcl501-Darwin-arm64.zip` holding the library, `pkgIndex.tcl`,
-`oratcl_utils.tcl`, `license.terms` and `README.md`. Unpack it into a directory that Tcl
-searches for packages, for example one listed in `TCLLIBPATH`.
+it creates `Oratcl501-Darwin-arm64.zip` (or `Oratcl501-Darwin-x86_64.zip`) holding the
+library, `pkgIndex.tcl`, `oratcl_utils.tcl`, `license.terms` and `README.md`. Unpack it
+into a directory that Tcl searches for packages, for example one listed in `TCLLIBPATH`.
+The release page offers both zips; the arm64 one is the default macOS download on
+SourceForge, so Intel users pick `Darwin-x86_64` from the file list.
 
 If the Instant Client directory doesn't follow the traditional `$ORACLE_HOME/lib/...`
 layout (as is the case for a plain Instant Client download, which places
