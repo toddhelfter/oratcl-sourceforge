@@ -151,25 +151,31 @@ acting on any of this.
   Helfter's recollections" subheadings — the current doc has the same recollection text
   but without those subheadings; consider adopting for readability
 
-## Story 15: Achieve full `make test` parity on macOS and Windows
+## Story 15: Achieve full `make test` parity on Windows (macOS and Linux are done)
 
 All three platforms Todd has hardware for (Linux, macOS, Windows) now have 5.0 built and
 spot-checked against a live Oracle 23c database (`package require Oratcl` + `oralogon`
-succeed). Only Linux has run the *full* `tests/all.tcl` suite: WSL2 (169 passed, 0 failed, 0 skipped with 5.0; 285
+succeed). Linux and macOS have run the *full* `tests/all.tcl` suite: WSL2 (169 passed, 0 failed, 0 skipped with 5.0; 285
 with 5.0.1 against Oracle 26ai) and Oracle Linux 8.10 (Tcl 9.0.3, GCC 8.5, Oracle 26ai Free on the same machine, user
 in `FREEPDB1`; 5.0.1 passed, and the 5.0.2 source passed 294 tests, 292 passed, 2 skipped, 0 failed with no compiler
-warnings, 2026-11-29). macOS and Windows haven't, for different reasons.
-Intel (x86_64) and universal macOS binaries have not been tried either.
+warnings, 2026-11-29) and macOS (Apple Silicon, Tcl 9.1.0 from Homebrew with Thread 3.0.7, Oracle 26ai Free 23.26.3.0.0
+in a Docker container, 2026-11-30): **5.0.1 passed 285 tests (283 passed, 2 skipped, 0 failed) and `main` (5.0.2 in
+progress) 294 tests (292 passed, 2 skipped, 0 failed)**; the skips are the known `orabindexec` ones in 5.0.1 and the two
+`taf.test` ones. Windows hasn't, because the harness assumes a Unix shell. Intel (x86_64) and universal macOS binaries
+have not been tried either.
 
-- [ ] macOS: no particular blocker identified yet beyond not having prioritized it —
-  revisit and run `make test` there now that a live DB connection is confirmed working
-  (planned for the 5.0.1 macOS package build, 2026-11-30)
+- [x] macOS: done (above). What the run showed, all fixed for 5.0.2: Homebrew's `tclConfig.sh` points `TCL_SRC_DIR` at the
+  bottle's build directory, which is gone, so `make test` set a `TCL_LIBRARY` that did not exist (`Makefile.in` now asks
+  the `tclsh` for `info library` when `$(TCL_SRC_DIR)/library` is missing); `oralob.test` read `sys.props$`, which only SYS
+  can grant, and now reads the public view `nls_database_parameters`; and `tests/all.tcl` ignored tcltest's `-file`, so
+  one test file could not be run (`make test TESTFLAGS='-file oralong.test'` works now, `-notfile` too). One `oradesc` test
+  needs the test user to have `CREATE PUBLIC SYNONYM` and `DROP PUBLIC SYNONYM`, and skips without them
 - [ ] Windows: currently can't run at all — the test harness assumes a Unix shell/`make`
   environment (`tests/all.tcl`, `tests/defs.tcl`, `tests/startup.tcl`) and PowerShell
   env-var syntax (`$env:VAR=`) differs from what the harness expects; needs investigation
   into whether `tclsh`-driven tests can run standalone without `make`, or whether the
   harness needs a PowerShell-compatible setup path
-- [ ] Once both are running, update the top-of-file test status line to reflect combined
+- [ ] Once Windows runs, update the top-of-file test status line to reflect combined
   pass/fail counts across all three platforms
 
 ## Story 20: Thread safety for Tcl 9 (high priority; 5.0.2)
@@ -261,6 +267,25 @@ and reviewable. This work is part of 5.0.2 (Story 24).
   about a minute, with 4 threads in `threads.test`. TSAN gave 262 warnings, every one located in Tcl's own sources
   (`tclUnixThrd.c` 220, `tclThreadAlloc.c` 36, `tclStubLib.c` 3, `tclLoad.c`, `tclExecute.c`), none in Oratcl's.
   That closes the TSAN item for 5.0.2; rerun it after changes to locking or to the load code
+  **Tcl 9.1.0 (built with TSAN the same way, with Thread 3.0.7):** the same picture. The load race gives 68 warnings and the
+  full suite 242 (288 passed, 2 skipped, 0 failed; exit code 66 is TSAN's, not a test failure), all in Tcl or `Thread`,
+  at the same locations as 9.0.3 (`PMutexLock` `tclUnixThrd.c:101/107`, `GetBlocks`/`PutBlocks` in `tclThreadAlloc.c`,
+  `Tcl_InitStubs`, `UnloadLibrary`, `TclDeleteExecEnv`, `Tcl_MutexLock`), none new. Tcl 9.1 keeps its script library in
+  zipfs, so `TCL_LIBRARY` must stay unset for a TSAN-built tclsh.
+- [ ] **Tcl upstream** (Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to GitHub pull requests).
+  What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
+  - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
+    11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
+    9.0.x backport;
+  - `UnloadLibrary` (`generic/tclLoad.c`, 9.1.0 line 931) copies both reference counts into locals under `libraryMutex` and
+    then tests the fields without the lock; testing the locals is a one-line fix, patch in the session files
+    (`tcl-tclLoad-unload-refcount.patch`, against 9.1.0), a good first ticket;
+  - the unlocked read of `PMutex.thread` in `PMutexLock` (`unix/tclUnixThrd.c:101`) is logically safe but a data race by the
+    C standard (`volatile` is not atomic); a relaxed atomic access would fix it, but `pthread_t` is a pointer on macOS
+    and an integer on Linux, so it needs care;
+  - left alone as deliberate or idempotent: the dirty read of `numFree` in `GetBlocks` (documented in a comment) and the
+    store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
+    atomic macros)
 
 ## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) — DONE in 5.0.2
 

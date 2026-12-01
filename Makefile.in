@@ -132,7 +132,10 @@ TCL_SRC_DIR	= @TCL_SRC_DIR@
 EXTRA_PATH	= $(top_builddir):$(TCL_BIN_DIR)
 #EXTRA_PATH	= $(top_builddir):$(TCL_BIN_DIR):$(TK_BIN_DIR)
 TCLLIBPATH	= $(top_builddir)
-TCLSH_ENV	= TCL_LIBRARY=`@CYGPATH@ $(TCL_SRC_DIR)/library`
+# The library of an uninstalled Tcl is in its source tree. A packaged Tcl (Homebrew, for one)
+# reports the directory it was built in, which no longer exists, so then ask the tclsh itself.
+TCLSH_ENV	= TCL_LIBRARY=`if test -d "$(TCL_SRC_DIR)/library"; then @CYGPATH@ $(TCL_SRC_DIR)/library; \
+		  else echo 'puts [info library]' | $(TCLSH_PROG); fi`
 PKG_ENV		= @LD_LIBRARY_PATH_VAR@="$(EXTRA_PATH):$(@LD_LIBRARY_PATH_VAR@)" \
 		  PATH="$(EXTRA_PATH):$(PATH)" \
 		  TCLLIBPATH="$(TCLLIBPATH)"

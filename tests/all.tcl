@@ -48,8 +48,23 @@ set testlist [list \
 #	This test hasn't worked right in ages
 #		 i18n.test
 
+# honor the tcltest -file and -notfile patterns, so that one file can be run:
+#   make test TESTFLAGS='-file oralong.test'
 foreach test $testlist {
-	lappend tests [file join [file dirname [info script]] $test]
+	set keep 0
+	foreach pat [::tcltest::configure -file] {
+		if {[string match $pat $test]} {
+			set keep 1
+		}
+	}
+	foreach pat [::tcltest::configure -notfile] {
+		if {[string match $pat $test]} {
+			set keep 0
+		}
+	}
+	if {$keep} {
+		lappend tests [file join [file dirname [info script]] $test]
+	}
 }
 
 set testtimes {}
