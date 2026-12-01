@@ -55,7 +55,7 @@ oralogoff $lda
 | `oraexec` | Execute a parsed statement |
 | `orafetch` | Fetch the next row |
 | `orasql` | Parse + bind + execute + fetch in one call |
-| `orabindexec` | Bind and execute array DML |
+| `orabindexec` | Bind and execute (deprecated in 5.0.2, removed in 5.1: use `orabind` then `oraexec`) |
 | `oraplexec` | Execute PL/SQL and fetch output binds |
 | `oracols` | Describe result-set columns |
 | `oradesc` | Describe a table's columns |

@@ -4,6 +4,10 @@
 > (1993-2003) into a single Markdown file, most recent changes first. Entry
 > text is otherwise preserved as written at the time.
 
+## 2026-12-01  Todd Helfter <thelfter@gmail.com>
+
+- **`orabindexec` is deprecated (TODO.md Story 24); it will be removed in 5.1 (Story 26).** `doc/oratcl.n` and its HTML copies (`doc/oratcl.html`, `doc/web/oratcl.html`), `doc/Oratcl_Users_Guide_and_Reference.md` (the command reference and "Upgrading to Oratcl 5.0.2") and `README.md`: the command is only `orabind` followed by `oraexec` (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2` then `oraexec $s`; `-commit` becomes `oraexec $s -commit`). It works exactly as before in 5.0.2: no code changed, and it prints no warning.
+
 ## 2026-11-30  Todd Helfter <thelfter@gmail.com>
 
 - **The test suite passes on Linux arm64 (Raspberry Pi 5, 8 GB, Debian 12 aarch64, GCC 12.2, Tcl 9.1.0 built from source with `Thread`, Oracle Instant Client 23.26.1 for Linux ARM (aarch64))**, against Oracle 26ai Free on the x86-64 Oracle Linux VM over the network (no database on the Pi): 300 tests, 298 passed, 2 skipped (`taf.test`, which needs a RAC service), 0 failed, no compiler warnings. It built with `./configure --with-tcl=$HOME/tcl91/lib --with-oracle-directory=$HOME/instantclient/instantclient_23_26 && make` and ran with `LD_LIBRARY_PATH` set to the client directory, so no change was needed for aarch64. This is the first non-x86 Linux run. A 32-bit Raspberry Pi OS (armhf) cannot be tested: Oracle ships no Instant Client for it.

@@ -404,6 +404,11 @@ the Oracle SQL Reference manual.
 .TP 
 .B orabindexec \fIstatement\-handle  ?\-commit?  ?:varname  value ...?\fR
 .br
+\fBDeprecated in Oratcl 5.0.2; it will be removed in Oratcl 5.1.\fR
+It is only \fBorabind\fR followed by \fBoraexec\fR: \fBorabindexec $sth :a 1 :b 2\fR
+becomes \fBorabind $sth :a 1 :b 2\fR and then \fBoraexec $sth\fR, and \fB\-commit\fR
+becomes \fBoraexec $sth \-commit\fR.
+.sp
 Execute a previously parsed SQL statement, optionally binding values 
 to SQL variables.  
 \fIStatement-handle\fR must be a valid handle previously opened with 

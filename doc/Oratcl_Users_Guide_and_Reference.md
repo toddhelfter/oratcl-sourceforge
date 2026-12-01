@@ -90,6 +90,8 @@ Oratcl 5.0.2 has a few changes that an existing script could notice.
 
 **oradesc and oracols name the Oracle 23ai and 26ai column types.** A BOOLEAN, VECTOR or JSON column used to be reported as UNKNOWN, and a VECTOR or JSON column as 8200 bytes with a meaningless precision and scale. They are now named BOOLEAN, VECTOR and JSON, and the precision of a VECTOR is its number of dimensions (0 for a flexible vector) and the scale 0. They are fetched as text (a BOOLEAN as T or F, a VECTOR as `[1.5E+000,2.5E+000]`, a JSON column as its document), and this needs an Oracle 23ai or later client: a 19c client describes a VECTOR as a CLOB and fetches a BOOLEAN as 1 or 0. Before, a VECTOR whose text was longer than 8200 bytes, or a JSON document longer than that, came back cut off without any error; a VECTOR is now fetched whole (the buffer is sized from its dimensions and format), and a JSON document uses longsize (default 40960 bytes) and is an error that names longsize if it does not fit.
 
+**orabindexec is deprecated.** It still works in 5.0.2, and it will be removed in 5.1. It is only orabind followed by oraexec, so change `orabindexec $sth :a 1 :b 2` to `orabind $sth :a 1 :b 2` followed by `oraexec $sth`, and `orabindexec $sth -commit :a 1` to `orabind $sth :a 1` followed by `oraexec $sth -commit`.
+
 **The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
 
 ## Upgrading to Oratcl 5.0.1
@@ -2172,6 +2174,8 @@ Table inserts made with orasql should follow conversion rules in the Oracle SQL 
 ```
 orabindexec statement-handle ?-commit? ?:varname value ...?
 ```
+
+**Deprecated in Oratcl 5.0.2; it will be removed in Oratcl 5.1.** It is only orabind followed by oraexec: `orabindexec $sth :a 1 :b 2` becomes `orabind $sth :a 1 :b 2` and then `oraexec $sth`, and `-commit` becomes `oraexec $sth -commit`.
 
 Execute a previously parsed SQL statement, optionally binding values to SQL variables. Statement-handle must be a valid handle previously opened with oraopen. An SQL statement must have previously been parsed by executing oraparse or orasql with the -parseonly option. Orabindexec may be repeatedly executed after a statement is parsed with bind variables substituted on each execution. Orabindexec does not re-parse SQL statements before execution.
 
