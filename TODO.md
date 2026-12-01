@@ -434,7 +434,8 @@ whoever does them, from running the suite many times during it:
 
 ## Story 24: Oratcl 5.0.2
 
-The next release. It carries three existing stories and two items of its own:
+The next release. When it is cut, follow the [Release checklist](#release-checklist) at the end of this file. It
+carries three existing stories and two items of its own:
 
 - **Story 20** (thread safety for Tcl 9)
 - **Story 21** (UTF-8 client character set by default)
@@ -471,3 +472,54 @@ once the scope is known (`orabindexec` is removed here, which is also a visible 
   repository. The workflow should also run `doc/guide2pdf.py` so the PDF on the site matches the release, and should
   mind the CDN cache (the old PDF stayed in the cache for up to a day, `max-age=86400`). A first workflow in `.github/`
   is also what Story 23 (CI) needs, so decide the layout together
+
+## Release checklist
+
+The steps that cut a release, in order, as done for 5.0.1. Each one is a manual step today; the two SourceForge steps at
+the end are the ones most easily forgotten, because the GitHub-to-SourceForge sync copies the files but does not
+change which file SourceForge serves as "Download Latest Version".
+
+1. **Version.** The version string lives in more places than `configure.in`; the 5.0.1 and 5.0.2 bumps
+   (`9eebad1`, `c6ba89a`) touched `configure.in` (then regenerate `configure`), `COPYRIGHT`, `README.md`,
+   `doc/oratcl.n`, `doc/oratcl.html`, `doc/guide2pdf.py`, `library/oratcl_utils.tcl` (`package provide`),
+   `tests/defs.tcl`, `tests/fullrun.test`, `tests/orainfo.test`, `tests/oraclient.test` and `tests/slaveinterps.test`;
+   `grep -rn 'OLD_VERSION'` before committing. Add the `CHANGELOG.md` entry, the Users Guide version list and its
+   "Upgrading to ..." section (CLAUDE.md), and bump the copyright end-year in `license.terms` and `LICENSE` to the
+   release year (CLAUDE.md).
+2. **Users Guide PDF.** `doc/guide2pdf.py VERSION` after the last change to the guide; `make dist` puts the PDF in the
+   tarball.
+3. **Test.** `make test` against a live database on every platform that gets a binary. Without a reachable Oracle
+   server, the `gvenzl/oracle-free` container is enough (5.0.1 and the 5.0.2 work in progress both pass 285/294 with
+   only the expected TAF/known-bug skips):
+   ```
+   docker run -d --name oracle-free -p 1521:1521 -e ORACLE_PASSWORD=... \
+       -e APP_USER=oratcl -e APP_USER_PASSWORD=... \
+       -v oracle-free-data:/opt/oracle/oradata gvenzl/oracle-free:23.26.3
+   ORA_TEST_USER=oratcl ORA_TEST_PW=... ORA_TEST_SERVER=localhost:1521/FREEPDB1 make test
+   ```
+   `tests/oralob.test` reads `sys.props$`, which `APP_USER` cannot see until `GRANT SELECT ON sys.props$ TO oratcl` is
+   run as SYSDBA in `FREEPDB1` (otherwise the file does not load and `make test` fails); `CREATE PUBLIC SYNONYM`
+   un-skips one `oradesc` test. With Homebrew Tcl on macOS, `tclConfig.sh` names a build directory that no longer
+   exists, so pass `TCLSH_ENV='TCL_LIBRARY=/opt/homebrew/Cellar/tcl-tk/9.1.0/lib/tcl9.1'` (or the right version)
+   to `make test`. Stop the container with `docker stop -t 120 oracle-free` so Oracle shuts down cleanly.
+4. **Tag and tarball.** `git tag oratcl-X.Y.Z && git push origin oratcl-X.Y.Z`; `make dist` writes
+   `/tmp/dist/oratcl-X.Y.Z.tar.gz`; `gh release create oratcl-X.Y.Z /tmp/dist/oratcl-X.Y.Z.tar.gz` with the
+   CHANGELOG entry as the notes. The release must not be a draft or pre-release, so that GitHub marks it *Latest*.
+5. **Binaries.** On each platform, `git checkout oratcl-X.Y.Z`, `./configure ...`, `make package PLATFORM=...`
+   (`Oratcl<XYZ>-Windows-x64.zip`, `Oratcl<XYZ>-Darwin-arm64.zip`, ...) and
+   `gh release upload oratcl-X.Y.Z Oratcl<XYZ>-<PLATFORM>.zip`.
+6. **SourceForge files.** The GitHub integration copies every asset into `files/oratcl-X.Y.Z/` within minutes
+   (check https://sourceforge.net/projects/oratcl/files/). It does **not** set the default download, so mark the new
+   files with the Release API, one `PUT` per file, using a Releases API key from the SourceForge account page
+   (read from the environment, never from a file in the repository):
+   ```
+   SF=https://sourceforge.net/projects/oratcl/files/oratcl-X.Y.Z
+   curl -H "Accept: application/json" -X PUT -d "default=windows" -d "api_key=$SF_API_KEY" "$SF/Oratcl<XYZ>-Windows-x64.zip"
+   curl -H "Accept: application/json" -X PUT -d "default=mac"     -d "api_key=$SF_API_KEY" "$SF/Oratcl<XYZ>-Darwin-arm64.zip"
+   curl -H "Accept: application/json" -X PUT -d "default=linux&default=bsd&default=solaris&default=others" \
+        -d "api_key=$SF_API_KEY" "$SF/oratcl-X.Y.Z.tar.gz"
+   ```
+   The same call can be done by hand: the **(i)** icon next to each file, "Default Download For".
+7. **Website.** `doc/web/deploy.sh <sourceforge-username>` (until Story 24 moves it to GitHub Actions); the download
+   links and version text in `doc/web/` are updated as part of the release commit. The CDN keeps the old PDF for up to a
+   day.
