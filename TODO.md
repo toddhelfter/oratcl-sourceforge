@@ -28,32 +28,9 @@ continuing to add parallel LOB commands.
 - [ ] This is a research/design story before implementation — scope out a concrete plan
   once the above is understood
 
-**Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`; they
-all depend on what becomes of the PL/SQL-wrapper commands and on fetching LONG and LOB values inline):
-
-- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
-  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
-  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
-  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
-  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
-  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
-  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
-- [x] `library/oralob.tcl`, `library/oralong.tcl`, `library/oralob2c.tcl` and `library/oralong2c.tcl` were stale: the
-  generators targeted `tclsh8.4` and `$HOME/work/oratcl-head`, emitted an older C layout than `generic/oralob.c` and
-  `generic/oralong.c` now have, and `library/oralob.tcl` had no `writeappend`, so the C files were in effect hand
-  maintained. **Deleted in 5.0.1**, together with the `::oratcl::oralob(script)` variable in `generic/oralob.c` that
-  named the generator; nothing built, installed or documented them. The Tcl source of `oralob` and `oralong` now lives
-  only in `generic/oralob.c` and `generic/oralong.c`
-- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
-  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
-  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
-- [ ] Possible hardening for `Oratcl::utils` (`library/oratcl_utils.tcl`, the Tk helpers `logonBox`, `prettyDesc` and
-  `getLogo`), which has been shipped as a separate file next to `pkgIndex.tcl`; `make package` (5.0.1) now makes sure
-  the release zips include it, so this is optional. Either **embed the Tcl source in the C library** (a C string
-  `Tcl_Eval`ed once at the end of `Oratcl_Init`, as `oralob` and `oralong` already do; the file can then never be left
-  out, but error tracebacks lose file and line numbers and the frozen copy must be kept in sync), or **rewrite it in C**
-  with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
-  so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
+**Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`).
+The unrelated ones were split out: Story 28 (`oralob2 -table`/`-column`), Story 29 (`Oratcl::utils`) and Story 30
+(`LONG` truncation, a bug).
 
 ## Story 13: Decide the fate of legacy Unix platform support (HP-UX, Solaris/SPARC, AIX)
 
@@ -332,6 +309,7 @@ carries three existing stories and two items of its own:
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
 - the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
+- **Story 30** (`LONG` truncation, a bug) is a candidate: decide whether it goes into 5.0.2
 
 Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
 "Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
@@ -360,6 +338,8 @@ more is deprecated or deferred. Follow the
 - **Story 8** (seamless/inline LOB handling), deferred from 5.0.2 on 2026-12-01; **Story 11** (learning from
   bagnongithub/oratcl) is its prior-art review and goes with it, and the `DBMS_LOB`/`OCILobWrite2` rows of Story 22's
   survey table are the write path it would use
+- **Story 28** (the `oralob2 -table`/`-column` name checks) and **Story 29** (`Oratcl::utils` hardening), both split out
+  of Story 8 on 2026-12-01
 - **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
 - the items below
 
@@ -412,6 +392,51 @@ feature, and none of this can be verified without a RAC database.
   which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
   `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
   `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
+
+## Story 28: `oralob2 -table` and `-column` name checks (5.1)
+
+Split out of Story 8, where it did not belong (it has nothing to do with inline LOBs).
+
+- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
+  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
+  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
+
+## Story 29: `Oratcl::utils` hardening (5.1)
+
+Split out of Story 8, where it did not belong. Optional: nothing has gone wrong with the packaging since 5.0.1.
+
+- [ ] Possible hardening for `Oratcl::utils` (`library/oratcl_utils.tcl`, the Tk helpers `logonBox`, `prettyDesc` and
+  `getLogo`), which has been shipped as a separate file next to `pkgIndex.tcl`; `make package` (5.0.1) now makes sure
+  the release zips include it, so this is optional. Either **embed the Tcl source in the C library** (a C string
+  `Tcl_Eval`ed once at the end of `Oratcl_Init`, as `oralob` and `oralong` already do; the file can then never be left
+  out, but error tracebacks lose file and line numbers and the frozen copy must be kept in sync), or **rewrite it in C**
+  with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
+  so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
+
+## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; candidate for 5.0.2)
+
+Split out of Story 8 on 2026-12-01: it is a bug, and the same kind Story 22 fixed for `VECTOR` and `JSON` in 5.0.2 (a value
+that fills the buffer was cut off without a word), so it should be considered for 5.0.2 and not wait for the inline LOB
+work.
+
+- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
+  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
+  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
+  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
+  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
+  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
+  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
+- [ ] **A possible fix for 5.0.2, the same as `JSON` and `VECTOR`:** `Oratcl_ColAlloc` already allocates a return-code array
+  for every column (`col->rcodep`, passed to `OCIDefineByPos`), and OCI documents the column code `1406` ("fetched column
+  value was truncated") for a value that does not fit (**not yet checked for a `LONG` on a live database**; if the code is
+  not set, compare the returned length with `longsize`, as `JSON` does). Test it in `Oratcl_ColValue` and raise an error that names the column
+  and says to raise `longsize` with `oraconfig`, as `JSON` and `VECTOR` do (`column DOC: the JSON document is not shorter
+  than 10000 bytes; raise longsize with oraconfig`). That is a **behavior change** (a script that got a cut-off value
+  silently now gets an error), so record it in the CHANGELOG, the Users Guide "Upgrading to Oratcl 5.0.2" section and the
+  man page (CLAUDE.md). It needs a test against a `LONG` and a `LONG RAW` longer than `longsize`, and a check that
+  `orafetch` with `fetchrows` greater than 1 reports the right column. The unlimited alternative (fetch piecewise, as
+  `Oratcl_LongRead` does) is a larger change and stays in Story 8
+- [ ] Decide between the error (above), a quiet cap that `oramsg` can report, or the unlimited piecewise fetch
 
 ## Release checklist
 
