@@ -305,28 +305,14 @@ and reviewable. This work is part of 5.0.2 (Story 24).
     store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
     atomic macros)
 
-## Story 21: Make the Oracle client character set UTF-8 by default (`NLS_LANG`) — DONE in 5.0.2
-
-Done: `oralogon` uses `OCIEnvNlsCreate` with AL32UTF8 when `NLS_LANG` is unset or has no character set; an explicit
-character set wins; `oraconfig utfmode` and `unicode` and their conversions were removed. See the CHANGELOG and the
-"Upgrading to Oratcl 5.0.2" section of the Users Guide. What is left, if it is ever wanted:
-
-- [ ] Clients with an explicit non-UTF-8 `NLS_LANG` (`WE8ISO8859P1` and the like) get Tcl's UTF-8 bytes unconverted, so
-  accented text is stored as mojibake (it reads back "correctly" through Oratcl, which hides it). `utfmode` used to
-  convert with the system encoding for this case and was removed. If anyone needs it, convert with Tcl's encodings
-  chosen from the client character set (`orainfo nlsgetinfo $lda NLS_CHARACTER_SET`) instead
-- [ ] A test with `NLS_LANG` set to a Latin character set against a database in a Latin character set, if one becomes
-  available (the databases here are AL32UTF8, so byte-versus-character sizing across character sets was only checked
-  for `varchar2(10 char)` in UTF-8)
-
 ## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2)
 
 Oratcl still calls the OCI functions it was written against. Oracle has since added newer
 versions of several of them, and the 26ai database adds column types and login methods that
 need driver support. Raised by the maintainer while reviewing `orainfo.c` for 5.0.1, where
 `OCIServerRelease` reported `23.0.0.0.0` on 26ai and `OCIServerRelease2` reports the full
-`23.26.3.0.0` (that one is done). **Sequencing:** start this after Story 21 (the client
-character set changes how text lengths are counted).
+`23.26.3.0.0` (that one is done). **Sequencing:** start this after the UTF-8 client character set
+(done, see the CHANGELOG; it changes how text lengths are counted).
 
 ### Part A: newer versions of OCI calls
 
@@ -352,7 +338,7 @@ the 23.26 SDK):
 - [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
   calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
-- [ ] `OCIEnvCreate` to `OCIEnvNlsCreate`: already tracked in Story 21 (UTF-8 client)
+- [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
 - [ ] `orainfo server` can use the version text that `OCIServerRelease2` already returns
   instead of a separate `OCIServerVersion` call
 - [ ] Session pools (`OCISessionPoolCreate`) instead of one `OCIServerAttach` +
@@ -408,7 +394,7 @@ Features that need driver work:
 - [ ] Token-based login for Azure AD and OCI IAM OAuth2 (single sign-on): session attributes
   such as `OCI_ATTR_TOKEN` in `oralogon`, which is a new authentication path rather than a
   column type
-- [ ] Unicode 15 text: covered by Story 21 (the client character set)
+- [x] Unicode 15 text: covered by the UTF-8 client character set (done in 5.0.2, see the CHANGELOG)
 
 Features that need no driver work (SQL or server side, they already work through `orasql`,
 `oraparse` and `oraexec`), so only the documentation and a few tests are worth doing:
@@ -438,7 +424,7 @@ whoever does them, from running the suite many times during it:
   (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`); `make test` exits non-zero on a failed test, a test
   file that fails to load, or (since 5.0.1) a leftover `oratcl___tests` table that stops the run
   (`tests/startup.tcl`). `tests/defs.tcl` sets `NLS_LANG` to `AMERICAN_AMERICA.AL32UTF8` when it is unset
-  (see Story 21)
+  (the UTF-8 client, see the CHANGELOG)
 - `make lint` needs no database, only `gcc`, `clang-format`, `clang-tidy` and `cppcheck`, so it can be a
   separate, fast CI job
 - An ASan/UBSan build means compiling `generic/*.c` with `-fsanitize=address,undefined`; `tclsh` itself is
@@ -457,8 +443,8 @@ The next release. When it is cut, follow the [Release checklist](#release-checkl
 carries three existing stories and two items of its own:
 
 - **Story 20** (thread safety for Tcl 9)
-- **Story 21** (UTF-8 client character set by default)
-- **Story 22** (newer OCI calls and 26ai features); it has to come after Story 21, because the client character set
+- **Story 21** (UTF-8 client character set by default; done and removed from this file, see the CHANGELOG)
+- **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
 - the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
 
@@ -482,7 +468,8 @@ once the scope is known (`orabindexec` is only deprecated here, so it does not c
 
 ## Story 26: Oratcl 5.1
 
-The release after 5.0.2. It removes what 5.0.2 deprecated; add to it as more is deprecated. Follow the
+The release after 5.0.2. It removes what 5.0.2 deprecated, and carries what was deferred from 5.0.2; add to it as
+more is deprecated or deferred. Follow the
 [Release checklist](#release-checklist).
 
 - [ ] **Remove `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
@@ -501,6 +488,14 @@ The release after 5.0.2. It removes what 5.0.2 deprecated; add to it as more is 
     page (CLAUDE.md), with the replacement for each form (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2`
     then `oraexec $s`; `-commit` becomes `oraexec $s -commit`);
   - check the users in `ADOPTERS.md`, and any bug reports since 5.0.2, for use of the command before removing it
+- [ ] **Non-UTF-8 `NLS_LANG` (left over from the UTF-8 client work in 5.0.2; do it if anyone reports it).** A client
+  with an explicit non-UTF-8 `NLS_LANG` (`WE8ISO8859P1` and the like) gets Tcl's UTF-8 bytes unconverted, so accented
+  text is stored as mojibake (it reads back "correctly" through Oratcl, which hides it). `oraconfig utfmode` used to
+  convert with the system encoding for this case and was removed in 5.0.2. If anyone needs it, convert with Tcl's
+  encodings chosen from the client character set (`orainfo nlsgetinfo $lda NLS_CHARACTER_SET`) instead.
+  - a test with `NLS_LANG` set to a Latin character set against a database in a Latin character set needs such a
+    database (the databases here are AL32UTF8, so byte-versus-character sizing across character sets was only checked
+    for `varchar2(10 char)` in UTF-8)
 
 ## Release checklist
 
