@@ -160,19 +160,30 @@ namespace eval ::tcl::test::orafetch {
 		set lda [oralogon $::ora_constr]
 		set stm [oraopen $lda]
 		catch {orasql $stm {drop table oratcl_longtrunc}}
-		orasql $stm {create table oratcl_longtrunc (k number, v long, r long raw)}
-		orasql $stm [string cat {insert into oratcl_longtrunc values (1, rpad('x', 300, 'x'), } \
-			{utl_raw.cast_to_raw(rpad('y', 300, 'y')))}]
-		orasql $stm {insert into oratcl_longtrunc values (2, 'short', utl_raw.cast_to_raw('ab'))}
+		catch {orasql $stm {drop table oratcl_longrawtrunc}}
+		# a table may hold only one LONG type column, so a LONG and a LONG RAW need two tables
+		orasql $stm {create table oratcl_longtrunc (k number, v long)}
+		orasql $stm {create table oratcl_longrawtrunc (k number, r long raw)}
+		orasql $stm {insert into oratcl_longtrunc values (1, rpad('x', 300, 'x'))}
+		orasql $stm {insert into oratcl_longtrunc values (2, 'short')}
+		orasql $stm {insert into oratcl_longrawtrunc values (1, utl_raw.cast_to_raw(rpad('y', 300, 'y')))}
 		oracommit $lda
 		oraclose $stm
 		return $lda
 	}
 
-	proc long_trunc_fetch {lda column key longsize {fetchrows 1}} {
+	proc long_trunc_cleanup {lda} {
 		set stm [oraopen $lda]
-		oraconfig $stm longsize $longsize fetchrows $fetchrows
-		orasql $stm "select $column from oratcl_longtrunc where k = $key"
+		catch {orasql $stm {drop table oratcl_longtrunc}}
+		catch {orasql $stm {drop table oratcl_longrawtrunc}}
+		oraclose $stm
+		oralogoff $lda
+	}
+
+	proc long_trunc_fetch {lda column table key longsize} {
+		set stm [oraopen $lda]
+		oraconfig $stm longsize $longsize
+		orasql $stm "select $column from $table where k = $key"
 		set rc [catch {orafetch $stm -datavariable row} msg]
 		oraclose $stm
 		if {$rc} {
@@ -186,11 +197,10 @@ namespace eval ::tcl::test::orafetch {
 			set lda [long_trunc_setup]
 		}
 		-body {
-			long_trunc_fetch $lda v 1 100
+			long_trunc_fetch $lda v oratcl_longtrunc 1 100
 		}
 		-cleanup {
-			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
-			oralogoff $lda
+			long_trunc_cleanup $lda
 		}
 		-result {error {column V: the LONG value is longer than 100 characters; raise longsize with oraconfig}}
 	}
@@ -200,11 +210,10 @@ namespace eval ::tcl::test::orafetch {
 			set lda [long_trunc_setup]
 		}
 		-body {
-			list [long_trunc_fetch $lda v 1 300] [lindex [long_trunc_fetch $lda v 1 299] 0]
+			list [long_trunc_fetch $lda v oratcl_longtrunc 1 300] [lindex [long_trunc_fetch $lda v oratcl_longtrunc 1 299] 0]
 		}
 		-cleanup {
-			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
-			oralogoff $lda
+			long_trunc_cleanup $lda
 		}
 		-result {{ok 300} error}
 	}
@@ -214,11 +223,10 @@ namespace eval ::tcl::test::orafetch {
 			set lda [long_trunc_setup]
 		}
 		-body {
-			list [long_trunc_fetch $lda r 1 600] [long_trunc_fetch $lda r 1 599]
+			list [long_trunc_fetch $lda r oratcl_longrawtrunc 1 600] [long_trunc_fetch $lda r oratcl_longrawtrunc 1 599]
 		}
 		-cleanup {
-			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
-			oralogoff $lda
+			long_trunc_cleanup $lda
 		}
 		-result {{ok 600} {error {column R: the LONG RAW value is longer than 599 characters; raise longsize with oraconfig}}}
 	}
@@ -237,8 +245,7 @@ namespace eval ::tcl::test::orafetch {
 			list $first $row1 $second [string match {column V: the LONG value*} $msg]
 		}
 		-cleanup {
-			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
-			oralogoff $lda
+			long_trunc_cleanup $lda
 		}
 		-result {0 short 1 1}
 	}

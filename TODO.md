@@ -1,6 +1,6 @@
 # Oratcl TODO
 
-**Current test status** (Oratcl 5.0.2, in progress; 300 tests, against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 298 passed, 2 skipped, 0 failed; Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
+**Current test status** (Oratcl 5.0.2, in progress; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 304 tests, 302 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests of Story 30); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset) — deferred to 5.1 (Story 26)
 
@@ -309,7 +309,7 @@ carries three existing stories and two items of its own:
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
 - the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
-- **Story 30** (`LONG` truncation, a bug), fixed in 5.0.2 and pending a live-database run
+- **Story 30** (`LONG` truncation, a bug), fixed in 5.0.2
 
 Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
 "Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
@@ -413,7 +413,7 @@ Split out of Story 8, where it did not belong. Optional: nothing has gone wrong 
   with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
   so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
 
-## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; fixed in 5.0.2, pending a live-database run)
+## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; fixed in 5.0.2)
 
 Split out of Story 8 on 2026-12-01: it is a bug, and the same kind Story 22 fixed for `VECTOR` and `JSON` in 5.0.2 (a value
 that fills the buffer was cut off without a word), so it should be considered for 5.0.2 and not wait for the inline LOB
@@ -437,8 +437,9 @@ work.
   `orafetch` with `fetchrows` greater than 1 reports the right column. The unlimited alternative (fetch piecewise, as
   `Oratcl_LongRead` does) is a larger change and stays in Story 8
 - [x] Decided 2026-12-01: the error in 5.0.2; the unlimited piecewise fetch is Story 8 (5.1)
-- [ ] Run `tests/orafetch.test` (`orafetch-4.1` to `4.4`) against a live database and check that Oracle really sets `1406` for
-  a `LONG` and a `LONG RAW` (the Oracle VM was down when this was written, so the code and tests are unrun)
+- [x] Verified 2026-12-01 against a live database (26ai Free, client 23.26): Oracle sets `1406` for a `LONG` and a `LONG RAW`, a
+  `LONG RAW` is fetched as hex, a value of exactly `longsize` characters fits; `orafetch-4.1` to `4.4` fail without the fix and
+  pass with it, and the whole suite passes (304 tests, 302 passed, 2 skipped, 0 failed)
 
 ## Release checklist
 
