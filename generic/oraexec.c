@@ -132,7 +132,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
 
         if (num_errs) {
             OCIError *tmp_errhp;
-            int row_offset = 0;
+            ub4 row_offset = 0;
             char errbuf[ORA_MSG_SIZE];
             ub4 i;
             sb4 errcode = 0;
@@ -159,7 +159,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
                 OCI_ErrorGet((dvoid *) tmp_errhp, (ub4) 1, (text *) NULL, &errcode, (text *) errbuf,
                              (ub4) sizeof(errbuf), (ub4) OCI_HTYPE_ERROR);
 
-                Tcl_ListObjAppendElement(interp, err, Tcl_NewIntObj(row_offset));
+                Tcl_ListObjAppendElement(interp, err, Tcl_NewIntObj((int) row_offset));
                 Tcl_ListObjAppendElement(interp, err, Tcl_NewIntObj(errcode));
                 Tcl_ListObjAppendElement(interp, err, Tcl_NewStringObj(errbuf, -1));
                 Tcl_ListObjAppendElement(interp, err_list, err);

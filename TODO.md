@@ -69,16 +69,56 @@ access to test or verify:
 - Solaris/SPARC: no access to hardware anymore
 - AIX: no build attempted in 20+ years
 
-- [ ] Decide whether to keep the HP-UX `shl_load` branch as-is (low cost to leave,
-  untested but also unlikely to be exercised by anyone), or remove it and let HP-UX fall
-  back to the standard `dlopen` path (uncertain whether modern HP-UX even still needs
-  `shl_load`, or has long since supported plain `dlopen` too — would need someone with
-  actual HP-UX access to confirm either way)
+- [x] **HP-UX is end of support (decided 2026-11-30) and is no longer a target.** HPE has
+  ended support for HP-UX, and nothing here can build or run on it.
+- [ ] Remove the `#if defined(__hpux)` `shl_load` branch in `generic/oratcl.c`, and mark
+  the `HP/UX` line in `doc/web/FAQ.html` (a historical list of platforms) "no longer supported".
 - [ ] Decide whether Solaris/SPARC and AIX remain officially "supported" platforms for
   5.0 given no ability to test them, and if so, how to message that (e.g. "best effort,
   untested" in README/Users Guide) vs. formally dropping them
 - [ ] If any of these are dropped, update the Users Guide's Solaris chapter accordingly
   (currently untouched, written for Solaris 8/9/10 circa mid-2000s)
+
+### Byte-order audit (done 2026-11-30)
+
+Without hardware for a big-endian Unix, the output variables of every OCI call that
+writes through a pointer were checked against the documented attribute type (Oracle
+Database 23 OCI manual, "Handle and Descriptor Attributes", and `oci.h`). Calls covered:
+all 40 `OCIAttrGet`/`OCIAttrSet`, `OCIDefineByPos`, `OCIBindByName`, `OCIBindDynamic`,
+`OCIStmtGetPieceInfo`/`SetPieceInfo`, `OCIErrorGet`, `OCIServerRelease`/`Release2`,
+`OCIClientVersion`, `OCINlsNumericInfoGet`, `OCILobRead`/`Read2`,
+`OCILobGetLength`/`GetLength2`, and the `OCIFocbkStruct` failover callback.
+
+- Every output variable is the documented width: `ub1`, `ub2`, `ub4`, `sb1`, `sb2`,
+  `sb4`, `oraub8` and `sword` as the manual says (`OCI_ATTR_SCALE` is `sb1`, `OCI_ATTR_IS_NULL`
+  `ub1`, `OCI_ATTR_NUM_COLS` `ub2`, `OCI_ATTR_PRECISION` is read as `ub1` or `sb2` according to
+  the statement, `OCI_ATTR_SUPPRESS_ERROR_URL` is the OCI `boolean`, an `int`, and the code
+  uses a `ub4`, the same size).
+- One oddity, fixed: `OCI_ATTR_DML_ROW_OFFSET` (`ub4`) was read into an `int` in `oraexec.c`.
+  Same width, so it was not a bug on any platform.
+- Verified by running the client, not just by reading: `OCI_ATTR_VECTOR_DIMENSION` writes
+  4 bytes (`ub4`), `OCI_ATTR_VECTOR_DATA_FORMAT` 1 byte (`ub1`), `OCI_ATTR_DATA_SIZE` and
+  `OCI_ATTR_DATA_TYPE` 2 bytes (`ub2`) (the output buffer was filled with `0xAA` and the
+  bytes OCI changed were counted).
+- **Not verified:** `OCI_ATTR_VECTOR_MAX_STRING_SIZE` is not documented, and the 23.26
+  client fails the call, so its width is unknown. The code reads it as a `ub4`. If a client
+  that supports it writes a `ub2`, a big-endian build would read the value shifted left by
+  16 bits (little-endian is unaffected, the variable starts at 0). Low risk, and
+  it cannot be checked without a big-endian Oracle client.
+- `char` signedness (arm64 Linux, PowerPC and s390x make `char` unsigned): the whole
+  suite passes (all files, 0 failed) when built with `-funsigned-char`.
+- Already fixed in the past: `oracols` reported the wrong NUMBER precision on big-endian
+  systems (CHANGELOG, 2.x era; `prec_ub1`/`prec_sb2` in `Oratcl_Cols`).
+
+Not tested: nothing was run on a big-endian machine. Linux cross compilers
+(`gcc-s390x-linux-gnu`, `gcc-powerpc64-linux-gnu`, `gcc-sparc64-linux-gnu`) and `qemu-user`
+could build and run big-endian binaries, but there is no Oracle client for them, so only a
+mock OCI library would give a test, and that would exercise our own assumptions rather than
+Oracle's. Solaris 11.4 CBE is free for developers (SPARC and x86); AIX is only available
+hourly from IBM Power Virtual Server.
+
+- [ ] Review which operating systems Oracle still supports for its client (Instant Client
+  is not the only client) and decide Solaris and AIX from that list.
 
 ## Story 11: Learn from bagnongithub/oratcl (ODPI-C reimplementation)
 
