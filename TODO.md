@@ -1,6 +1,6 @@
 # Oratcl TODO
 
-**Current test status** (Oratcl 5.0.2, in progress; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 310 tests, 308 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests of Story 30 and the six tests of `sql26.test`); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
+**Current test status** (Oratcl 5.0.2; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 310 tests, 308 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests of Story 30 and the six tests of `sql26.test`); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset) — deferred to 5.1 (Story 26)
 
@@ -475,7 +475,7 @@ change which file SourceForge serves as "Download Latest Version".
 2. **Users Guide PDF.** `doc/guide2pdf.py VERSION` after the last change to the guide; `make dist` puts the PDF in the
    tarball.
 3. **Test.** `make test` against a live database on every platform that gets a binary. Without a reachable Oracle
-   server, the `gvenzl/oracle-free` container is enough (5.0.1 and the 5.0.2 work in progress both pass 285/294 with
+   server, the `gvenzl/oracle-free` container is enough (5.0.1 passes 285/294 and 5.0.2 passes 308/310 with
    only the expected TAF/known-bug skips):
    ```
    docker run -d --name oracle-free -p 1521:1521 -e ORACLE_PASSWORD=... \
