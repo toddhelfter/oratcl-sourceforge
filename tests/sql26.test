@@ -1,0 +1,179 @@
+# sql26.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+# exercise SQL that Oracle 23ai/26ai added, through the ordinary Oratcl commands: Oratcl needs
+# no code for these, so the tests show that they work and keep working
+#
+# The tests need a database of release 23 or later; without one they are skipped. The graph
+# test also needs the CREATE PROPERTY GRAPH privilege.
+#
+
+if {[catch {package require tcltest 2}]} {
+    puts stderr "Skipping tests in [info script].  tcltest 2 required."
+    return
+}
+
+if {[info exists ora_lda] == 0} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::sql26 {
+    namespace import ::tcltest::*
+
+    variable have 0
+    variable haveGraph 0
+
+    # run the statements in order, ignoring errors if ignore is true
+    proc run {lda statements {ignore 0}} {
+	set stm [oraopen $lda]
+	foreach sql $statements {
+	    if {[catch {orasql $stm $sql} err] && !$ignore} {
+		oraclose $stm
+		error $err
+	    }
+	}
+	oraclose $stm
+    }
+
+    # all the rows of a query, as a list of lists
+    proc rows {lda sql {bind {}}} {
+	set stm [oraopen $lda]
+	oraparse $stm $sql
+	foreach {name value} $bind {
+	    orabind $stm $name $value
+	}
+	oraexec $stm
+	set res {}
+	while {[orafetch $stm -datavariable row] == 0} {
+	    lappend res $row
+	}
+	oraclose $stm
+	return $res
+    }
+
+    proc setup {} {
+	variable have
+	variable haveGraph
+	set lda [oralogon $::ora_constr]
+	set release [expr {[catch {orainfo release $lda} v] ? "0" : $v}]
+	if {[lindex [split $release .] 0] >= 23} {
+	    set have 1
+	    run $lda {{drop table oratcl___sql26a purge} {drop table oratcl___sql26b purge}} 1
+	    run $lda {
+		{create table oratcl___sql26a (id number, n number, tag varchar2(10))}
+		{create table oratcl___sql26b (id number, n number)}
+		{insert into oratcl___sql26a values (1, 10, 'a')}
+		{insert into oratcl___sql26a values (2, 20, 'b')}
+		{insert into oratcl___sql26a values (3, 30, 'a')}
+		{insert into oratcl___sql26b values (1, 100)}
+		{insert into oratcl___sql26b values (2, 200)}
+	    }
+	    oracommit $lda
+	    run $lda {{drop property graph oratcl___sql26g}} 1
+	    set haveGraph [expr {![catch {run $lda {
+		{create property graph oratcl___sql26g vertex tables
+		    (oratcl___sql26a key (id) label item properties (id, tag))}
+	    }}]}]
+	}
+	oralogoff $lda
+    }
+
+    proc cleanup {} {
+	set lda [oralogon $::ora_constr]
+	run $lda {{drop property graph oratcl___sql26g} {drop table oratcl___sql26a purge}
+	    {drop table oratcl___sql26b purge}} 1
+	oralogoff $lda
+    }
+
+    setup
+    testConstraint sql26 $have
+    testConstraint sql26graph [expr {$have && $haveGraph}]
+
+    test sql26-1.0 {SELECT without FROM} {
+	-constraints sql26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set res [rows $lda {select 1 + 1 as two, 'a' || 'b' as ab}]
+	    oralogoff $lda
+	    set res
+	}
+	-result {{2 ab}}
+    }
+
+    test sql26-1.1 {GROUP BY a column alias} {
+	-constraints sql26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set res [rows $lda {select mod(id, 2) as parity, count(*) from oratcl___sql26a
+		group by parity order by parity}]
+	    oralogoff $lda
+	    set res
+	}
+	-result {{0 1} {1 2}}
+    }
+
+    test sql26-2.0 {UPDATE with a direct join} {
+	-constraints sql26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	}
+	-body {
+	    run $lda {{update oratcl___sql26a set oratcl___sql26a.n = oratcl___sql26b.n
+		from oratcl___sql26b where oratcl___sql26a.id = oratcl___sql26b.id}}
+	    rows $lda {select id, n from oratcl___sql26a order by id}
+	}
+	-cleanup {
+	    oraroll $lda
+	    oralogoff $lda
+	}
+	-result {{1 100} {2 200} {3 30}}
+    }
+
+    test sql26-2.1 {DELETE with a direct join} {
+	-constraints sql26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	}
+	-body {
+	    run $lda {{delete oratcl___sql26a from oratcl___sql26b
+		where oratcl___sql26a.id = oratcl___sql26b.id}}
+	    rows $lda {select id from oratcl___sql26a order by id}
+	}
+	-cleanup {
+	    oraroll $lda
+	    oralogoff $lda
+	}
+	-result 3
+    }
+
+    test sql26-3.0 {a bind variable compared with the BOOLEAN literal TRUE} {
+	-constraints sql26
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set res [list [rows $lda {select 'yes' as answer where :b = true} {:b true}] \
+		[rows $lda {select 'yes' as answer where :b = true} {:b false}]]
+	    oralogoff $lda
+	    set res
+	}
+	-result {yes {}}
+    }
+
+    test sql26-4.0 {a SQL property graph query (SQL/PGQ)} {
+	-constraints sql26graph
+	-body {
+	    set lda [oralogon $::ora_constr]
+	    set res [rows $lda {select * from graph_table (oratcl___sql26g
+		match (v is item where v.tag = 'a') columns (v.id as id)) order by id}]
+	    oralogoff $lda
+	    set res
+	}
+	-result {1 3}
+    }
+
+    cleanup
+    cleanupTests
+}
+namespace delete ::tcl::test::sql26
+return

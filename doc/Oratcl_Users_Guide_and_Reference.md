@@ -1174,6 +1174,48 @@ The following options can also be specified.
 
 Orafetch raises a Tcl error if the statement-handle specified is not open, or if an unknown option is specified.
 
+## Oracle 23ai and 26ai
+
+Most of what Oracle added in 23ai and 26ai needs nothing from Oratcl: it is SQL, and it goes through orasql, oraparse and oraexec like any other statement. This section says what was tried against Oracle 26ai Free with a 23.26 client (`tests/types26.test` and `tests/sql26.test`) and what Oratcl does not do yet. The new tests are skipped on an older database.
+
+**The new column types** come back as text:
+
+```
+% orafetch $stm -datavariable row
+0
+% set row
+1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}
+```
+
+That row is a BOOLEAN (`T` or `F`), a VECTOR and a JSON document; a NULL is an empty string, as for every column. oradesc and oracols name the three types (`BOOLEAN`, `VECTOR`, `JSON`), and the precision of a VECTOR is its number of dimensions (`oracols $stm precision`). A VECTOR is fetched whole, and a LONG, LONG RAW or JSON value that does not fit longsize is an error that names the column (raise longsize with oraconfig).
+
+**Binding** has no native form yet. Bind a vector or a JSON document as text and convert it in the SQL:
+
+```
+oraparse $stm {insert into docs (id, vec, doc) values (1, to_vector(:v), json(:d))}
+orabind $stm :v {[1.5,2.5,3.5]} :d {{"a":1}}
+oraexec $stm
+```
+
+A BOOLEAN is bound in a boolean expression, not as a column value: `select 'yes' where :b = true` with `orabind $stm :b true` (or `false`). A VECTOR column cannot be created in the SYSTEM tablespace (ORA-43853): name another tablespace.
+
+**SQL that works as it is**, each with a test in `tests/sql26.test`:
+
+```
+select 1 + 1 as two, 'a' || 'b' as ab                            ;# SELECT without FROM
+select mod(id, 2) as parity, count(*) from t group by parity      ;# GROUP BY a column alias
+update t set t.n = u.n from u where t.id = u.id                   ;# a direct join in UPDATE
+delete t from u where t.id = u.id                                 ;# and in DELETE
+select * from graph_table (g match (v is item where v.tag = 'a')
+    columns (v.id as id))                                         ;# SQL property graph query
+```
+
+(GROUP BY a column position, `group by 1`, is not accepted by Oracle 26ai Free.) Creating a property graph needs the CREATE PROPERTY GRAPH privilege. JSON Relational Duality views, lock-free reservations, priority transactions, data use case domains, schema privileges, SQL Firewall and the other features of the release that are SQL or server settings are ordinary statements to Oratcl, but they have not been tried.
+
+**An older client** reports less: an Oracle 19c client describes a VECTOR as a CLOB, fetches a BOOLEAN as `1` or `0`, and does not append the error help URL to messages (so there is nothing to suppress). Oratcl works with such a client; only the new column types look different.
+
+**Not supported yet:** a vector fetched or bound as a Tcl list of numbers, JSON as binary OSON, a BOOLEAN bound as a native value, and token login (Azure AD, OCI IAM). Each needs a design of its own and is on the TODO list.
+
 ## Altering Oratcl’s default behavior
 
 ### oraconfig

@@ -1,6 +1,6 @@
 # Oratcl TODO
 
-**Current test status** (Oratcl 5.0.2, in progress; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 304 tests, 302 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests of Story 30); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
+**Current test status** (Oratcl 5.0.2, in progress; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 310 tests, 308 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests of Story 30 and the six tests of `sql26.test`); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset) — deferred to 5.1 (Story 26)
 
@@ -153,7 +153,7 @@ are still worth doing, as plain documentation work for any release:
   client version and operating system, filled from the CHANGELOG results (5.0.1 and 5.0.2 on Linux x86-64 and arm64,
   Oracle Linux, macOS Intel and Apple Silicon, Windows) rather than from the old, sparsely filled 2017 table
 
-## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2)
+## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2 items done; the rest is later)
 
 Oratcl still calls the OCI functions it was written against. Oracle has since added newer
 versions of several of them, and the 26ai database adds column types and login methods that
@@ -187,8 +187,10 @@ the 23.26 SDK):
   calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
-- [ ] `orainfo server` can use the version text that `OCIServerRelease2` already returns
-  instead of a separate `OCIServerVersion` call
+- [x] `orainfo server` using the version text of `OCIServerRelease2` instead of a separate `OCIServerVersion` call:
+  **not done, on purpose (2026-12-01).** The two texts differ: on 26ai `OCIServerVersion` gives `Oracle AI Database 26ai Free Release
+  23.26.3.0.0 - Develop, Learn, and Run for Free` and `OCIServerRelease2` adds a second line, `Version 23.26.3.0.0`, so the
+  change would alter the output of `orainfo server` for no gain (both are one call to the server)
 - [ ] Session pools (`OCISessionPoolCreate`) instead of one `OCIServerAttach` +
   `OCISessionBegin` per logon: a different kind of change (it affects `oralogon`,
   `oralogoff`, and the threading rules in the Users Guide), so decide whether it belongs here
@@ -215,7 +217,7 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 Suggested order for 5.0.2, smallest and safest first: (1) make `oradesc`/`oracols` name and describe the 26ai
 `BOOLEAN`, `VECTOR` and `JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), keeping the text fetch;
 (2) tests for 26ai SQL that already works, each skipped on an older database; (3) reuse `OCIServerRelease2`'s text in
-`orainfo server`. Defer native boolean binds, vector and JSON representations, token login, statement caching and
+`orainfo server` (dropped, see above). Defer native boolean binds, vector and JSON representations, token login, statement caching and
 64-bit binds, each of which changes semantics and needs its own design.
 
 ### Part B: Oracle 26ai database features
@@ -256,11 +258,12 @@ and the SQL enhancements (direct joins for `UPDATE`/`DELETE`, `SELECT` without `
 Not Oratcl's concern (they use their own client protocols): Kafka APIs for Transactional
 Event Queues, and Oracle as a Redis server.
 
-- [ ] Add a short "Oracle 26ai" section to the Users Guide listing which of the above work
-  today (with a one-line example each) and which need the changes in this story
-- [ ] Add a few tests that exercise 26ai-only SQL through Oratcl (`BOOLEAN`, `VECTOR`,
-  `SELECT` without `FROM`, a property graph query), each skipped cleanly on an older database
-  with a `testConstraint`
+- [x] A short "Oracle 23ai and 26ai" section in the Users Guide listing which of the above work
+  today (with a one-line example each) and which are not supported yet (done in 5.0.2)
+- [x] Tests that exercise 26ai-only SQL through Oratcl: `tests/sql26.test` (6 tests: `SELECT` without `FROM`, `GROUP BY` a
+  column alias, a direct join in `UPDATE` and in `DELETE`, a `BOOLEAN` bind compared with `TRUE`, a property graph query),
+  skipped on a database older than 23 and, for the graph, without the `CREATE PROPERTY GRAPH` privilege; the `BOOLEAN`,
+  `VECTOR` and `JSON` columns are in `tests/types26.test`. `GROUP BY` a column position is not accepted by 26ai Free
 
 ## Story 23: Sanitizers and continuous integration
 
