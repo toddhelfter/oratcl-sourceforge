@@ -1,0 +1,71 @@
+# Publishes doc/web/ and the Users Guide PDF to SourceForge's Project Web service
+# (oratcl.sourceforge.net) with doc/web/deploy.sh.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SOURCEFORGE_USER     the SourceForge user name that owns the key below
+#   SOURCEFORGE_SSH_KEY  the private half of an SSH key registered on that SourceForge account
+#                        (Account Settings > SSH Settings); a key made only for this
+#                        workflow, with no passphrase
+# Nothing else is secret: SourceForge's host key is pinned below and matches the one the
+# maintainer's own deploy sessions have used.
+#
+# The site is behind a CDN (max-age=86400), so a changed page or PDF can take up to a day to show.
+
+name: Website
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - 'doc/web/**'
+      - 'doc/Oratcl_Users_Guide_and_Reference.md'
+      - 'doc/guide2pdf.py'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.repository == 'toddhelfter/oratcl-sourceforge'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Build the Users Guide PDF
+        run: |
+          # guide2pdf.py needs the markdown package and Google Chrome (on the runner image)
+          pip install markdown
+          version=$(sed -n 's/^AC_INIT(\[Oratcl\], \[\(.*\)\])$/\1/p' configure.in)
+          test -n "$version"
+          doc/guide2pdf.py "$version"
+
+      - name: Deploy to SourceForge
+        env:
+          SOURCEFORGE_USER: ${{ secrets.SOURCEFORGE_USER }}
+          SOURCEFORGE_SSH_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
+        run: |
+          test -n "$SOURCEFORGE_USER" && test -n "$SOURCEFORGE_SSH_KEY"
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SOURCEFORGE_SSH_KEY" > "$work/key"
+          # SourceForge's host keys (ED25519 SHA256:209BDmH3jsRyO9UeGPPgLWPSegKmYCBIya0nR/AWWCY,
+          # ECDSA SHA256:QAAxYkf0iI/tc9oGa0xSsVOAzJBZstcO8HqGKfjpxcY)
+          cat > "$work/known_hosts" <<'EOF'
+          web.sourceforge.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOQD35Ujalhh+JJkPvMckDlhu4dS7WH6NsOJ15iGCJLC
+          web.sourceforge.net ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCwsY6sZT4MTTkHfpRzYjxG7mnXrGL74RCT2cO/NFvRrZVNB5XNwKNn7G5fHbYLdJ6UzpURDRae1eMg92JG0+yo=
+          EOF
+          SFTP_IDENTITY="$work/key" SFTP_KNOWN_HOSTS="$work/known_hosts" \
+              doc/web/deploy.sh "$SOURCEFORGE_USER"
