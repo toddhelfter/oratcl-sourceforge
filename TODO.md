@@ -497,11 +497,10 @@ change which file SourceForge serves as "Download Latest Version".
        -v oracle-free-data:/opt/oracle/oradata gvenzl/oracle-free:23.26.3
    ORA_TEST_USER=oratcl ORA_TEST_PW=... ORA_TEST_SERVER=localhost:1521/FREEPDB1 make test
    ```
-   `tests/oralob.test` reads `sys.props$`, which `APP_USER` cannot see until `GRANT SELECT ON sys.props$ TO oratcl` is
-   run as SYSDBA in `FREEPDB1` (otherwise the file does not load and `make test` fails); `CREATE PUBLIC SYNONYM`
-   un-skips one `oradesc` test. With Homebrew Tcl on macOS, `tclConfig.sh` names a build directory that no longer
-   exists, so pass `TCLSH_ENV='TCL_LIBRARY=/opt/homebrew/Cellar/tcl-tk/9.1.0/lib/tcl9.1'` (or the right version)
-   to `make test`. Stop the container with `docker stop -t 120 oracle-free` so Oracle shuts down cleanly.
+   `CREATE PUBLIC SYNONYM` and `DROP PUBLIC SYNONYM` granted to the test user un-skip one `oradesc` test. Since 5.0.2
+   no SYS grant is needed (`tests/oralob.test` reads the public view `nls_database_parameters`) and `make test` finds
+   Homebrew's Tcl library by itself (before, pass `TCLSH_ENV='TCL_LIBRARY=/opt/homebrew/Cellar/tcl-tk/9.1.0/lib/tcl9.1'`);
+   one file can be run with `make test TESTFLAGS='-file oralong.test'`. Stop the container with `docker stop -t 120 oracle-free` so Oracle shuts down cleanly.
 4. **Tag and tarball.** `git tag oratcl-X.Y.Z && git push origin oratcl-X.Y.Z`; `make dist` writes
    `/tmp/dist/oratcl-X.Y.Z.tar.gz`; `gh release create oratcl-X.Y.Z /tmp/dist/oratcl-X.Y.Z.tar.gz` with the
    CHANGELOG entry as the notes. The release must not be a draft or pre-release, so that GitHub marks it *Latest*.
