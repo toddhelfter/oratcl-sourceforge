@@ -44,6 +44,7 @@ set testlist [list \
 		threads.test \
 		taf.test \
 		types26.test \
+		sql26.test \
 	]
 
 #	This test hasn't worked right in ages
