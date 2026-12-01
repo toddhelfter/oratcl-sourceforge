@@ -106,16 +106,21 @@ all 40 `OCIAttrGet`/`OCIAttrSet`, `OCIDefineByPos`, `OCIBindByName`, `OCIBindDyn
   16 bits (little-endian is unaffected, the variable starts at 0). Low risk, and
   it cannot be checked without a big-endian Oracle client.
 - `char` signedness (arm64 Linux, PowerPC and s390x make `char` unsigned): the whole
-  suite passes (all files, 0 failed) when built with `-funsigned-char`.
+  suite passes (all files, 0 failed) when built with `-funsigned-char`, and on a real
+  arm64 Linux machine (Raspberry Pi 5, see the CHANGELOG).
 - Already fixed in the past: `oracols` reported the wrong NUMBER precision on big-endian
   systems (CHANGELOG, 2.x era; `prec_ub1`/`prec_sb2` in `Oratcl_Cols`).
 
 Not tested: nothing was run on a big-endian machine. Linux cross compilers
 (`gcc-s390x-linux-gnu`, `gcc-powerpc64-linux-gnu`, `gcc-sparc64-linux-gnu`) and `qemu-user`
-could build and run big-endian binaries, but there is no Oracle client for them, so only a
-mock OCI library would give a test, and that would exercise our own assumptions rather than
-Oracle's. Solaris 11.4 CBE is free for developers (SPARC and x86); AIX is only available
-hourly from IBM Power Virtual Server.
+can build and run big-endian binaries on x86. Oracle's Instant Client downloads page lists
+big-endian Linux clients for z/Linux (s390x, 64-bit) and Linux on Power (ppc64, last
+version 12.1.0.2), so a real test may be possible: cross-build Tcl and Oratcl for s390x,
+run them under `qemu-user` against the Oracle VM over the network. The versions on offer for
+z/Linux are not yet checked, and it is a lot of setup (a cross-built Tcl, the s390x glibc).
+The page lists every platform Oracle has ever shipped, not the ones it supports today.
+Solaris 11.4 CBE is free for developers (SPARC and x86); AIX is only available hourly from
+IBM Power Virtual Server.
 
 - [ ] Review which operating systems Oracle still supports for its client (Instant Client
   is not the only client) and decide Solaris and AIX from that list.
