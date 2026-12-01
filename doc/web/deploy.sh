@@ -27,11 +27,22 @@ user="${1:?usage: $0 <sourceforge-username>}"
 dir="$(cd "$(dirname "$0")" && pwd)"
 remote=/home/project-web/oratcl/htdocs
 
+# Unattended mode, used by .github/workflows/website.yml: SFTP_IDENTITY names a private key
+# file and SFTP_KNOWN_HOSTS a known_hosts file holding SourceForge's host key. sftp then runs
+# in batch mode (key login only, no prompt) and refuses a host key it does not know.
+if [ -n "${SFTP_IDENTITY:-}" ]; then
+    set -- -b - -i "$SFTP_IDENTITY" -o IdentitiesOnly=yes \
+        -o UserKnownHostsFile="${SFTP_KNOWN_HOSTS:?SFTP_KNOWN_HOSTS is required with SFTP_IDENTITY}" \
+        -o StrictHostKeyChecking=yes
+else
+    set --
+fi
+
 # Deliberately not using "sftp -b -": batch mode forces SSH's BatchMode=yes,
 # which disables password/keyboard-interactive auth and only allows key-based
 # login. Omitting -b lets sftp read commands from stdin while still prompting
 # for your password on the controlling terminal.
-sftp "$user@web.sourceforge.net" <<EOF
+sftp "$@" "$user@web.sourceforge.net" <<EOF
 cd $remote
 -rm manpage.html
 -rm changelog.html
