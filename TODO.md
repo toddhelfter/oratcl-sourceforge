@@ -320,13 +320,13 @@ once the scope is known (`orabindexec` is only deprecated here, so it does not c
   :name value ...` is `orabind` followed by `oraexec`). 5.0.2 changes no behavior: the man page and its HTML copies, the
   Users Guide (the command reference and "Upgrading to Oratcl 5.0.2") and the README command table say it is
   deprecated and give the replacement for each form.
-- [ ] **Deploy the website from GitHub Actions** (this is what remained of the old Story 16: the site was published by
-  hand with `doc/web/deploy.sh <user>`, which prompts for a SourceForge password). **Written 2026-12-01, not yet run:**
+- [x] **Deploy the website from GitHub Actions** (done 2026-12-01: the run on merge and a manual run both succeeded in about 30 seconds; the live PDF and `oratcl.html` were replaced) (this is what remained of the old Story 16: the site was published by
+  hand with `doc/web/deploy.sh <user>`, which prompts for a SourceForge password). **Written and run 2026-12-01:**
   `.github/workflows/website.yml` builds the Users Guide PDF (`doc/guide2pdf.py`, version taken from `configure.in`)
   and runs `doc/web/deploy.sh` in its new unattended mode (`SFTP_IDENTITY` and `SFTP_KNOWN_HOSTS`: key login in sftp batch
   mode, SourceForge's host key pinned and checked against the maintainer's own `known_hosts`) when a release is published,
   when `doc/web/` or the guide changes on `main`, or by hand ("Run workflow"). It runs only in
-  `toddhelfter/oratcl-sourceforge`. The CDN keeps a changed page or PDF for up to a day (`max-age=86400`). To switch it on:
+  `toddhelfter/oratcl-sourceforge`. The CDN keeps a changed page or PDF for up to a day (`max-age=86400`). It was switched on with these steps (kept in case the key has to be replaced):
   1. make a key used for nothing else: `ssh-keygen -t ed25519 -N '' -C 'github-actions oratcl website' -f sf_deploy`
   2. add `sf_deploy.pub` at SourceForge: Account Settings, SSH Settings (it is an account key, with the access of your
      own login: SourceForge has no per-project deploy keys, so keep the secret to this one repository)
@@ -335,7 +335,7 @@ once the scope is known (`orabindexec` is only deprecated here, so it does not c
      `sf_deploy.pub` from the machine
   4. run it once by hand (Actions, Website, Run workflow) and check `oratcl.sourceforge.net`; SourceForge may take a few
      minutes to start accepting a new key
-  - [ ] decided together with Story 23: one workflow file per job in `.github/workflows/` (`website.yml` now; the CI
+  - [x] decided together with Story 23: one workflow file per job in `.github/workflows/` (`website.yml` now; the CI
     workflow will be `ci.yml`)
 
 ## Story 26: Oratcl 5.1
