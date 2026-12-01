@@ -154,6 +154,95 @@ namespace eval ::tcl::test::orafetch {
 		-result {1 1}
 	}
 
+	# LONG and LONG RAW are fetched into a buffer of longsize characters; Oracle cuts a longer
+	# value and sets the column's return code to ORA-01406, so a cut-off value is an error
+	proc long_trunc_setup {} {
+		set lda [oralogon $::ora_constr]
+		set stm [oraopen $lda]
+		catch {orasql $stm {drop table oratcl_longtrunc}}
+		orasql $stm {create table oratcl_longtrunc (k number, v long, r long raw)}
+		orasql $stm [string cat {insert into oratcl_longtrunc values (1, rpad('x', 300, 'x'), } \
+			{utl_raw.cast_to_raw(rpad('y', 300, 'y')))}]
+		orasql $stm {insert into oratcl_longtrunc values (2, 'short', utl_raw.cast_to_raw('ab'))}
+		oracommit $lda
+		oraclose $stm
+		return $lda
+	}
+
+	proc long_trunc_fetch {lda column key longsize {fetchrows 1}} {
+		set stm [oraopen $lda]
+		oraconfig $stm longsize $longsize fetchrows $fetchrows
+		orasql $stm "select $column from oratcl_longtrunc where k = $key"
+		set rc [catch {orafetch $stm -datavariable row} msg]
+		oraclose $stm
+		if {$rc} {
+			return [list error $msg]
+		}
+		return [list ok [string length [lindex $row 0]]]
+	}
+
+	test orafetch-4.1 {orafetch: a LONG longer than longsize is an error that names the column and longsize} {
+		-setup {
+			set lda [long_trunc_setup]
+		}
+		-body {
+			long_trunc_fetch $lda v 1 100
+		}
+		-cleanup {
+			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
+			oralogoff $lda
+		}
+		-result {error {column V: the LONG value is longer than 100 characters; raise longsize with oraconfig}}
+	}
+
+	test orafetch-4.2 {orafetch: a LONG of exactly longsize characters fits, and one more does not} {
+		-setup {
+			set lda [long_trunc_setup]
+		}
+		-body {
+			list [long_trunc_fetch $lda v 1 300] [lindex [long_trunc_fetch $lda v 1 299] 0]
+		}
+		-cleanup {
+			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
+			oralogoff $lda
+		}
+		-result {{ok 300} error}
+	}
+
+	test orafetch-4.3 {orafetch: a LONG RAW is fetched as hex, two characters a byte, and a longer one is an error} {
+		-setup {
+			set lda [long_trunc_setup]
+		}
+		-body {
+			list [long_trunc_fetch $lda r 1 600] [long_trunc_fetch $lda r 1 599]
+		}
+		-cleanup {
+			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
+			oralogoff $lda
+		}
+		-result {{ok 600} {error {column R: the LONG RAW value is longer than 599 characters; raise longsize with oraconfig}}}
+	}
+
+	test orafetch-4.4 {orafetch: with fetchrows 2 the short row is returned and the long row is the error} {
+		-setup {
+			set lda [long_trunc_setup]
+		}
+		-body {
+			set stm [oraopen $lda]
+			oraconfig $stm longsize 100 fetchrows 2
+			orasql $stm {select v from oratcl_longtrunc order by k desc}
+			set first [orafetch $stm -datavariable row1]
+			set second [catch {orafetch $stm -datavariable row2} msg]
+			oraclose $stm
+			list $first $row1 $second [string match {column V: the LONG value*} $msg]
+		}
+		-cleanup {
+			catch {orasql [oraopen $lda] {drop table oratcl_longtrunc}}
+			oralogoff $lda
+		}
+		-result {0 short 1 1}
+	}
+
 	oraroll $::ora_lda
 
         cleanupTests

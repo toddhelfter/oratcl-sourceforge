@@ -90,6 +90,8 @@ Oratcl 5.0.2 has a few changes that an existing script could notice.
 
 **oradesc and oracols name the Oracle 23ai and 26ai column types.** A BOOLEAN, VECTOR or JSON column used to be reported as UNKNOWN, and a VECTOR or JSON column as 8200 bytes with a meaningless precision and scale. They are now named BOOLEAN, VECTOR and JSON, and the precision of a VECTOR is its number of dimensions (0 for a flexible vector) and the scale 0. They are fetched as text (a BOOLEAN as T or F, a VECTOR as `[1.5E+000,2.5E+000]`, a JSON column as its document), and this needs an Oracle 23ai or later client: a 19c client describes a VECTOR as a CLOB and fetches a BOOLEAN as 1 or 0. Before, a VECTOR whose text was longer than 8200 bytes, or a JSON document longer than that, came back cut off without any error; a VECTOR is now fetched whole (the buffer is sized from its dimensions and format), and a JSON document uses longsize (default 40960 bytes) and is an error that names longsize if it does not fit.
 
+**A LONG or LONG RAW value longer than longsize is an error.** orafetch used to cut it off at longsize (40960 by default) without a word, so a script could not tell a cut value from a complete one. It now raises an error that names the column and longsize (`column V: the LONG value is longer than 40960 characters; raise longsize with oraconfig`), as it already did for a JSON document. If a script fetches long values, set longsize (`oraconfig $stm longsize N`) to the largest value it expects; a LONG RAW is fetched as hexadecimal text, so it needs twice its size in bytes.
+
 **orabindexec is deprecated.** It still works in 5.0.2, and it will be removed in 5.1. It is only orabind followed by oraexec, so change `orabindexec $sth :a 1 :b 2` to `orabind $sth :a 1 :b 2` followed by `oraexec $sth`, and `orabindexec $sth -commit :a 1` to `orabind $sth :a 1` followed by `oraexec $sth -commit`.
 
 **The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
@@ -1202,7 +1204,7 @@ longpsiz e
 
 Sets or returns the amount of data (in characters) used in piecewise reads and writes to LONG types in the oralong command. Longpsize defaults to 50,000 characters and the maximum is 2,147,4.4,648 characters.
 
-longsize The maximum amount of LONG, LONG RAW or JSON data returned by orafetch for each column of that type. The default is 40960 bytes and the maximum is 214744647 bytes. A JSON document that does not fit is an error that names longsize (LONG and LONG RAW values are cut off).
+longsize The maximum amount of LONG, LONG RAW or JSON data returned by orafetch for each column of that type. The default is 40960 characters and the maximum is 2147483647. A LONG, LONG RAW or JSON value that does not fit is an error that names the column and longsize (before 5.0.2 a LONG or LONG RAW value was cut off without a word). A LONG RAW value is fetched as hexadecimal text, two characters a byte.
 
 nullvalue Manage the NULL value substitution behavior. A value of "default" causes orafetch to substitute zeros for NULLs in numeric columns and null strings "{}" for NULLs in character columns. Any other value causes that value to be returned as a string for all NULLs. The default is "default".
 

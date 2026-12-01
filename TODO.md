@@ -309,7 +309,7 @@ carries three existing stories and two items of its own:
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
 - the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
-- **Story 30** (`LONG` truncation, a bug) is a candidate: decide whether it goes into 5.0.2
+- **Story 30** (`LONG` truncation, a bug), fixed in 5.0.2 and pending a live-database run
 
 Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
 "Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
@@ -413,7 +413,7 @@ Split out of Story 8, where it did not belong. Optional: nothing has gone wrong 
   with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
   so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
 
-## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; candidate for 5.0.2)
+## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; fixed in 5.0.2, pending a live-database run)
 
 Split out of Story 8 on 2026-12-01: it is a bug, and the same kind Story 22 fixed for `VECTOR` and `JSON` in 5.0.2 (a value
 that fills the buffer was cut off without a word), so it should be considered for 5.0.2 and not wait for the inline LOB
@@ -426,7 +426,7 @@ work.
   but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
   `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
   `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
-- [ ] **A possible fix for 5.0.2, the same as `JSON` and `VECTOR`:** `Oratcl_ColAlloc` already allocates a return-code array
+- [x] **The fix for 5.0.2, the same as `JSON` and `VECTOR` (implemented 2026-12-01):** `Oratcl_ColAlloc` already allocates a return-code array
   for every column (`col->rcodep`, passed to `OCIDefineByPos`), and OCI documents the column code `1406` ("fetched column
   value was truncated") for a value that does not fit (**not yet checked for a `LONG` on a live database**; if the code is
   not set, compare the returned length with `longsize`, as `JSON` does). Test it in `Oratcl_ColValue` and raise an error that names the column
@@ -436,7 +436,9 @@ work.
   man page (CLAUDE.md). It needs a test against a `LONG` and a `LONG RAW` longer than `longsize`, and a check that
   `orafetch` with `fetchrows` greater than 1 reports the right column. The unlimited alternative (fetch piecewise, as
   `Oratcl_LongRead` does) is a larger change and stays in Story 8
-- [ ] Decide between the error (above), a quiet cap that `oramsg` can report, or the unlimited piecewise fetch
+- [x] Decided 2026-12-01: the error in 5.0.2; the unlimited piecewise fetch is Story 8 (5.1)
+- [ ] Run `tests/orafetch.test` (`orafetch-4.1` to `4.4`) against a live database and check that Oracle really sets `1406` for
+  a `LONG` and a `LONG RAW` (the Oracle VM was down when this was written, so the code and tests are unrun)
 
 ## Release checklist
 
