@@ -168,10 +168,12 @@ Oratcl
 
           <I>longsize</I>  Sets or returns the maximum amount of LONG,
                     LONG  RAW  or JSON data  returned  by  <B>orafetch</B>.  The
-                    default is 40960 bytes  and  the  maximum  is
-                    2147483647 bytes.  A JSON document that does not
-                    fit is an error that names longsize (LONG and LONG
-                    RAW values are cut off).
+                    default is 40960 characters and the maximum is
+                    2147483647.  A LONG, LONG RAW or JSON value that
+                    does not fit is an error that names the column and
+                    longsize (before 5.0.2 a LONG or LONG RAW value was
+                    cut off without a word).  A LONG RAW value is
+                    fetched as hexadecimal text, two characters a byte.
 
           <I>bindsize</I>  Sets or returns the size of the  buffer  used
                     for  storing  bind  variable values.  This is

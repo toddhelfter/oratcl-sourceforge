@@ -915,6 +915,22 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
     data = col->column.valuep + stride * (size_t) rn;
 
     /*
+     * Oracle cuts a LONG or LONG RAW value that does not fit the buffer and sets the column's
+     * return code to ORA-01406, so a cut-off value is an error and not a short value.
+     */
+    if ((col->column.typecode == SQLT_LNG || col->column.typecode == SQLT_LBI) &&
+        col->rcodep[rn] == 1406) {
+        Tcl_SetObjResult(
+            interp,
+            Tcl_ObjPrintf("column %s: the %s value is longer than %u characters; raise longsize "
+                          "with oraconfig",
+                          (char *) col->column.name,
+                          col->column.typecode == SQLT_LNG ? "LONG" : "LONG RAW",
+                          (unsigned) col->column.valuesz));
+        return NULL;
+    }
+
+    /*
      * Oracle cuts a JSON or VECTOR value that does not fit the buffer without any indicator, and
      * a cut-off document or vector is not valid, so a value that fills the buffer is an error.
      */
