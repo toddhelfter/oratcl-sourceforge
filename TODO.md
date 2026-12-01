@@ -106,7 +106,8 @@ all 40 `OCIAttrGet`/`OCIAttrSet`, `OCIDefineByPos`, `OCIBindByName`, `OCIBindDyn
   16 bits (little-endian is unaffected, the variable starts at 0). Low risk, and
   it cannot be checked without a big-endian Oracle client.
 - `char` signedness (arm64 Linux, PowerPC and s390x make `char` unsigned): the whole
-  suite passes (all files, 0 failed) when built with `-funsigned-char`.
+  suite passes (all files, 0 failed) when built with `-funsigned-char`, and on a real
+  arm64 Linux machine (Raspberry Pi 5, see the CHANGELOG).
 - Already fixed in the past: `oracols` reported the wrong NUMBER precision on big-endian
   systems (CHANGELOG, 2.x era; `prec_ub1`/`prec_sb2` in `Oratcl_Cols`).
 
@@ -490,39 +491,6 @@ once the scope is known (`orabindexec` is removed here, which is also a visible 
   repository. The workflow should also run `doc/guide2pdf.py` so the PDF on the site matches the release, and should
   mind the CDN cache (the old PDF stayed in the cache for up to a day, `max-age=86400`). A first workflow in `.github/`
   is also what Story 23 (CI) needs, so decide the layout together
-
-## Story 25: Test on Linux aarch64 (Raspberry Pi)
-
-Oratcl has been tested on x86-64 (Linux, Windows, Intel macOS) and on Apple Silicon, but never on
-aarch64 Linux (Raspberry Pi, AWS Graviton, Ampere). There is no binary to publish for it, because the Linux
-release is the source tarball. The point is a second Linux architecture: alignment, `char` signedness
-(already covered by a `-funsigned-char` build, Story 13) and any other x86 assumption. No Oracle database is
-needed on the Pi: use the Oracle VM over the network.
-
-Needs a 64-bit OS on the Pi (64-bit Raspberry Pi OS or Ubuntu); Oracle ships no Instant Client for 32-bit ARM.
-The Pi 4 here (8 GB) has a 64-bit kernel but a 32-bit userland (Raspbian 11, armhf, GCC 10.2, glibc 2.31), so it
-must be reflashed with a 64-bit OS first (a 64-bit `debootstrap` chroot would also work without a reflash).
-
-1. Install the build tools and Tcl: `sudo apt install build-essential unzip libaio1` (the package is `libaio1t64`
-   on Debian 13 and Ubuntu 24.04). Tcl 9.1 needs building from source (the distribution's Tcl is 8.6):
-   download `tcl9.1.0-src.tar.gz`, then `cd tcl9.1.0/unix && ./configure --prefix=$HOME/tcl91 && make && make install`.
-   Also build the `Thread` package if `threads.test` should run (it needs a Tcl built with `--enable-threads`, the default).
-2. Download the Instant Client for Linux ARM (aarch64) Basic and SDK zips from Oracle's downloads page
-   (the 23ai/26ai client needs glibc 2.17 or later and runs on current Raspberry Pi OS) and unzip both into one
-   directory, for example `~/instantclient_23_26`.
-3. Build Oratcl: `./configure --with-tcl=$HOME/tcl91/lib --with-oracle-directory=$HOME/instantclient_23_26 && make`
-   (`--with-oracle-directory` takes the parent of the SDK, as in README.md).
-4. Run the suite against the Oracle VM, from the repo, with the credentials only in the environment:
-   ```
-   export LD_LIBRARY_PATH=$HOME/instantclient_23_26
-   ORA_TEST_USER=SYSTEM ORA_TEST_PW=... ORA_TEST_SERVER=192.168.50.128:1521/FREE make test
-   ```
-   `oratcl5` in `FREEPDB1` is needed for the VECTOR tests (`types26.test`); see Story 22.
-5. Record the result in the CHANGELOG next to the other platforms (client version, Tcl version, passed/skipped
-   counts). Expected skips are the same as on the other platforms: TAF, and the `oradesc` synonym test.
-
-- [ ] Run the suite on the Pi and record the result.
-- [ ] If it needs an aarch64-specific change, file it as a bug, not a Story.
 
 ## Release checklist
 
