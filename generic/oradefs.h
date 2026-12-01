@@ -250,6 +250,7 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 #define SQLT_TAB		251		/* pl/sql 'indexed table' */
 #define SQLT_BOL		252		/* pl/sql 'boolean' */
 #define SQLT_JSON		119		/* native JSON type (21c+) */
+#define SQLT_VEC		127		/* native VECTOR type (23ai+) */
 
 
 /* Parsing Syntax Types */
@@ -668,6 +669,16 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 
 /* Environment handle attribute added in Oracle 23c/26AI clients */
 #define OCI_ATTR_SUPPRESS_ERROR_URL        676
+
+/* VECTOR column attributes (23ai clients) */
+#define OCI_ATTR_VECTOR_DIMENSION          695
+#define OCI_ATTR_VECTOR_DATA_FORMAT        696
+#define OCI_ATTR_VECTOR_MAX_STRING_SIZE    712
+#define OCI_ATTR_VECTOR_FORMAT_FLOAT16     1
+#define OCI_ATTR_VECTOR_FORMAT_FLOAT32     2
+#define OCI_ATTR_VECTOR_FORMAT_FLOAT64     3
+#define OCI_ATTR_VECTOR_FORMAT_INT8        4
+#define OCI_ATTR_VECTOR_FORMAT_BINARY      5
 
 
 /*-------------------------Object Ptr Types----------------------------------*/

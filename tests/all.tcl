@@ -43,6 +43,7 @@ set testlist [list \
 		load.test \
 		threads.test \
 		taf.test \
+		types26.test \
 	]
 
 #	This test hasn't worked right in ages

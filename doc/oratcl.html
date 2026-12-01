@@ -117,10 +117,12 @@
           cause <B>Oratcl</B> to raise a TCL error.  <I>Name</I> may be one  of
           the following:
 
-          <I>longsize</I>  Sets or returns the maximum amount of LONG or
-                    LONG  RAW  data  returned  by  <B>orafetch</B>.  The
+          <I>longsize</I>  Sets or returns the maximum amount of LONG,
+                    LONG  RAW  or JSON data  returned  by  <B>orafetch</B>.  The
                     default is 40960 bytes  and  the  maximum  is
-                    2147483647 bytes.
+                    2147483647 bytes.  A JSON document that does not
+                    fit is an error that names longsize (LONG and LONG
+                    RAW values are cut off).
 
           <I>bindsize</I>  Sets or returns the size of the  buffer  used
                     for  storing  bind  variable values.  This is
@@ -805,7 +807,11 @@
           name of a synonym as the <I>table</I>-<I>name</I> argument.  <B>Oradesc</B>
           will describe an object in the connecting schema before
           describing  a  public  synonym  when  the names are the
-          same.
+          same.  The type of a column is a name such as NUMBER,
+          VARCHAR2 or TIMESTAMP; the Oracle 23ai and 26ai types
+          are BOOLEAN, VECTOR (its precision is the number of
+          dimensions, or 0 for a flexible vector) and JSON.  They
+          are fetched as text.
 
 
      <B>oracommit</B> <I>logon</I>-<I>handle</I>

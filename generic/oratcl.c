@@ -911,6 +911,25 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
         return Tcl_NewStringObj("", 0);
     }
 
+    stride = (size_t) col->column.valuesz + 1;
+    data = col->column.valuep + stride * (size_t) rn;
+
+    /*
+     * Oracle cuts a JSON or VECTOR value that does not fit the buffer without any indicator, and
+     * a cut-off document or vector is not valid, so a value that fills the buffer is an error.
+     */
+    if ((col->column.typecode == SQLT_VEC || col->column.typecode == SQLT_JSON) &&
+        strlen(data) >= (size_t) col->column.valuesz) {
+        Tcl_SetObjResult(
+            interp,
+            Tcl_ObjPrintf(
+                "column %s: the %s is not shorter than %u bytes%s", (char *) col->column.name,
+                col->column.typecode == SQLT_VEC ? "vector" : "JSON document",
+                (unsigned) col->column.valuesz,
+                col->column.typecode == SQLT_JSON ? "; raise longsize with oraconfig" : ""));
+        return NULL;
+    }
+
     if (col->dty == SQLT_BLOB || col->dty == SQLT_CLOB) {
         Tcl_DString lobStr;
         Tcl_Obj *obj;
@@ -931,8 +950,6 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
         return obj;
     }
 
-    stride = (size_t) col->column.valuesz + 1;
-    data = col->column.valuep + stride * (size_t) rn;
     return Tcl_NewStringObj(data, -1);
 }
 
@@ -1095,6 +1112,20 @@ Oratcl_ColSizes(const OratclStms *StmPtr, OratclCols *col)
     case SQLT_BLOB: /* 113  */
         col->column.valuesz = sizeof(OCILobLocator *);
         col->dty = col->column.typecode;
+        break;
+    case SQLT_VEC: /* 127: the text of a vector; longsize if its length is not known */
+    {
+        ub4 want = col->column.textsize != 0 ? col->column.textsize : (ub4) StmPtr->longsize;
+
+        if (want > col->column.valuesz) {
+            col->column.valuesz = want;
+        }
+        break;
+    }
+    case SQLT_JSON: /* 119: the text of a document; no size is known, so longsize is the limit */
+        if ((ub4) StmPtr->longsize > col->column.valuesz) {
+            col->column.valuesz = (ub4) StmPtr->longsize;
+        }
         break;
     default:
         /* the size Oracle reports */
@@ -1270,8 +1301,9 @@ Oratcl_ColField(const OratclCols *col, int field)
         return Tcl_NewStringObj(Tcl_DStringValue(&col->column.typename),
                                 Tcl_DStringLength(&col->column.typename));
     case OPT_COLS_PREC:
-        return col->column.typecode == SQLT_NUM ? Tcl_NewIntObj(col->column.prec)
-                                                : Tcl_NewStringObj("", 0);
+        return col->column.typecode == SQLT_NUM || col->column.typecode == SQLT_VEC
+                   ? Tcl_NewIntObj(col->column.prec)
+                   : Tcl_NewStringObj("", 0);
     case OPT_COLS_SCALE:
         return col->column.typecode == SQLT_NUM ? Tcl_NewIntObj(col->column.scale)
                                                 : Tcl_NewStringObj("", 0);
@@ -1428,6 +1460,53 @@ Oratcl_Attributes(Tcl_Interp *interp, OCIError *errhp, OCIParam *parmh, OratclDe
         return rc;
     }
 
+    /* these types have no precision or scale; what Oracle answers for them means nothing */
+    column->textsize = 0;
+    if (column->typecode == SQLT_BOL || column->typecode == SQLT_VEC ||
+        column->typecode == SQLT_JSON) {
+        column->prec = 0;
+        column->scale = 0;
+    }
+    if (column->typecode == SQLT_VEC) {
+        /* the number of dimensions becomes the precision; the text form can be much longer
+         * than the 8200 bytes Oracle reports as the size, so ask for its real maximum */
+        ub4 dimension = 0;
+        ub4 maxstr = 0;
+        ub1 format = 0;
+
+        if (OCI_AttrGet((dvoid *) parmh, (ub4) OCI_DTYPE_PARAM, (dvoid *) &dimension, (ub4 *) 0,
+                        (ub4) OCI_ATTR_VECTOR_DIMENSION, (OCIError *) errhp) == OCI_SUCCESS) {
+            column->prec = (int) dimension;
+        }
+        if (OCI_AttrGet((dvoid *) parmh, (ub4) OCI_DTYPE_PARAM, (dvoid *) &maxstr, (ub4 *) 0,
+                        (ub4) OCI_ATTR_VECTOR_MAX_STRING_SIZE, (OCIError *) errhp) == OCI_SUCCESS) {
+            column->textsize = maxstr;
+        }
+        if (column->textsize == 0 &&
+            OCI_AttrGet((dvoid *) parmh, (ub4) OCI_DTYPE_PARAM, (dvoid *) &format, (ub4 *) 0,
+                        (ub4) OCI_ATTR_VECTOR_DATA_FORMAT, (OCIError *) errhp) == OCI_SUCCESS) {
+            /* the client does not say: the longest text of one element and its comma, times the
+             * number of elements, and the brackets (a binary vector holds 8 dimensions a byte) */
+            switch (format) {
+            case OCI_ATTR_VECTOR_FORMAT_FLOAT16:
+            case OCI_ATTR_VECTOR_FORMAT_FLOAT32:
+                column->textsize = dimension * 17 + 3;
+                break;
+            case OCI_ATTR_VECTOR_FORMAT_FLOAT64:
+                column->textsize = dimension * 25 + 3;
+                break;
+            case OCI_ATTR_VECTOR_FORMAT_INT8:
+                column->textsize = dimension * 5 + 3;
+                break;
+            case OCI_ATTR_VECTOR_FORMAT_BINARY:
+                column->textsize = (dimension / 8 + 1) * 4 + 3;
+                break;
+            default: /* a flexible vector: the number of dimensions can differ from row to row */
+                break;
+            }
+        }
+    }
+
     /* data type name */
     Tcl_DStringSetLength(&column->typename, 0);
     switch (column->typecode) {
@@ -1491,6 +1570,15 @@ Oratcl_Attributes(Tcl_Interp *interp, OCIError *errhp, OCIParam *parmh, OratclDe
         break;
     case SQLT_TIMESTAMP_LTZ:
         Tcl_DStringAppend(&column->typename, "TIMESTAMP WITH LOCAL TIME ZONE", -1);
+        break;
+    case SQLT_BOL: /* 252 */
+        Tcl_DStringAppend(&column->typename, "BOOLEAN", -1);
+        break;
+    case SQLT_VEC: /* 127 */
+        Tcl_DStringAppend(&column->typename, "VECTOR", -1);
+        break;
+    case SQLT_JSON: /* 119 */
+        Tcl_DStringAppend(&column->typename, "JSON", -1);
         break;
     case SQLT_NTY:
         /* named type - get the name */

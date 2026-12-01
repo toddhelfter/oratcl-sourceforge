@@ -88,6 +88,8 @@ Oratcl 5.0.2 has a few changes that an existing script could notice.
 
 **oraconfig utfmode and unicode are removed.** They are now an error like any unknown option, and oraconfig no longer lists them. utfmode converted values to and from the system encoding, which is wrong for a UTF-8 client, and unicode (deprecated since 5.0) bound and fetched UTF-16. Delete them from scripts and let the client character set be UTF-8: leave NLS_LANG unset, or use .AL32UTF8. If you must use a client character set that is not UTF-8, set NLS_LANG for it; Oratcl no longer converts, so it passes Tcl's UTF-8 bytes as they are, and only ASCII text is safe.
 
+**oradesc and oracols name the Oracle 23ai and 26ai column types.** A BOOLEAN, VECTOR or JSON column used to be reported as UNKNOWN, and a VECTOR or JSON column as 8200 bytes with a meaningless precision and scale. They are now named BOOLEAN, VECTOR and JSON, and the precision of a VECTOR is its number of dimensions (0 for a flexible vector) and the scale 0. They are fetched as text (a BOOLEAN as T or F, a VECTOR as `[1.5E+000,2.5E+000]`, a JSON column as its document). Before, a VECTOR whose text was longer than 8200 bytes, or a JSON document longer than that, came back cut off without any error; a VECTOR is now fetched whole (the buffer is sized from its dimensions and format), and a JSON document uses longsize (default 40960 bytes) and is an error that names longsize if it does not fit.
+
 **The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
 
 ## Upgrading to Oratcl 5.0.1
@@ -1190,7 +1192,7 @@ longpsiz e
 
 Sets or returns the amount of data (in characters) used in piecewise reads and writes to LONG types in the oralong command. Longpsize defaults to 50,000 characters and the maximum is 2,147,4.4,648 characters.
 
-longsize The maximum amount of LONG or LONG RAW data returned by orafetch for each column of that type. The default is 40960 bytes and the maximum is 214744647 bytes.
+longsize The maximum amount of LONG, LONG RAW or JSON data returned by orafetch for each column of that type. The default is 40960 bytes and the maximum is 214744647 bytes. A JSON document that does not fit is an error that names longsize (LONG and LONG RAW values are cut off).
 
 nullvalue Manage the NULL value substitution behavior. A value of "default" causes orafetch to substitute zeros for NULLs in numeric columns and null strings "{}" for NULLs in character columns. Any other value causes that value to be returned as a string for all NULLs. The default is "default".
 

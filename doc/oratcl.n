@@ -116,9 +116,10 @@ maximum will cause \fBOratcl\fR to raise a TCL error.  \fIName\fR may
 be one of the following:
 .RS .5i
 .IP \fIlongsize\fR 1i
-Sets or returns the maximum amount of LONG or LONG RAW data returned
+Sets or returns the maximum amount of LONG, LONG RAW or JSON data returned
 by \fBorafetch\fR.  The default is 40960 bytes and the maximum is 2147483647
-bytes.
+bytes.  A JSON document that does not fit is an error that names \fIlongsize\fR
+(LONG and LONG RAW values are cut off).
 .IP \fIbindsize\fR
 Sets or returns the size of the buffer used for storing bind variable values.
 This is used in \fBorabindexec\fR and \fBoraplexec\fR to allow the buffer to 
@@ -818,7 +819,10 @@ in the format {name size type precision scale nullok} for each column of
 the table.  \fBOradesc\fR will also describe the columns of a table referenced
 by a private or public synonym when given the name of a synonym as the \fItable-name\fR
 argument.  \fBOradesc\fR will describe an object in the connecting schema before
-describing a public synonym when the names are the same.
+describing a public synonym when the names are the same.  The type of a
+column is a name such as NUMBER, VARCHAR2 or TIMESTAMP; the Oracle 23ai and 26ai
+types are BOOLEAN, VECTOR (its precision is the number of dimensions, or 0 for a
+flexible vector) and JSON.  They are fetched as text.
 .sp
 .TP 
 .B oracommit \fIlogon\-handle\fR

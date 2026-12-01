@@ -380,8 +380,9 @@ in the `SYSTEM` tablespace (`ORA-43853`), so the test table needs `TABLESPACE US
 
 Features that need driver work:
 
-- [ ] Type names and sizes in `oradesc`/`oracols` for `BOOLEAN`, `VECTOR` and `JSON`
-  (`Oratcl_Attributes`), with tests
+- [x] Type names and sizes in `oradesc`/`oracols` for `BOOLEAN`, `VECTOR` and `JSON`
+  (`Oratcl_Attributes`), with tests — **done in 5.0.2**, and it also fixed a silent cut-off of a `VECTOR` or `JSON` value
+  longer than 8200 bytes (see the CHANGELOG)
 - [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
   natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
   `OSON`). Binding a vector from a Tcl list is the part that needs design
