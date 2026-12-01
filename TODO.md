@@ -265,30 +265,16 @@ Event Queues, and Oracle as a Redis server.
   skipped on a database older than 23 and, for the graph, without the `CREATE PROPERTY GRAPH` privilege; the `BOOLEAN`,
   `VECTOR` and `JSON` columns are in `tests/types26.test`. `GROUP BY` a column position is not accepted by 26ai Free
 
-## Story 23: Sanitizers and continuous integration
+## Story 23: Contribute fixes to Tcl? (a decision; not part of 5.0.2 or 5.1)
 
-Everything that checks Oratcl today is run by hand, against a live Oracle database on the
-maintainer's machine. These two items were moved here from the 5.0.1 code clean-up. Notes for
-whoever does them, from running the suite many times during it:
+The Oratcl side is done: the ThreadSanitizer runs of Story 20 (Tcl 9.0.3 and 9.1.0, with `Thread`), the thread tests, and
+the valgrind memcheck, AddressSanitizer and UBSan runs of the whole suite (all in the CHANGELOG, 5.0.2) found nothing in
+Oratcl's own code; every warning was in Tcl or in Oracle's client library. What is left is for the maintainer to decide
+whether to report or patch the Tcl findings below. None of it blocks a release. The cheapest first step is a comment on
+ticket 112af76b09 asking for a 9.0.x backport; the `UnloadLibrary` patch is the best first new ticket.
 
-- The live suite needs a database and credentials, which it reads only from the environment
-  (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`); `make test` exits non-zero on a failed test, a test
-  file that fails to load, or (since 5.0.1) a leftover `oratcl___tests` table that stops the run
-  (`tests/startup.tcl`). `tests/defs.tcl` sets `NLS_LANG` to `AMERICAN_AMERICA.AL32UTF8` when it is unset
-  (the UTF-8 client, see the CHANGELOG)
-- `make lint` needs no database, only `gcc`, `clang-format`, `clang-tidy` and `cppcheck`, so it can be a
-  separate, fast CI job
-- An ASan/UBSan build means compiling `generic/*.c` with `-fsanitize=address,undefined`; `tclsh` itself is
-  not instrumented, so it needs the sanitizer runtime preloaded. ThreadSanitizer cannot be run on the
-  maintainer's WSL2 kernel (Story 20, now closed; it ran on Oracle Linux instead), which is another reason to do this in CI
-
-- [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
-  lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
-- [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
-  full suite against an Oracle Free container, the same edition as the `FREE` database
-  used for 26AI validation, so tests no longer only run by hand
-- [ ] **Tcl upstream, from the ThreadSanitizer runs of Story 20 (5.0.2)** (Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to GitHub pull requests).
-  What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
+- [ ] **Decide whether to contribute to Tcl.** Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to
+  GitHub pull requests. What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
   - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
     11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
     9.0.x backport;
@@ -307,7 +293,7 @@ whoever does them, from running the suite many times during it:
 The next release. When it is cut, follow the [Release checklist](#release-checklist) at the end of this file. It
 carries three existing stories and two items of its own:
 
-- **Story 20** (thread safety for Tcl 9; done and removed from this file, see the CHANGELOG; its TAF items are Story 27 and its Tcl upstream notes are in Story 23)
+- **Story 20** (thread safety for Tcl 9; done and removed from this file, see the CHANGELOG; its TAF items are Story 27 and its Tcl upstream notes are Story 23)
 - **Story 21** (UTF-8 client character set by default; done and removed from this file, see the CHANGELOG)
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
@@ -338,8 +324,7 @@ once the scope is known (`orabindexec` is only deprecated here, so it does not c
      `sf_deploy.pub` from the machine
   4. run it once by hand (Actions, Website, Run workflow) and check `oratcl.sourceforge.net`; SourceForge may take a few
      minutes to start accepting a new key
-  - [x] decided together with Story 23: one workflow file per job in `.github/workflows/` (`website.yml` now; the CI
-    workflow will be `ci.yml`)
+  - [x] one workflow file per job in `.github/workflows/` (`website.yml` now; the CI workflow, Story 31, will be `ci.yml`)
 
 ## Story 26: Oratcl 5.1
 
@@ -452,6 +437,27 @@ work.
 - [x] Verified 2026-12-01 against a live database (26ai Free, client 23.26): Oracle sets `1406` for a `LONG` and a `LONG RAW`, a
   `LONG RAW` is fetched as hex, a value of exactly `longsize` characters fits; `orafetch-4.1` to `4.4` fail without the fix and
   pass with it, and the whole suite passes (304 tests, 302 passed, 2 skipped, 0 failed)
+
+## Story 31: Continuous integration on GitHub Actions (not tied to a release)
+
+Everything that checks Oratcl is still run by hand, against a live Oracle database on the maintainer's machine. The only
+workflow so far is `.github/workflows/website.yml` (Story 24); CI would be one more file, `.github/workflows/ci.yml`.
+(The AddressSanitizer, UBSan and valgrind run that this story used to hold was done by hand for 5.0.2, see the CHANGELOG;
+a CI job for it is optional.) Notes for whoever does it:
+
+- The live suite needs a database and credentials, which it reads only from the environment (`ORA_TEST_USER`,
+  `ORA_TEST_PW`, `ORA_TEST_SERVER`; use repository secrets); `make test` exits non-zero on a failed test, a test file that
+  fails to load, or (since 5.0.1) a leftover `oratcl___tests` table that stops the run (`tests/startup.tcl`).
+  `tests/defs.tcl` sets `NLS_LANG` to `AMERICAN_AMERICA.AL32UTF8` when it is unset (the UTF-8 client, see the CHANGELOG)
+- `make lint` needs no database, only `gcc`, `clang-format`, `clang-tidy` and `cppcheck`, so it can be a separate, fast job
+- the `gvenzl/oracle-free` container is enough for the live suite (see the Release checklist, step 3); `types26.test` needs
+  a `USERS` tablespace and a 23ai or later client, `taf.test` needs a RAC and is skipped
+- the sanitizer runs need Tcl built with `-DPURIFY` (valgrind) and the sanitizer runtimes preloaded, because `tclsh` is not
+  instrumented (the recipe is in the CHANGELOG entry)
+
+- [ ] Add CI: build against Tcl 9 and run `make lint` and the full suite against an Oracle Free container, so tests no
+  longer only run by hand
+- [ ] Optional: a scheduled job that repeats the valgrind or sanitizer run
 
 ## Release checklist
 
