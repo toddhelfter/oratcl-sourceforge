@@ -460,29 +460,17 @@ carries three existing stories and two items of its own:
 - **Story 21** (UTF-8 client character set by default)
 - **Story 22** (newer OCI calls and 26ai features); it has to come after Story 21, because the client character set
   changes how text lengths are counted
-- the two items below: retire `orabindexec`, and deploy the website from GitHub Actions
+- the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
 
 Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
 "Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
-once the scope is known (`orabindexec` is removed here, which is also a visible change).
+once the scope is known (`orabindexec` is only deprecated here, so it does not change behavior; its removal is Story 26, for 5.1).
 
-- [ ] **Retire `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
-  syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
-  Tcl libraries calls it (`generic/orabindexec.c` is a thin wrapper around `Oratcl_Bind` and `Oratcl_Exec`).
-  To do:
-  - remove `generic/orabindexec.c`, its entry in the command table (`generic/oratcl.c`), the declaration in
-    `generic/oratcl.h`, `configure.in`/`configure` (`TEA_ADD_SOURCES`), `LINT_FILES` in `Makefile.in`, and
-    `tests/orabindexec.test` (and its line in `tests/all.tcl`); keep the `orabind` + `oraexec` coverage, and check that
-    the 26ai "first execute of a new SELECT" note in `tests/orabindexec.test` is still covered somewhere (the
-    behavior is Oracle's, see CHANGELOG 5.0.1);
-  - remove it from the man page and its HTML copies, and from the Users Guide (the command reference, the `bindsize`,
-    `utfmode` and `longsize` option text that names it, the `oralob` example near the end and the history note can stay as
-    history), pointing at `orabind` + `oraexec` and `oraplexec` instead;
-  - this is a **behavior change**: record it in the CHANGELOG, the Users Guide "Upgrading to ..." section and the man
-    page (CLAUDE.md), with the replacement for each form (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2`
-    then `oraexec $s`; `-commit` becomes `oraexec $s -commit`);
-  - decide whether to deprecate first (a warning in 5.0.2, removal in 5.1) or to remove outright, and check the users
-    in `ADOPTERS.md` for use of the command before removing it
+- [x] **Deprecate `orabindexec`** (decided 2026-12-01: deprecate in 5.0.2, remove in 5.1; see Story 26). It is a
+  holdover from Oratcl 2.x, kept only as a stop gap between the old and the new syntax (`orabindexec $stm ?-commit?
+  :name value ...` is `orabind` followed by `oraexec`). 5.0.2 changes no behavior: the man page and its HTML copies, the
+  Users Guide (the command reference and "Upgrading to Oratcl 5.0.2") and the README command table say it is
+  deprecated and give the replacement for each form.
 - [ ] **Deploy the website from GitHub Actions** (this is what remained of the old Story 16: the site is published by
   hand with `doc/web/deploy.sh <user>`, which prompts for a SourceForge password). Add a workflow that uploads
   `doc/web/` (and the Users Guide PDF) when a release is published or `doc/web/` changes on `main`, alongside the
@@ -491,6 +479,28 @@ once the scope is known (`orabindexec` is removed here, which is also a visible 
   repository. The workflow should also run `doc/guide2pdf.py` so the PDF on the site matches the release, and should
   mind the CDN cache (the old PDF stayed in the cache for up to a day, `max-age=86400`). A first workflow in `.github/`
   is also what Story 23 (CI) needs, so decide the layout together
+
+## Story 26: Oratcl 5.1
+
+The release after 5.0.2. It removes what 5.0.2 deprecated; add to it as more is deprecated. Follow the
+[Release checklist](#release-checklist).
+
+- [ ] **Remove `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
+  syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
+  Tcl libraries calls it (`generic/orabindexec.c` is a thin wrapper around `Oratcl_Bind` and `Oratcl_Exec`).
+  To do:
+  - remove `generic/orabindexec.c`, its entry in the command table (`generic/oratcl.c`), the declaration in
+    `generic/oratcl.h`, `configure.in`/`configure` (`TEA_ADD_SOURCES`), `LINT_FILES` in `Makefile.in`, and
+    `tests/orabindexec.test` (and its line in `tests/all.tcl`), and the calls in `tests/oralong.test` and `tests/i18n.test`; keep the `orabind` + `oraexec` coverage, and check that
+    the 26ai "first execute of a new SELECT" note in `tests/orabindexec.test` is still covered somewhere (the
+    behavior is Oracle's, see CHANGELOG 5.0.1);
+  - remove it from the man page and its HTML copies, and from the Users Guide (the command reference, the `bindsize`,
+    `longsize` option text that names it, the `oralob` example near the end and the history note can stay as
+    history), pointing at `orabind` + `oraexec` and `oraplexec` instead;
+  - this is a **behavior change**: record it in the CHANGELOG, the Users Guide "Upgrading to ..." section and the man
+    page (CLAUDE.md), with the replacement for each form (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2`
+    then `oraexec $s`; `-commit` becomes `oraexec $s -commit`);
+  - check the users in `ADOPTERS.md`, and any bug reports since 5.0.2, for use of the command before removing it
 
 ## Release checklist
 

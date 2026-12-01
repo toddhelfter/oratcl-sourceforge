@@ -429,6 +429,11 @@
 
 
      <B>orabindexec</B> <I>statement</I>-<I>handle</I> ?-<I>commit</I>? ?:<I>varname</I> <I>value</I> ...?
+          <B>Deprecated in Oratcl 5.0.2; it will be removed in Oratcl 5.1.</B>
+          It is only <B>orabind</B> followed by <B>oraexec</B>: <B>orabindexec $sth :a 1 :b 2</B>
+          becomes <B>orabind $sth :a 1 :b 2</B> and then <B>oraexec $sth</B>, and
+          -<I>commit</I> becomes <B>oraexec $sth -commit</B>.
+
           Execute a previously parsed SQL  statement,  optionally
           binding  values to SQL variables. <I>Statement</I>-<I>handle</I> must
           be a valid handle previously opened with  <B>oraopen</B>.   An
