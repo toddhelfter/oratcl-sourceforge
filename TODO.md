@@ -500,6 +500,8 @@ release is the source tarball. The point is a second Linux architecture: alignme
 needed on the Pi: use the Oracle VM over the network.
 
 Needs a 64-bit OS on the Pi (64-bit Raspberry Pi OS or Ubuntu); Oracle ships no Instant Client for 32-bit ARM.
+The Pi 4 here (8 GB) has a 64-bit kernel but a 32-bit userland (Raspbian 11, armhf, GCC 10.2, glibc 2.31), so it
+must be reflashed with a 64-bit OS first (a 64-bit `debootstrap` chroot would also work without a reflash).
 
 1. Install the build tools and Tcl: `sudo apt install build-essential unzip libaio1` (the package is `libaio1t64`
    on Debian 13 and Ubuntu 24.04). Tcl 9.1 needs building from source (the distribution's Tcl is 8.6):
