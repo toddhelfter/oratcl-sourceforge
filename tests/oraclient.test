@@ -109,8 +109,9 @@ namespace eval ::tcl::test::oraclient {
 	-result {oraclient: suppresserrorurl: expected boolean value but got "maybe"}
     }
 
+    # (setting it true needs a client that has the attribute, the one that appends "Help:" lines)
     test oraclient-2.1 {oraclient suppresserrorurl: get and set round trip} {
-	-constraints testoraclient
+	-constraints {testoraclient helpurl}
 	-body {
 	    set res [list [oraclient suppresserrorurl]]
 	    oraclient suppresserrorurl 1

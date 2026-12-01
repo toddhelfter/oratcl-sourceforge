@@ -6,7 +6,9 @@
 # exercise the column types that Oracle 23ai/26ai added: BOOLEAN, VECTOR and JSON
 #
 # The tests need a database that has these types, and a tablespace named USERS (a VECTOR column
-# cannot live in the SYSTEM tablespace); without them they are skipped.
+# cannot live in the SYSTEM tablespace), and an Oracle client of 23ai or later: an older client
+# (19c, say) describes a VECTOR as a CLOB and fetches a BOOLEAN as 1 or 0. Without them the
+# tests are skipped.
 #
 
 if {[catch {package require tcltest 2}]} {
@@ -72,7 +74,9 @@ namespace eval ::tcl::test::types26 {
     }
 
     setupTable
-    testConstraint types26 $have
+    # the major version of the Oracle client library, 0 if it is not known
+    set clientMajor [lindex [split [expr {[catch {orainfo client} v] ? "0" : $v}] .] 0]
+    testConstraint types26 [expr {$have && $clientMajor >= 23}]
 
     test types26-1.0 {oradesc names BOOLEAN, VECTOR and JSON, with no made-up precision or scale} {
 	-constraints types26
