@@ -288,10 +288,10 @@ namespace eval ::tcl::test::oraplexec {
 			catch {
 				oraplexec $stm $pls :my_result {}
 			}
+			# a 23c or later client appends a "Help: <url>" line; an older one does not
 			string equal \
-				[oramsg $stm error] \
-				[format "%s\n%s\n%s\n%s" \
-					{ORA-06550: line 1, column 48:} \
+				[lrange [split [oramsg $stm error] \n] 0 3] \
+				[list {ORA-06550: line 1, column 48:} \
 					{PLS-00382: expression is of wrong type} \
 					{ORA-06550: line 1, column 34:} \
 					{PL/SQL: Statement ignored}]
@@ -300,7 +300,7 @@ namespace eval ::tcl::test::oraplexec {
 			oraclose $stm
 			oralogoff $lda
 		}
-		-result {0}
+		-result {1}
 		-returnCodes {0}
 	}
 
