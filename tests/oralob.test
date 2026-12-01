@@ -25,7 +25,7 @@ namespace eval ::tcl::test::oralob {
 	oraconfig $lob_stm lobpsize 32500
 
 	set lob_sql(query_nls_characterset) {
-		SELECT value$ FROM sys.props$ WHERE name = 'NLS_CHARACTERSET'
+		SELECT value FROM nls_database_parameters WHERE parameter = 'NLS_CHARACTERSET'
 	}
 
 	set lob_sql(create_lob_table) {
