@@ -2,7 +2,7 @@
 
 **Current test status** (Oratcl 5.0.2, in progress; 300 tests, against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 298 passed, 2 skipped, 0 failed; Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
-## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset)
+## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset) — deferred to 5.1 (Story 26)
 
 `oralob` (original) wraps `DBMS_LOB` PL/SQL procedures via `oraplexec`, and `oralob2`
 (added in 5.0) reads LOBs directly via `OCILobRead2` — but both are still separate,
@@ -138,7 +138,7 @@ and substantially overlaps with two of our open stories:
   when enabled, `orafetch` returns raw LOB data instead of LOB handles, transparently.
   Worth studying this design (and its `oralob size|read|write|trim|close` fallback API for
   when `inlineLobs` is off) as a reference before designing our own approach.
-- **Solves a mature form of Story 20's thread-safety goal**: one global ODPI context per
+- **Solves a mature form of the thread-safety goal** (done in Oratcl 5.0.2, see the CHANGELOG): one global ODPI context per
   process, per-interpreter isolated handle registries, cross-interpreter connection
   "adoption" (sharing a physical `dpiConn*` via refcounted shared records + a per-connection
   operation gate that serializes all access), a persistent async worker thread pool with
@@ -147,7 +147,7 @@ and substantially overlaps with two of our open stories:
 
 - [ ] Review the full `doc/oratcl.html`/`oratcl.n` reference and source at
   `bagnongithub/oratcl` in depth, particularly the per-connection "gate" and connection
-  adoption mechanism, as prior art for Story 20
+  adoption mechanism, as prior art for threading
 - [ ] Review the `inlineLobs` implementation as prior art for Story 8
 - [ ] Note the architectural difference: this reimplementation drops raw OCI entirely in
   favor of ODPI-C (Oracle's own open-source driver layer, also used under the hood by
@@ -159,151 +159,22 @@ and substantially overlaps with two of our open stories:
   known *user* of our codebase, so it may deserve its own section rather than living in
   ADOPTERS.md)
 
-## Story 14: Recover content gaps between historical Users Guide drafts and the current living doc
+## Story 14: Users Guide gaps left from the 2017 drafts
 
-While reviewing old drafts of the Users Guide kept for reference in a local, untracked
-`Scratch/` folder (`.gitignore`d, not in the repo), found that two 2017 drafts — "Revision
-2" and "Revision 3" (`OraTcl User's Guide and Reference 2-0.doc.pdf` / `3-0.doc.pdf`,
-subtitled "Updated for OraTcl Version 4.6") — reorganized and extended the book beyond
-"Revision 8" (2009–2012), which is the version [doc/Oratcl_Users_Guide_and_Reference.md](doc/Oratcl_Users_Guide_and_Reference.md)
-was actually converted from. Since the current doc's lineage skips straight from Revision
-8 to this Markdown conversion, none of Revision 2/3's additions ever made it in. Note:
-the source PDFs themselves only exist locally in `Scratch/` right now (gitignored,
-temporary) — they'd need to be re-located or re-extracted (`pdftotext -layout`) before
-acting on any of this.
+Reviewed 2026-12-01. This story came from two 2017 drafts ("Revision 2" and "Revision 3", for Oratcl 4.6) that were
+kept in a local `Scratch/` folder; that folder and the PDFs are gone, so nothing is left to recover from them, and two
+of the four original items are no longer worth doing (a "What's New" section is covered by the CHANGELOG and the
+"Upgrading to ..." sections of the guide, and the "Tom's / Todd's recollections" subheadings are cosmetic). Two items
+are still worth doing, as plain documentation work for any release:
 
-- [ ] **Oratcl Compatibility Matrix** — Revision 3 added a "Chapter 22 - Oratcl
-  Compatibility Matrix" with a real (if sparsely-filled-in) table cross-referencing Oratcl
-  versions (1.0 through 4.4) against Tcl versions (7.4–8.5) and Oracle versions (6 through
-  11g), plus Y/N compatibility flags for some rows. Never present in Revision 8 or the
-  current doc. Worth recreating as a maintained table extended through 5.0/Tcl 9/Oracle
-  23c rather than resurrecting the old partial data verbatim
-- [ ] **Consolidated "Environment Variables that influence OraTcl" reference section** —
-  both Revision 2 and 3 planned a dedicated chapter documenting `ORACLE_SID`,
-  `ORACLE_HOME`, and `ORACLE_LIBRARY` in one place (each got its own one-line stub
-  definition, never fully fleshed out). The current doc still only explains these
-  contextually, scattered across the Solaris/macOS/Windows platform-specific sections —
-  consider adding a single consolidated reference section instead/in addition
-- [ ] **"What's New" section** — both 2017 revisions reserved a "What's New" section right
-  after the Preface/Acknowledgments, intended as release-note-style summary of changes,
-  but it was left completely blank in both drafts and never written. Decide whether the
-  living doc should finally add one (could mirror/link `CHANGELOG.md` rather than
-  duplicating it). Partly addressed for 5.0.1: the guide now has an "Upgrading to Oratcl
-  5.0.1" section (after the Release History) covering the behavior changes that can affect
-  existing scripts; a general "What's New" for features is still open
-- [ ] Minor/cosmetic, lower priority: Revision 3 split the "Extending TCL" chapter's
-  history narrative into explicitly named "Tom Poindexter's recollections" / "Todd
-  Helfter's recollections" subheadings — the current doc has the same recollection text
-  but without those subheadings; consider adopting for readability
-
-## Story 20: Thread safety for Tcl 9 (high priority; 5.0.2)
-
-Tcl 9 is always threaded, and Oratcl already requires it (`Tcl_InitStubs(interp, "9.0", 0)`
-in `Oratcl_Init`), so every Oratcl user is now one `package require Thread` away from running
-it on several threads. Thread safety should be treated as a correctness requirement, not an
-option. Raised while reviewing `oralogon.c` for 5.0.1.
-
-**Sequencing:** the style conversion of every `generic/*.c` file is finished (5.0.1), so the
-thread-safety changes land in files that are already formatted and lint-clean, and stay small
-and reviewable. This work is part of 5.0.2 (Story 24).
-
-**What was checked (2026-11-29):**
-- Build configuration is fine: `configure.in` calls `TEA_ENABLE_THREADS` (default on) and the
-  generated Makefile defines `-DTCL_THREADS=1 -DUSE_THREAD_ALLOC=1 -D_REENTRANT=1 -D_THREAD_SAFE=1`.
-- Per-interpreter state is correct: `OratclState` is the command `clientData`, so each
-  interpreter (and so each thread) has its own logon and statement handle tables. Handles are
-  therefore not shareable between threads.
-- A `Thread`-package stress test (each thread: load package, `oralogon`, `orasql`/`orafetch`,
-  a failing parse, `orainfo server`, `oralogoff`) passed with 1, 2 and 4 threads against
-  Oracle 26AI (`FREE`), with correct results. With 8 simultaneous threads every logon failed
-  with `ORA-12516`: the Free listener refusing a connection burst, not an Oratcl fault, so
-  keep the test at 4 threads or fewer.
-- The object files show only two mutable file-scope buffers besides the `OCI_*`
-  function-pointer table (`nm *.o`).
-
-**Done (in 5.0.2, see CHANGELOG):**
-
-- [x] 1. `OCI_THREADED` is always set in `oralogon.c`; `--disable-threads` (still accepted by
-  `TEA_ENABLE_THREADS` in `configure.in`) now changes nothing for Oratcl, since `TCL_THREADS` is no longer used
-- [x] 2. The `static` array DML error buffer in `oraexec.c` is local
-- [x] 3. The client library and the `OCI_*` table load once per process under a mutex (`Oratcl_LoadClient`);
-  a failed load is not remembered, a successful one is never unloaded
-- [x] 4. `tests/threads.test`: 32 threads load the package at once, and 16 (up to 100 tried; `ORA_TEST_THREADS`)
-  run logon, bind and fetch, failed parse, array DML error and `orainfo`, each checking its own results. The
-  `ORA-12516` limit seen in the first review was a connection burst, so a refused logon is retried
-- [x] Threading rules documented in the Users Guide ("Multithreading") and the man page
-- [x] Race check with **Helgrind** (valgrind 3.18): the old code races on every `OCI_*` function-pointer entry
-  when threads load the package together; the new code reports none. What remains is in Tcl itself (the stub
-  pointers each extension writes, allocator internals) and in Oracle's client library, neither of which is Oratcl's.
-  ThreadSanitizer itself could not run here: GCC 11's `libtsan` aborts on this WSL2 kernel ("unexpected memory
-  mapping"; it needs `vm.mmap_rnd_bits=28` or a newer compiler)
-
-**Still open:**
-
-- [x] The TAF failover callback (`callback_fn` in `generic/oralogon.c`) evaluates a Tcl script in `LogPtr->interp`
-  from inside an OCI call, which is only safe on the interpreter's own thread. **Verified (2026-11-29, live FREE):**
-  a worker thread logged on with `-failovercallback` and a connect descriptor with
-  `(FAILOVER_MODE=(TYPE=SELECT)(METHOD=BASIC)(RETRIES=10)(DELAY=1))` (the server then shows `SELECT BASIC NO` in
-  `v$session.failover_type/method/failed_over`), fetched part of a 500,000-row query, and the main thread ran
-  `alter system disconnect session 'sid,serial#' immediate`. The callback was called for `OCI_FO_BEGIN` (8) and
-  `OCI_FO_ABORT` (2), and `thread::id` in it equalled the worker's own thread, not the main thread, so no hand-off is
-  needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
-  `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
-  first, and a result set bigger than the client's prefetch so the next fetch has to call the server
-- [ ] **TAF retry (low priority, legacy).** The callback's result is passed back for `OCI_FO_ERROR`
-  (`OCI_FO_RETRY`, 25410, retries) and `::oratcl::codes` has the `OCI_FO_*` constants, but nothing has verified a
-  completed failover: there is no RAC database here, and on the single-instance Free database the failover begins and
-  aborts (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, `ORA-03113`), for a reason not found. TAF only saves a single session and
-  read-only queries (an update in a transaction is rolled back, and a SESSION failover loses the running statement),
-  and the current RAC practice is FAN/ONS with a connection pool (Fast Connection Failover) plus application services,
-  which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
-  `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
-  `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
-- [x] `oraclient.c` read `NLS_LANG` with `getenv`, which can race with another thread changing the process environment
-  through `::env` (Tcl does not lock the C environment for readers). It now reads the interpreter's `::env`, as
-  the getter already did. The one remaining difference: a change another thread made after this interpreter
-  was created is not seen, which only matters for a program that edits `NLS_LANG` from several threads
-- [x] **ThreadSanitizer run (2026-11-29)** on Oracle Linux 8.10 (kernel 5.4, Tcl 9.0.3 with `Thread` 3.0.4, local Oracle
-  26ai Free) with GCC 14 from `gcc-toolset-14`; only Oratcl was built with `-fsanitize=thread` (`-g -O1`), `tclsh` was run
-  with `LD_PRELOAD=/lib64/libtsan.so.2` (the toolset's `libtsan.so` is a linker script and cannot be preloaded; Tcl and
-  Oracle's library are not instrumented). Eight threads loading the package at the same time: **5.0.1 reports 40 data races, all
-  in `Oratcl_LoadSymbols` (`generic/oratcl.c` lines 357 to 376), one per `OCI_*` table entry; 5.0.2 reports none in
-  `generic/`.** The one warning left is Tcl's own lazy mutex setup in `Tcl_MutexLock`. `tests/threads.test` (logon, bind
-  and fetch, failed parse, array DML error, `orainfo`) passed under TSAN with 4 and with 8 threads, with no report in
-  `generic/` (none at 4 threads; the same `Tcl_MutexLock` warning at 8). Still not done: the full suite under TSAN,
-  and a build of Tcl and `Thread` with `-fsanitize=thread` to remove the Tcl noise
-  **Second TSAN run (2026-11-29, same VM, Tcl 9.0.3 and its `Thread` 3.0.4 built with `-fsanitize=thread` in
-  `~/tsan-tcl`, Oratcl rebuilt on it):** the 8-thread load race gave 64 warnings and `threads.test` (4 threads) 253,
-  and **none is a race on Oratcl's own data**. Most are Tcl's own recursive-mutex owner check (`PMutexLock`,
-  `tclUnixThrd.c`) and the threaded allocator's deliberate dirty read (`GetBlocks`, `tclThreadAlloc.c`); Oratcl
-  functions show up in the stacks only because they call Tcl (`Oralob_Init`, `Oralong_Init` and `Oratcl_Init` creating
-  commands, `Oratcl_OpenClient` reading `::env`). The one write to memory inside the Oratcl library is
-  `tclStubsPtr`, which `Tcl_InitStubs` sets in every thread that loads an extension (all threads write the same
-  value; every extension has this, and it is the stubs library's, not ours). **The first attempt at the full suite
-  under TSAN was killed** by the kernel (2.3 GB resident) on the 3.6 GB VM, whose Oracle Free processes take about
-  1.2 GB. **With the VM at 16 GB it ran to the end:** 290 tests, 288 passed, 2 skipped (the TAF tests), 0 failed, in
-  about a minute, with 4 threads in `threads.test`. TSAN gave 262 warnings, every one located in Tcl's own sources
-  (`tclUnixThrd.c` 220, `tclThreadAlloc.c` 36, `tclStubLib.c` 3, `tclLoad.c`, `tclExecute.c`), none in Oratcl's.
-  That closes the TSAN item for 5.0.2; rerun it after changes to locking or to the load code
-  **Tcl 9.1.0 (built with TSAN the same way, with Thread 3.0.7):** the same picture. The load race gives 68 warnings and the
-  full suite 242 (288 passed, 2 skipped, 0 failed; exit code 66 is TSAN's, not a test failure), all in Tcl or `Thread`,
-  at the same locations as 9.0.3 (`PMutexLock` `tclUnixThrd.c:101/107`, `GetBlocks`/`PutBlocks` in `tclThreadAlloc.c`,
-  `Tcl_InitStubs`, `UnloadLibrary`, `TclDeleteExecEnv`, `Tcl_MutexLock`), none new. Tcl 9.1 keeps its script library in
-  zipfs, so `TCL_LIBRARY` must stay unset for a TSAN-built tclsh.
-- [ ] **Tcl upstream** (Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to GitHub pull requests).
-  What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
-  - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
-    11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
-    9.0.x backport;
-  - `UnloadLibrary` (`generic/tclLoad.c`, 9.1.0 line 931) copies both reference counts into locals under `libraryMutex` and
-    then tests the fields without the lock; testing the locals is a one-line fix, patch in the session files
-    (`tcl-tclLoad-unload-refcount.patch`, against 9.1.0), a good first ticket;
-  - the unlocked read of `PMutex.thread` in `PMutexLock` (`unix/tclUnixThrd.c:101`) is logically safe but a data race by the
-    C standard (`volatile` is not atomic); a relaxed atomic access would fix it, but `pthread_t` is a pointer on macOS
-    and an integer on Linux, so it needs care;
-  - left alone as deliberate or idempotent: the dirty read of `numFree` in `GetBlocks` (documented in a comment) and the
-    store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
-    atomic macros)
+- [ ] **Environment variables reference.** The guide explains `ORACLE_HOME`, `ORACLE_LIBRARY` and `NLS_LANG` only in
+  the platform sections (Windows, macOS, Solaris). One consolidated section should list every variable Oratcl reads:
+  `ORACLE_HOME`, `ORACLE_LIBRARY`, `ORACLE_SID`, `NLS_LANG` (the UTF-8 default of 5.0.2), `ORA_SUPPRESS_ERROR_URL`
+  (`oraclient`), and the ones the test suite reads (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`,
+  `ORA_TEST_THREADS`, `ORA_TEST_TAF_CONNECT`)
+- [ ] **A tested-with table** (replaces the "Compatibility Matrix" idea): Oratcl version against Tcl version, Oracle
+  client version and operating system, filled from the CHANGELOG results (5.0.1 and 5.0.2 on Linux x86-64 and arm64,
+  Oracle Linux, macOS Intel and Apple Silicon, Windows) rather than from the old, sparsely filled 2017 table
 
 ## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2)
 
@@ -343,7 +214,7 @@ the 23.26 SDK):
   instead of a separate `OCIServerVersion` call
 - [ ] Session pools (`OCISessionPoolCreate`) instead of one `OCIServerAttach` +
   `OCISessionBegin` per logon: a different kind of change (it affects `oralogon`,
-  `oralogoff`, and Story 20's threading rules), so decide whether it belongs here
+  `oralogoff`, and the threading rules in the Users Guide), so decide whether it belongs here
 - [ ] For every call adopted: keep the older call as a fallback while a client older than the
   call is supported (`orainfo release` does this: `OCIServerRelease2` is used when the
   symbol loads, `OCIServerRelease` otherwise), add a test, and add a CHANGELOG entry
@@ -429,20 +300,34 @@ whoever does them, from running the suite many times during it:
   separate, fast CI job
 - An ASan/UBSan build means compiling `generic/*.c` with `-fsanitize=address,undefined`; `tclsh` itself is
   not instrumented, so it needs the sanitizer runtime preloaded. ThreadSanitizer cannot be run on the
-  maintainer's WSL2 kernel (Story 20), which is another reason to do this in CI
+  maintainer's WSL2 kernel (Story 20, now closed; it ran on Oracle Linux instead), which is another reason to do this in CI
 
 - [ ] Run the live-database suite under AddressSanitizer/UBSan (and/or valgrind) to catch
   lifetime bugs like the `nullvalue` refcount problem fixed in `oraconfig.c`
 - [ ] Add CI (GitHub Actions; there is no `.github/` yet): build against Tcl 9 and run the
   full suite against an Oracle Free container, the same edition as the `FREE` database
   used for 26AI validation, so tests no longer only run by hand
+- [ ] **Tcl upstream, from the ThreadSanitizer runs of Story 20 (5.0.2)** (Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to GitHub pull requests).
+  What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
+  - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
+    11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
+    9.0.x backport;
+  - `UnloadLibrary` (`generic/tclLoad.c`, 9.1.0 line 931) copies both reference counts into locals under `libraryMutex` and
+    then tests the fields without the lock; testing the locals is a one-line fix, patch in the session files
+    (`tcl-tclLoad-unload-refcount.patch`, against 9.1.0), a good first ticket;
+  - the unlocked read of `PMutex.thread` in `PMutexLock` (`unix/tclUnixThrd.c:101`) is logically safe but a data race by the
+    C standard (`volatile` is not atomic); a relaxed atomic access would fix it, but `pthread_t` is a pointer on macOS
+    and an integer on Linux, so it needs care;
+  - left alone as deliberate or idempotent: the dirty read of `numFree` in `GetBlocks` (documented in a comment) and the
+    store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
+    atomic macros)
 
 ## Story 24: Oratcl 5.0.2
 
 The next release. When it is cut, follow the [Release checklist](#release-checklist) at the end of this file. It
 carries three existing stories and two items of its own:
 
-- **Story 20** (thread safety for Tcl 9)
+- **Story 20** (thread safety for Tcl 9; done and removed from this file, see the CHANGELOG; its TAF items are Story 27 and its Tcl upstream notes are in Story 23)
 - **Story 21** (UTF-8 client character set by default; done and removed from this file, see the CHANGELOG)
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
@@ -470,7 +355,13 @@ once the scope is known (`orabindexec` is only deprecated here, so it does not c
 
 The release after 5.0.2. It removes what 5.0.2 deprecated, and carries what was deferred from 5.0.2; add to it as
 more is deprecated or deferred. Follow the
-[Release checklist](#release-checklist).
+[Release checklist](#release-checklist). It carries:
+
+- **Story 8** (seamless/inline LOB handling), deferred from 5.0.2 on 2026-12-01; **Story 11** (learning from
+  bagnongithub/oratcl) is its prior-art review and goes with it, and the `DBMS_LOB`/`OCILobWrite2` rows of Story 22's
+  survey table are the write path it would use
+- **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
+- the items below
 
 - [ ] **Remove `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
   syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
@@ -496,6 +387,31 @@ more is deprecated or deferred. Follow the
   - a test with `NLS_LANG` set to a Latin character set against a database in a Latin character set needs such a
     database (the databases here are AL32UTF8, so byte-versus-character sizing across character sets was only checked
     for `varchar2(10 char)` in UTF-8)
+
+## Story 27: TAF failover (legacy, low priority)
+
+Moved out of Story 20 (thread safety, done in 5.0.2; see the CHANGELOG). Transparent Application Failover is a legacy
+feature, and none of this can be verified without a RAC database.
+
+- [x] The TAF failover callback (`callback_fn` in `generic/oralogon.c`) evaluates a Tcl script in `LogPtr->interp`
+  from inside an OCI call, which is only safe on the interpreter's own thread. **Verified (2026-11-29, live FREE):**
+  a worker thread logged on with `-failovercallback` and a connect descriptor with
+  `(FAILOVER_MODE=(TYPE=SELECT)(METHOD=BASIC)(RETRIES=10)(DELAY=1))` (the server then shows `SELECT BASIC NO` in
+  `v$session.failover_type/method/failed_over`), fetched part of a 500,000-row query, and the main thread ran
+  `alter system disconnect session 'sid,serial#' immediate`. The callback was called for `OCI_FO_BEGIN` (8) and
+  `OCI_FO_ABORT` (2), and `thread::id` in it equalled the worker's own thread, not the main thread, so no hand-off is
+  needed. How to repeat it: that descriptor (it must be spelled out in the connect string, it cannot come from a
+  `tnsnames.ora` alias that lacks `FAILOVER_MODE`), a second session with `ALTER SYSTEM` privilege to kill the
+  first, and a result set bigger than the client's prefetch so the next fetch has to call the server
+- [ ] **TAF retry (low priority, legacy).** The callback's result is passed back for `OCI_FO_ERROR`
+  (`OCI_FO_RETRY`, 25410, retries) and `::oratcl::codes` has the `OCI_FO_*` constants, but nothing has verified a
+  completed failover: there is no RAC database here, and on the single-instance Free database the failover begins and
+  aborts (`OCI_FO_BEGIN`, `OCI_FO_ABORT`, `ORA-03113`), for a reason not found. TAF only saves a single session and
+  read-only queries (an update in a transaction is rolled back, and a SESSION failover loses the running statement),
+  and the current RAC practice is FAN/ONS with a connection pool (Fast Connection Failover) plus application services,
+  which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
+  `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
+  `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
 
 ## Release checklist
 
