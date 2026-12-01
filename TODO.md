@@ -28,16 +28,9 @@ continuing to add parallel LOB commands.
 - [ ] This is a research/design story before implementation — scope out a concrete plan
   once the above is understood
 
-**Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`; they
-all depend on what becomes of the PL/SQL-wrapper commands and on fetching LONG and LOB values inline (the unrelated ones are Stories 28 and 29):
-
-- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
-  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
-  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
-  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
-  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
-  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
-  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
+**Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`).
+The unrelated ones were split out: Story 28 (`oralob2 -table`/`-column`), Story 29 (`Oratcl::utils`) and Story 30
+(`LONG` truncation, a bug).
 
 ## Story 13: Decide the fate of legacy Unix platform support (HP-UX, Solaris/SPARC, AIX)
 
@@ -316,6 +309,7 @@ carries three existing stories and two items of its own:
 - **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
   changes how text lengths are counted
 - the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
+- **Story 30** (`LONG` truncation, a bug) is a candidate: decide whether it goes into 5.0.2
 
 Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
 "Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
@@ -418,6 +412,31 @@ Split out of Story 8, where it did not belong. Optional: nothing has gone wrong 
   out, but error tracebacks lose file and line numbers and the frozen copy must be kept in sync), or **rewrite it in C**
   with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
   so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
+
+## Story 30: `orafetch` silently truncates LONG and LONG RAW (a bug; candidate for 5.0.2)
+
+Split out of Story 8 on 2026-12-01: it is a bug, and the same kind Story 22 fixed for `VECTOR` and `JSON` in 5.0.2 (a value
+that fills the buffer was cut off without a word), so it should be considered for 5.0.2 and not wait for the inline LOB
+work.
+
+- [ ] **`orafetch` truncates `LONG` and `LONG RAW` to `longsize` without saying so** (default 40960 bytes): found while
+  answering whether LONG can be handled inline. It already can -- `orafetch` returns a LONG column like any other column, up
+  to `longsize`, and the manual documents `longsize` as the maximum returned -- but a 100,000-character LONG came back as
+  exactly 40,960 characters with no error or warning, so a caller cannot tell a cut value from a complete one. Keep the cap
+  but report it (for example in `oramsg`), or fetch it piecewise (`OCI_DYNAMIC_FETCH`, as `Oratcl_LongRead` does in
+  `generic/oralong.c`) so there is no limit. The piecewise *write* (`OCI_DATA_AT_EXEC` plus `OCIStmtSetPieceInfo`, as in
+  `Oratcl_LongWrite`) is the part that would let `oralong` be replaced by plain `orabind`/`orafetch` (Story 8)
+- [ ] **A possible fix for 5.0.2, the same as `JSON` and `VECTOR`:** `Oratcl_ColAlloc` already allocates a return-code array
+  for every column (`col->rcodep`, passed to `OCIDefineByPos`), and OCI documents the column code `1406` ("fetched column
+  value was truncated") for a value that does not fit (**not yet checked for a `LONG` on a live database**; if the code is
+  not set, compare the returned length with `longsize`, as `JSON` does). Test it in `Oratcl_ColValue` and raise an error that names the column
+  and says to raise `longsize` with `oraconfig`, as `JSON` and `VECTOR` do (`column DOC: the JSON document is not shorter
+  than 10000 bytes; raise longsize with oraconfig`). That is a **behavior change** (a script that got a cut-off value
+  silently now gets an error), so record it in the CHANGELOG, the Users Guide "Upgrading to Oratcl 5.0.2" section and the
+  man page (CLAUDE.md). It needs a test against a `LONG` and a `LONG RAW` longer than `longsize`, and a check that
+  `orafetch` with `fetchrows` greater than 1 reports the right column. The unlimited alternative (fetch piecewise, as
+  `Oratcl_LongRead` does) is a larger change and stays in Story 8
+- [ ] Decide between the error (above), a quiet cap that `oramsg` can report, or the unlimited piecewise fetch
 
 ## Release checklist
 
