@@ -62,9 +62,14 @@ oralogoff $lda
 | `oracommit` / `oraroll` / `oraautocom` | Transaction control |
 | `orabreak` | Cancel a long-running operation |
 | `oraconfig` | Get/set per-handle configuration |
+| `oraclient` | Get/set process-wide Oracle client settings (`suppresserrorurl`, `nls_lang`) |
 | `orainfo` | Logon/statement handle introspection |
 | `oramsg` | Last Oracle error message/code |
-| `::oratcl::longread` / `::oratcl::longwrite` | Read/write `LONG` columns |
+| `oralob2` | Read a CLOB or BLOB with native OCI calls |
+| `oralob` | Read/write LOBs (a Tcl procedure over the PL/SQL `DBMS_LOB` package) |
+| `oralong` | Read/write `LONG` columns (a Tcl procedure over `::oratcl::longread` / `::oratcl::longwrite`) |
+| `::oratcl::longread` / `::oratcl::longwrite` | Read/write `LONG` columns (the commands `oralong` uses) |
+| `oraldalist` / `orastmlist` | List the open logon and statement handles |
 
 The full command reference (syntax, arguments, return values) is in
 [doc/oratcl.html](doc/oratcl.html) (also available as an nroff man page at
