@@ -28,7 +28,7 @@ Oratcl
 <a href="./Oratcl_Users_Guide_and_Reference.pdf">User's Guide</a>
 <a href="https://sourceforge.net/p/oratcl/_list/tickets">Submit bug</a>
 <a href="https://sourceforge.net/p/oratcl/_list/tickets">Submit feature request</a>
-<a href="https://sourceforge.net/projects/oratcl/files/oratcl-5.0.1">Download Oratcl 5.0.1</a>
+<a href="https://sourceforge.net/projects/oratcl/files/oratcl-5.0.2">Download Oratcl 5.0.2</a>
 <a href="https://sourceforge.net/projects/oratcl/files/">All Downloads</a>
 </div>
 </details>
@@ -54,6 +54,27 @@ Oratcl
 <main>
 <h1>Change History</h1>
 <pre>
+
+<b>Version 5.0.2, Production, Dec 2 2026 </b>
+
+A feature and fix release for Tcl 9 and Oracle 19c to 26ai. The behavior changes that can affect a script are in the Users Guide, "Upgrading to Oratcl 5.0.2". See <a href="https://github.com/toddhelfter/oratcl-sourceforge/blob/main/CHANGELOG.md">CHANGELOG.md</a> on GitHub for the complete, detailed history. Highlights of this release:
+
+	* Thread safety for Tcl 9: the Oracle client library and the `OCI_*` table load once per process under a mutex,
+	  `OCI_THREADED` is always set, a shared error buffer is gone, and `NLS_LANG` is read through the interpreter's
+	  `::env`. `tests/threads.test` runs 32 threads loading and 16 using the package. ThreadSanitizer, Helgrind,
+	  valgrind memcheck, AddressSanitizer and UBSan found nothing in Oratcl's own code
+	* The Oracle client character set is UTF-8 by default (unless `NLS_LANG` names one). **Behavior change:**
+	  `oraconfig utfmode` and `unicode` are removed
+	* Oracle 23ai and 26ai: `oradesc` and `oracols` name `BOOLEAN`, `VECTOR` and `JSON`; a `VECTOR` or `JSON` value
+	  longer than 8200 bytes is no longer silently cut off. The Users Guide has a new "Oracle 23ai and 26ai" section
+	* `orafetch` raises an error for a `LONG` or `LONG RAW` longer than `longsize` instead of silently cutting it
+	  off. **Behavior change** (and a bug fix)
+	* TAF: the failover callback's result is passed back to Oracle for an `OCI_FO_ERROR` event, and
+	  `::oratcl::codes` has the `OCI_FO_*` constants
+	* `orabindexec` is deprecated (use `orabind` then `oraexec`); it will be removed in 5.1
+	* Tested against Oracle 26ai Free on Linux x86-64, Oracle Linux 8, Linux arm64 (Raspberry Pi 5), macOS (Apple
+	  Silicon and Intel) and Windows
+	* The website is now deployed from GitHub Actions
 
 <b>Version 5.0.1, Production, Nov 29 2026 </b>
 
