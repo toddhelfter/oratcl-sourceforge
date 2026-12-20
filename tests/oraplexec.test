@@ -185,8 +185,8 @@ namespace eval ::tcl::test::oraplexec {
 			oraclose $stm
 			oralogoff $lda
 		}
-		-match regexp
-		-result {^ORA-01008:}
+		-match glob
+		-result {oraplexec: Oratcl detected missing bind :*}
 		-returnCodes {1}
 	}
 
@@ -208,7 +208,7 @@ namespace eval ::tcl::test::oraplexec {
 			oralogoff $lda
 		}
 		-match glob
-		-result {ORA-01008:*}
+		-result {oraplexec: Oratcl detected missing bind :*}
 		-returnCodes {0}
 	}
 

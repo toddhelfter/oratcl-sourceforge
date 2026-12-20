@@ -71,7 +71,8 @@ A feature and fix release for Tcl 9 and Oracle 19c to 26ai. The behavior changes
 	  off. **Behavior change** (and a bug fix)
 	* TAF: the failover callback's result is passed back to Oracle for an `OCI_FO_ERROR` event, and
 	  `::oratcl::codes` has the `OCI_FO_*` constants
-	* `orabindexec` is deprecated (use `orabind` then `oraexec`); it will be removed in 5.1
+	* `orabindexec` was deprecated in 5.0.2, but the deprecation and planned 5.1 removal have since been reversed;
+	  it remains supported
 	* Tested against Oracle 26ai Free on Linux x86-64, Oracle Linux 8, Linux arm64 (Raspberry Pi 5), macOS (Apple
 	  Silicon and Intel) and Windows
 	* The website is now deployed from GitHub Actions

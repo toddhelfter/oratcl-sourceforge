@@ -298,8 +298,8 @@ ticket 112af76b09 asking for a 9.0.x backport; the `UnloadLibrary` patch is the 
 
 ## Story 26: Oratcl 5.1
 
-The release after 5.0.2. It removes what 5.0.2 deprecated, and carries what was deferred from 5.0.2; add to it as
-more is deprecated or deferred. Follow the
+The release after 5.0.2. It focuses on improvements and carries what was deferred from 5.0.2; add to it as
+more work is identified or deferred. Follow the
 [Release checklist](#release-checklist). It carries:
 
 - **Story 8** (seamless/inline LOB handling), deferred from 5.0.2 on 2026-12-01; **Story 11** (learning from
@@ -310,22 +310,19 @@ more is deprecated or deferred. Follow the
 - **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
 - the items below
 
-- [ ] **Remove `orabindexec`.** It is a holdover from Oratcl 2.x, kept only as a stop gap between the old and the new
-  syntax (`orabindexec $stm ?-commit? :name value ...` is `orabind` followed by `oraexec`). Nothing in Oratcl or its
-  Tcl libraries calls it (`generic/orabindexec.c` is a thin wrapper around `Oratcl_Bind` and `Oratcl_Exec`).
-  To do:
-  - remove `generic/orabindexec.c`, its entry in the command table (`generic/oratcl.c`), the declaration in
-    `generic/oratcl.h`, `configure.in`/`configure` (`TEA_ADD_SOURCES`), `LINT_FILES` in `Makefile.in`, and
-    `tests/orabindexec.test` (and its line in `tests/all.tcl`), and the calls in `tests/oralong.test` and `tests/i18n.test`; keep the `orabind` + `oraexec` coverage, and check that
-    the 26ai "first execute of a new SELECT" note in `tests/orabindexec.test` is still covered somewhere (the
-    behavior is Oracle's, see CHANGELOG 5.0.1);
-  - remove it from the man page and its HTML copies, and from the Users Guide (the command reference, the `bindsize`,
-    `longsize` option text that names it, the `oralob` example near the end and the history note can stay as
-    history), pointing at `orabind` + `oraexec` and `oraplexec` instead;
-  - this is a **behavior change**: record it in the CHANGELOG, the Users Guide "Upgrading to ..." section and the man
-    page (CLAUDE.md), with the replacement for each form (`orabindexec $s :a 1 :b 2` becomes `orabind $s :a 1 :b 2`
-    then `oraexec $s`; `-commit` becomes `oraexec $s -commit`);
-  - check the users in `ADOPTERS.md`, and any bug reports since 5.0.2, for use of the command before removing it
+- [ ] **Improve `orabindexec` while retaining compatibility.** The 5.0.2 deprecation and planned removal are
+  reversed; the command will remain supported. Identify worthwhile improvements and regression tests without
+  breaking existing scripts. HammerDB's
+  [Oracle trace converter](https://github.com/TPC-Council/HammerDB/blob/e67a4b2607dc1b4742160ed87b83095a735ac123/src/generic/gencnv.tcl#L202-L210)
+  generates `orabindexec` calls; HammerDB also maintains its own Oratcl fork. The command wraps `orabind` followed
+  by `oraexec`; retain the existing tests, including the 26ai missing-bind coverage.
+  - The earlier code audit found a crash on repeated calls with too few arguments: cleanup released Tcl objects
+    before acquiring references. Fixed in 5.0.1; `orabindexec-2.2` protects the fix.
+  - [x] On 26ai, the first execution of a newly described SELECT could succeed with a missing bind, reproduced
+    with plain OCI as well as Oratcl. Before execution, Oratcl now checks OCI's bind metadata and reports a
+    missing bind with `oramsg rc` 1008 and `-errorcode {ORATCL MISSING_BIND}`; ordinary binds can be supplied
+    incrementally. Live database regression tests cover first execution, retry, repeated binding and
+    `orabindexec`; the full test suite passed (TAF tests skipped without a RAC).
 - [ ] **Non-UTF-8 `NLS_LANG` (left over from the UTF-8 client work in 5.0.2; do it if anyone reports it).** A client
   with an explicit non-UTF-8 `NLS_LANG` (`WE8ISO8859P1` and the like) gets Tcl's UTF-8 bytes unconverted, so accented
   text is stored as mojibake (it reads back "correctly" through Oratcl, which hides it). `oraconfig utfmode` used to
@@ -400,6 +397,22 @@ a CI job for it is optional.) Notes for whoever does it:
 - [ ] Add CI: build against Tcl 9 and run `make lint` and the full suite against an Oracle Free container, so tests no
   longer only run by hand
 - [ ] Optional: a scheduled job that repeats the valgrind or sanitizer run
+
+## Story 32: Linked lists and hash tables (discovery; not tied to a release)
+
+Evaluate whether any of Oratcl's linked lists would benefit from a hash table; this is a discovery story, not a
+commitment to replace them. Statement and logon handles already use Tcl hash tables. Bind and result-column metadata
+use `OratclCols` linked lists, shared by binding, execution, fetching, closing and cleanup.
+
+- [ ] Inventory the lists, their lookup and traversal patterns, ordering requirements and ownership. In particular,
+  ordinary rebinding in `generic/orabind.c` scans the bind list for each supplied name. Most statements are expected
+  to have no more than 15–20 binds; a full rebind can require quadratic name comparisons.
+- [ ] Benchmark realistic repeated binds and end-to-end execution with small, 15–20 and larger bind counts; measure
+  time and memory before deciding whether lookup is a meaningful bottleneck.
+- [ ] Compare retaining the lists, adding a hash index alongside a list, and replacing a list. Account for ordering,
+  existing bind-name behavior, array DML, REF CURSORs, OCI-held pointers, partial failures, reparse and cleanup;
+  determine the affected callers and regression tests. Recommend a change only if its benefits justify the blast
+  radius and maintenance cost.
 
 ## Release checklist
 

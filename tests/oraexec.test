@@ -158,6 +158,107 @@ namespace eval ::tcl::test::oraexec {
 	    set res
 	} {1 {oraexec: the REF CURSOR handle bound to :c was closed; parse and bind the statement again}}
 
+	test oraexec-3.2 {missing SELECT bind reports 1008 and can be added before retry} {
+	    -setup {
+		set stm [oraopen $::ora_lda]
+		oraparse $stm "select count(*) from dual where :a = :b /* [clock microseconds] */"
+		orabind $stm :a 1
+	    }
+	    -body {
+		set failed [catch {oraexec $stm} message options]
+		set status [list $failed [string match {oraexec: Oratcl detected missing bind :*} $message] \
+		    [oramsg $stm rc] [expr {[oramsg $stm error] eq $message}] [dict get $options -errorcode]]
+		orabind $stm :b 1
+		oraexec $stm
+		orafetch $stm -datavariable row
+		list $status $row
+	    }
+	    -cleanup {
+		oraclose $stm
+	    }
+	    -result {{1 1 1008 1 {ORATCL MISSING_BIND}} 1}
+	}
+
+	test oraexec-3.3 {duplicate names and quoted colons need no additional binds} {
+	    -setup {
+		set stm [oraopen $::ora_lda]
+		oraparse $stm {select count(*) from dual where :a = :a and ':ignored' = ':ignored'}
+		orabind $stm :a 1
+	    }
+	    -body {
+		oraexec $stm
+		orafetch $stm -datavariable row
+		set row
+	    }
+	    -cleanup {
+		oraclose $stm
+	    }
+	    -result 1
+	}
+
+	test oraexec-3.4 {missing SELECT bind beyond the first metadata batch} {
+	    -setup {
+		set stm [oraopen $::ora_lda]
+		set predicates {}
+		set bindings {}
+		for {set i 0} {$i < 17} {incr i} {
+		    lappend predicates ":v$i = 1"
+		    if {$i < 16} {
+			lappend bindings :v$i 1
+		    }
+		}
+		oraparse $stm "select 1 from dual where [join $predicates { and }] /* [clock microseconds] */"
+		orabind $stm {*}$bindings
+	    }
+	    -body {
+		set failed [catch {oraexec $stm} message]
+		list $failed [string match {oraexec: Oratcl detected missing bind :*} $message] [oramsg $stm rc]
+	    }
+	    -cleanup {
+		oraclose $stm
+	    }
+	    -result {1 1 1008}
+	}
+
+	test oraexec-3.5 {missing INSERT bind is caught before execution} {
+	    -setup {
+		set stm [oraopen $::ora_lda]
+		oraparse $stm {insert into oratcl___tests (v_number, v_varchar2) values (:a, :b)}
+		orabind $stm :a 1
+	    }
+	    -body {
+		set failed [catch {oraexec $stm} message options]
+		list $failed [oramsg $stm rc] [dict get $options -errorcode]
+	    }
+	    -cleanup {
+		oraclose $stm
+	    }
+	    -result {1 1008 {ORATCL MISSING_BIND}}
+	}
+
+	test oraexec-3.6 {a failed execute does not leave freed binds valid on retry} {
+	    -setup {
+		set stm [oraopen $::ora_lda]
+		oraparse $stm {insert into oratcl___tests (v_number, v_varchar2) values (:a + :b, 'OCI_SUCCESS')}
+		orabind $stm :a 1000 :b 1
+	    }
+	    -body {
+		set failed [catch {oraexec $stm}]
+		set oracleRc [oramsg $stm rc]
+		orabind $stm :a 1
+		set missing [catch {oraexec $stm} message options]
+		set status [list $failed $oracleRc $missing [oramsg $stm rc] [dict get $options -errorcode]]
+		orabind $stm :b 1
+		oraexec $stm
+		set status
+	    }
+	    -cleanup {
+		oraroll $::ora_lda
+		oraclose $stm
+	    }
+	    -result {1 1438 1 1008 {ORATCL MISSING_BIND}}
+	}
+
 	oraplexec $::ora_cur "DROP TRIGGER oratcl___tests"
 
     cleanupTests

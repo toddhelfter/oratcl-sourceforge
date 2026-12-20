@@ -170,6 +170,19 @@ typedef sword (*OCISTMTPREPARE)	(OCIStmt *stmtp,
 				 ub4 mode);
 extern OCISTMTPREPARE	OCI_StmtPrepare;
 
+typedef sword (*OCISTMTGETBINDINFO) (OCIStmt *stmtp,
+				      OCIError *errhp,
+				      ub4 size,
+				      ub4 startloc,
+				      sb4 *found,
+				      text *bvnp[],
+				      ub1 bvnl[],
+				      text *invp[],
+				      ub1 inpl[],
+				      ub1 dupl[],
+				      OCIBind *hndl[]);
+extern OCISTMTGETBINDINFO OCI_StmtGetBindInfo;
+
 typedef sword (*OCISTMTGETPIECEINFO) (OCIStmt *stmtp,
 				      OCIError *errhp,
 				      dvoid **hndlpp,

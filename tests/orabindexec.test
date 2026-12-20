@@ -20,12 +20,8 @@ namespace eval ::tcl::test::orabindexec {
 
 	testConstraint testoraplexec [llength [info commands oraplexec]]
 
-	# The first execute of a freshly hard-parsed SELECT that Oratcl has already
-	# described (OCI_DESCRIBE_ONLY, which oraparse does) skips Oracle's check for
-	# unbound placeholders on 26AI and returns success; a plain OCI program
-	# does the same. Every later execute of that cursor raises ORA-01008. So the
-	# too-few-binds tests run the statement once with all values bound
-	# (primeTooFew) before running it with a value missing.
+	# On 26ai, a described SELECT may miss Oracle's unbound-placeholder check
+	# on its first execute. Check both fresh and previously executed SQL.
 	proc primeTooFew {lda sql} {
 		set prime [oraopen $lda]
 		oraparse $prime $sql
@@ -124,8 +120,8 @@ namespace eval ::tcl::test::orabindexec {
 			oraclose $stm
 			oralogoff $lda
 		}
-		-match regexp
-		-result {^ORA-01008:}
+		-match glob
+		-result {orabindexec: Oratcl detected missing bind :*}
 		-returnCodes {1}
 	} 
 
@@ -136,7 +132,6 @@ namespace eval ::tcl::test::orabindexec {
 			set lda [oralogon $::ora_constr]
 			set stm [oraopen $lda]
 			set sql [tooFewSql]
-			primeTooFew $lda $sql
 			oraparse $stm $sql
 		}
 		-body { 
