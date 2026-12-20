@@ -158,10 +158,13 @@ What `generic/oratcl.c` loads today (via `DLSYM`): `OCIAttrGet`, `OCIAttrSet`,
 adopted: `OCILobRead2`, `OCILobGetLength2`, `OCIServerRelease2`. Candidates (all present in
 the 23.26 SDK):
 
-- [ ] `OCIBindByName2` and `OCIDefineByPos2`: 64-bit (`sb8`) buffer lengths instead of
-  `sb4`. `orabind` casts every length to `sb4`, and `orafetch`/`oracols` cap column sizes
-  (`OratclDesc.size` is a `ub2`). This is the natural place to remove those limits, and it
-  ties into the 16-bit size fields met while converting `orabind.c`
+- [ ] `OCIBindByName2` and `OCIDefineByPos2`: `sb8` buffer-size parameters instead of `sb4`,
+  and `ub4` actual-length entries instead of `ub2`. `orabind` casts buffer sizes to `sb4`;
+  fetch return lengths and `OratclDesc.size` use `ub2`. Audit and test the complete length
+  path before changing it, including array fetches, types, and fallback to older clients.
+  Oracle documents `ORA-24452` when `value_sz` exceeds `SB4MAXVAL`, despite its `sb8`
+  type ([Oracle error reference](https://docs.oracle.com/en/error-help/db/ora-24452/)), so
+  do not assume the newer calls remove the 2 GB limit
 - [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): client-side statement caching, so a
   statement parsed in a loop is not parsed again. Changes the lifetime of the statement
   handle, so check `oraparse`, `oraclose` and the REF CURSOR handling first
@@ -188,13 +191,25 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 | Now | Newer | Effect | Risk | Verdict |
 |---|---|---|---|---|
 | `OCIServerVersion` / `OCIServerRelease` | `OCIServerRelease2` (18c) | full version text; adopted in `orainfo release`, `orainfo server` could reuse it | low | 5.0.2 |
-| `OCIBindByName`, `OCIDefineByPos` | `...2` (11g): 64-bit lengths | removes the `sb4` ceiling; Oratcl's column sizes are `ub2`/`ub4` | high | later, redesign lengths first |
+| `OCIBindByName`, `OCIDefineByPos` | `...2` (11g): wider length parameters | `ub4` actual lengths; `sb8` buffer size, subject to Oracle's `SB4MAXVAL` limit | high | later, redesign lengths first |
 | `OCIStmtPrepare` | `OCIStmtPrepare2` + `OCIStmtRelease` (10gR2) | client statement cache; changes handle lifetime in close, parse and REF CURSOR paths | high | later, opt-in |
 | `OCISessionBegin` + `OCIServerAttach` | `OCISessionGet` / `OCISessionRelease` (9i) | session pools and caching; changes the logon model | high | later |
 | PL/SQL `DBMS_LOB` writes in `oralob` | `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2` | native LOB writes with 64-bit offsets | high | with Story 8 |
 | `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
 | (none) | `OCIPing` (10g) | liveness check, one round trip | medium | only if asked |
 | (none) | `OCITypeByFullName` | object types | high | skip |
+
+**Length probes (2026-12-19, Oratcl 5.0.2, Oracle 26ai Free and Instant Client 23.26.3).**
+Read-only queries used ASCII data and `longsize 80000` / `bindsize 70000`; no tables were
+created. A JSON array built by `JSON_ARRAYAGG(... RETURNING JSON)` fetched intact at 32766
+and 32767 bytes, but `orafetch` raised `ORA-40478` / `JZN-00018` at 32768, 65534, 65535
+and 65536. A separate `JSON_SERIALIZE(... RETURNING CLOB)` / `DBMS_LOB.GETLENGTH` query
+confirmed that the server produced each full value. For `SELECT length(:v) FROM dual`,
+`orabind` accepted the inputs, but execution returned 32767 for a 32767-byte value and
+raised `ORA-01460` for 32768, 65534, 65535 and 65536. These results identify limits for
+these particular SQL and JSON conversion paths, not a general 16-bit boundary or proof
+that `...2` will fix them. Compare the newer OCI calls and CLOB/piecewise alternatives
+against the same controls before deciding on an implementation.
 
 Suggested order for 5.0.2, smallest and safest first: (1) make `oradesc`/`oracols` name and describe the 26ai
 `BOOLEAN`, `VECTOR` and `JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), keeping the text fetch;
