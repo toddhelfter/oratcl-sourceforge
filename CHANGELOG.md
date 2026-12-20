@@ -4,6 +4,10 @@
 > (1993-2003) into a single Markdown file, most recent changes first. Entry
 > text is otherwise preserved as written at the time.
 
+## 2026-12-19
+
+- **Users Guide reference (Story 14):** added an environment-variable reference based on the client loader, `oraclient`, `Oratcl::utils` and test suite, and a tested-configurations table based on the recorded 5.0.1 and 5.0.2 runs. Corrected the Windows and macOS client-loading instructions to match the current loader. No code or behavior changed.
+
 ## 2026-12-17  Todd Helfter <thelfter@gmail.com>
 
 - `doc/web/` (`index.html`, `FAQ.html`, `oratcl.html`, `CHANGELOG.html`): the website says 5.0.2. Its version text and download links were still at 5.0.1, because the 5.0.2 release commit did not update them (step 7 of the release steps in TODO.md). `CHANGELOG.html` has a 5.0.2 summary, and the web man page's `package require -exact` example and version line match `doc/oratcl.html` again.
