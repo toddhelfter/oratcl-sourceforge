@@ -288,44 +288,6 @@ ticket 112af76b09 asking for a 9.0.x backport; the `UnloadLibrary` patch is the 
     store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
     atomic macros)
 
-## Story 24: Oratcl 5.0.2
-
-The next release. When it is cut, follow the [Release checklist](#release-checklist) at the end of this file. It
-carries three existing stories and two items of its own:
-
-- **Story 20** (thread safety for Tcl 9; done and removed from this file, see the CHANGELOG; its TAF items are Story 27 and its Tcl upstream notes are Story 23)
-- **Story 21** (UTF-8 client character set by default; done and removed from this file, see the CHANGELOG)
-- **Story 22** (newer OCI calls and 26ai features); it had to come after Story 21, because the client character set
-  changes how text lengths are counted
-- the two items below: deprecate `orabindexec` (removal is Story 26), and deploy the website from GitHub Actions
-- **Story 30** (`LONG` truncation, a bug), fixed in 5.0.2
-
-Story 21 and Story 22 change behavior visible to scripts, so record each change in the CHANGELOG, the Users Guide
-"Upgrading to ..." section and the man page (CLAUDE.md), and decide whether the version is still 5.0.2 or becomes 5.1
-once the scope is known (`orabindexec` is only deprecated here, so it does not change behavior; its removal is Story 26, for 5.1).
-
-- [x] **Deprecate `orabindexec`** (decided 2026-12-01: deprecate in 5.0.2, remove in 5.1; see Story 26). It is a
-  holdover from Oratcl 2.x, kept only as a stop gap between the old and the new syntax (`orabindexec $stm ?-commit?
-  :name value ...` is `orabind` followed by `oraexec`). 5.0.2 changes no behavior: the man page and its HTML copies, the
-  Users Guide (the command reference and "Upgrading to Oratcl 5.0.2") and the README command table say it is
-  deprecated and give the replacement for each form.
-- [x] **Deploy the website from GitHub Actions** (done 2026-12-01: the run on merge and a manual run both succeeded in about 30 seconds; the live PDF and `oratcl.html` were replaced) (this is what remained of the old Story 16: the site was published by
-  hand with `doc/web/deploy.sh <user>`, which prompts for a SourceForge password). **Written and run 2026-12-01:**
-  `.github/workflows/website.yml` builds the Users Guide PDF (`doc/guide2pdf.py`, version taken from `configure.in`)
-  and runs `doc/web/deploy.sh` in its new unattended mode (`SFTP_IDENTITY` and `SFTP_KNOWN_HOSTS`: key login in sftp batch
-  mode, SourceForge's host key pinned and checked against the maintainer's own `known_hosts`) when a release is published,
-  when `doc/web/` or the guide changes on `main`, or by hand ("Run workflow"). It runs only in
-  `toddhelfter/oratcl-sourceforge`. The CDN keeps a changed page or PDF for up to a day (`max-age=86400`). It was switched on with these steps (kept in case the key has to be replaced):
-  1. make a key used for nothing else: `ssh-keygen -t ed25519 -N '' -C 'github-actions oratcl website' -f sf_deploy`
-  2. add `sf_deploy.pub` at SourceForge: Account Settings, SSH Settings (it is an account key, with the access of your
-     own login: SourceForge has no per-project deploy keys, so keep the secret to this one repository)
-  3. add the secrets (from the repository, with `gh secret set SOURCEFORGE_SSH_KEY < sf_deploy` and
-     `gh secret set SOURCEFORGE_USER`; the key never goes into the repository or a chat), then delete `sf_deploy` and
-     `sf_deploy.pub` from the machine
-  4. run it once by hand (Actions, Website, Run workflow) and check `oratcl.sourceforge.net`; SourceForge may take a few
-     minutes to start accepting a new key
-  - [x] one workflow file per job in `.github/workflows/` (`website.yml` now; the CI workflow, Story 31, will be `ci.yml`)
-
 ## Story 26: Oratcl 5.1
 
 The release after 5.0.2. It removes what 5.0.2 deprecated, and carries what was deferred from 5.0.2; add to it as
@@ -441,7 +403,7 @@ work.
 ## Story 31: Continuous integration on GitHub Actions (not tied to a release)
 
 Everything that checks Oratcl is still run by hand, against a live Oracle database on the maintainer's machine. The only
-workflow so far is `.github/workflows/website.yml` (Story 24); CI would be one more file, `.github/workflows/ci.yml`.
+workflow so far is `.github/workflows/website.yml`; CI would be one more file, `.github/workflows/ci.yml`.
 (The AddressSanitizer, UBSan and valgrind run that this story used to hold was done by hand for 5.0.2, see the CHANGELOG;
 a CI job for it is optional.) Notes for whoever does it:
 
@@ -505,7 +467,7 @@ change which file SourceForge serves as "Download Latest Version".
         -d "api_key=$SF_API_KEY" "$SF/oratcl-X.Y.Z.tar.gz"
    ```
    The same call can be done by hand: the **(i)** icon next to each file, "Default Download For".
-7. **Website.** Publishing a release runs `.github/workflows/website.yml` (Story 24; once its key and secrets are set up),
+7. **Website.** Publishing a release runs `.github/workflows/website.yml` (once its key and secrets are set up),
    or `doc/web/deploy.sh <sourceforge-username>` by hand; the download
    links and version text in `doc/web/` are updated as part of the release commit. The CDN keeps the old PDF for up to a
    day.
