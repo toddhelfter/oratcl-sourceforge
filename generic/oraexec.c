@@ -16,6 +16,89 @@
 #include "oratclTypes.h"
 #include "oratclExtern.h"
 
+static int
+Oratcl_BindInfoError(Tcl_Interp *interp, OratclStms *StmPtr, const char *message)
+{
+    StmPtr->ora_rc = OCI_ERROR;
+    Tcl_DStringAppend(&StmPtr->ora_err, message, -1);
+    Tcl_SetObjResult(interp, Tcl_NewStringObj(message, -1));
+    Tcl_SetErrorCode(interp, "ORATCL", "BIND_INFO", NULL);
+    return TCL_ERROR;
+}
+
+/*
+ * OCI may report success on the first execution of a described SELECT even
+ * when a placeholder is unbound. Duplicate positions share the first bind.
+ */
+static int
+Oratcl_CheckBinds(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, OratclLogs *LogPtr)
+{
+    enum { BIND_BATCH = 16 };
+    ub4 start = 1;
+    ub4 total;
+
+    do {
+        text *names[BIND_BATCH] = {0};
+        text *indicators[BIND_BATCH] = {0};
+        ub1 nameLengths[BIND_BATCH] = {0};
+        ub1 indicatorLengths[BIND_BATCH] = {0};
+        ub1 duplicates[BIND_BATCH] = {0};
+        OCIBind *handles[BIND_BATCH] = {0};
+        sb4 found = 0;
+        ub4 count;
+        ub4 i;
+        sword rc =
+            OCI_StmtGetBindInfo(StmPtr->stmhp, LogPtr->errhp, BIND_BATCH, start, &found, names,
+                                nameLengths, indicators, indicatorLengths, duplicates, handles);
+
+        if (rc == OCI_NO_DATA && start == 1) {
+            return TCL_OK;
+        }
+        if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+            Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
+            return TCL_ERROR;
+        }
+        if (found == SB4MINVAL || found == 0) {
+            return Oratcl_BindInfoError(interp, StmPtr, "Oratcl: invalid bind count from OCI");
+        }
+        total = (ub4) (found < 0 ? -found : found);
+        if (total < start) {
+            return Oratcl_BindInfoError(interp, StmPtr, "Oratcl: inconsistent bind count from OCI");
+        }
+        count = total - start + 1;
+        if (count > BIND_BATCH) {
+            count = BIND_BATCH;
+        }
+        for (i = 0; i < count; i++) {
+            OratclCols *col;
+
+            if (duplicates[i]) {
+                continue;
+            }
+            for (col = StmPtr->bind_list; col != NULL && col->bindp != handles[i];
+                 col = col->next) {
+            }
+            if (handles[i] == NULL || col == NULL) {
+                if (names[i] == NULL) {
+                    return Oratcl_BindInfoError(interp, StmPtr,
+                                                "Oratcl: missing bind name from OCI");
+                }
+                Tcl_Obj *message =
+                    Tcl_ObjPrintf("%s: Oratcl detected missing bind :%.*s", Tcl_GetString(cmdObj),
+                                  (int) nameLengths[i], (const char *) names[i]);
+
+                StmPtr->ora_rc = 1008;
+                Tcl_DStringAppend(&StmPtr->ora_err, Tcl_GetString(message), -1);
+                Tcl_SetObjResult(interp, message);
+                Tcl_SetErrorCode(interp, "ORATCL", "MISSING_BIND", NULL);
+                return TCL_ERROR;
+            }
+        }
+        start += count;
+    } while (start <= total);
+    return TCL_OK;
+}
+
 /*
  *----------------------------------------------------------------------
  * Oratcl_Exec --
@@ -44,6 +127,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     ub4 oci_mode = OCI_DEFAULT;
     ub4 rowcnt;
     sword rc;
+    int resuming;
 
     if (objc < 2) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle ?-commit?");
@@ -60,6 +144,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
+    resuming = LogPtr->async == 1 && StmPtr->ora_rc == OCI_STILL_EXECUTING;
     StmPtr->ora_rc = 0;
     Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
@@ -111,6 +196,15 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
                                            Tcl_GetString(objv[0]), (char *) tmp_col->column.name));
             return TCL_ERROR;
         }
+    }
+
+    if (!resuming &&
+        (StmPtr->sqltype == OCI_STMT_SELECT || StmPtr->sqltype == OCI_STMT_INSERT ||
+         StmPtr->sqltype == OCI_STMT_UPDATE || StmPtr->sqltype == OCI_STMT_DELETE ||
+         StmPtr->sqltype == OCI_STMT_MERGE || StmPtr->sqltype == OCI_STMT_BEGIN ||
+         StmPtr->sqltype == OCI_STMT_DECLARE) &&
+        Oratcl_CheckBinds(interp, objv[0], StmPtr, LogPtr) != TCL_OK) {
+        return TCL_ERROR;
     }
 
     rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) StmPtr->iters, (ub4) 0,

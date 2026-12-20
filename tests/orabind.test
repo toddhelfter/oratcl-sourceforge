@@ -308,7 +308,7 @@ namespace eval ::tcl::test::orabind {
 		-result {orabind: bind value for :a is too large for bindsize}
 	}
 
-	test orabind-3.2 {orabind: rebinding a variable that was never bound is an error} {
+	test orabind-3.2 {orabind: an unknown variable on a later bind is an error} {
 		-constraints {testoraparse testorabind}
 		-setup {
 			orabind_open tst3_2 {select :a from dual}
@@ -321,8 +321,8 @@ namespace eval ::tcl::test::orabind {
 			orabind_close tst3_2
 		}
 		-returnCodes {1}
-		-match glob
-		-result {orabind: bind variable ':nope' was not bound*}
+		-match regexp
+		-result {^ORA-01036:}
 	}
 
 	test orabind-3.3 {orabind: a rebound value is used by the next exec} {
@@ -375,6 +375,63 @@ namespace eval ::tcl::test::orabind {
 			orabind_close tst3_5
 		}
 		-result {11}
+	}
+
+	test orabind-3.6 {later calls add binds and preserve prior values} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_6 {select :a, :b from dual}
+		}
+		-body {
+			orabind $tst3_6(stm) :a first
+			orabind $tst3_6(stm) :b second
+			set first [orabind_value $tst3_6(stm)]
+			orabind $tst3_6(stm) :a changed
+			list $first [orabind_value $tst3_6(stm)]
+		}
+		-cleanup {
+			orabind_close tst3_6
+		}
+		-result {{first second} {changed second}}
+	}
+
+	test orabind-3.7 {case variants reuse Oracle's bind without stale buffers} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_7 {select :a, :b from dual}
+		}
+		-body {
+			orabind $tst3_7(stm) :a first
+			orabind $tst3_7(stm) :b second
+			orabind $tst3_7(stm) :A third
+			set first [orabind_value $tst3_7(stm)]
+			orabind $tst3_7(stm) :a fourth
+			list $first [orabind_value $tst3_7(stm)]
+		}
+		-cleanup {
+			orabind_close tst3_7
+		}
+		-result {{third second} {fourth second}}
+	}
+
+	test orabind-3.8 {rebind one value in a loop and retain the other three} {
+		-constraints {testoraparse testorabind testoraexec testorafetch}
+		-setup {
+			orabind_open tst3_8 {select :a, :b, :c, :d from dual}
+			orabind $tst3_8(stm) :a one :b two :c three :d initial
+		}
+		-body {
+			set rows {}
+			foreach value {first second third} {
+				orabind $tst3_8(stm) :d $value
+				lappend rows [orabind_value $tst3_8(stm)]
+			}
+			set rows
+		}
+		-cleanup {
+			orabind_close tst3_8
+		}
+		-result {{one two three first} {one two three second} {one two three third}}
 	}
 
 	cleanupTests

@@ -265,14 +265,14 @@ Oratcl_BindMerge(OratclCols *old, const OratclCols *newList, OratclCols *tail)
 }
 
 /*
- * Oratcl_BindRefresh --
- *    The statement is already bound: copy the new values into the buffers
- *    the first orabind set up.
+ * Oratcl_BindValues --
+ *    Reuse existing buffers and append new binds to the statement.
  */
 
 static int
-Oratcl_BindRefresh(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, int objc,
-                   Tcl_Obj *const objv[], int parm_cnt)
+Oratcl_BindValues(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
+                  Tcl_HashEntry *stmHashPtr, OratclStms *StmPtr, OratclLogs *LogPtr, int objc,
+                  Tcl_Obj *const objv[], int parm_cnt)
 {
     for (; parm_cnt + 1 < objc; parm_cnt += 2) {
         const char *name;
@@ -286,11 +286,28 @@ Oratcl_BindRefresh(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclStms *StmPtr, int 
             }
         }
         if (col == NULL) {
-            Oratcl_ErrorMsg(interp, cmdObj, ": bind variable '", objv[parm_cnt],
-                            "' was not bound by the first orabind on this statement");
-            return TCL_ERROR;
-        }
-        if (!Oratcl_BindStoreValue(col, objv[parm_cnt + 1])) {
+            OratclCols **slot;
+
+            if (Oratcl_BindOne(interp, OratclStatePtr, cmdObj, stmHashPtr, StmPtr, LogPtr,
+                               objv[parm_cnt], objv[parm_cnt + 1], 0, &col) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            /*
+             * OCI can return the same bind handle for different spellings of
+             * one name. Keep the newly bound buffer and its original position.
+             */
+            for (slot = &StmPtr->bind_list; *slot != NULL && (*slot)->bindp != col->bindp;
+                 slot = &(*slot)->next) {
+            }
+            if (*slot != NULL) {
+                OratclCols *old = *slot;
+
+                col->next = old->next;
+                old->next = NULL;
+                Oratcl_ColFree(old);
+            }
+            *slot = col;
+        } else if (!Oratcl_BindStoreValue(col, objv[parm_cnt + 1])) {
             Oratcl_ErrorMsg(interp, cmdObj, ": bind value for ", objv[parm_cnt],
                             " is too large for bindsize");
             return TCL_ERROR;
@@ -369,9 +386,9 @@ Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     Tcl_DStringSetLength(&StmPtr->ora_err, 0);
     StmPtr->ora_row = 0;
 
-    /* binds have been done, just copy in new data */
-    if (!arrayDml && StmPtr->bind_list != NULL) {
-        return Oratcl_BindRefresh(interp, objv[0], StmPtr, objc, objv, parm_cnt);
+    if (!arrayDml) {
+        return Oratcl_BindValues(interp, OratclStatePtr, objv[0], stmHashPtr, StmPtr, LogPtr, objc,
+                                 objv, parm_cnt);
     }
 
     for (first = 1; parm_cnt + 1 < objc; parm_cnt += 2, first = 0) {

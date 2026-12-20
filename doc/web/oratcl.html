@@ -369,10 +369,8 @@ Oratcl
           declare type statements.
 
           Optional :<I>varname</I> <I>value</I> pairs  allow  substitutions  on
-          SQL  bind  variables.   As  many  :varname  value pairs
-          should be specified as there are defined in the  previ-
-          ously  parsed SQL statement.  Varnames must be prefixed
-          by a colon ":".  It is not an  error  to  call  <B>orabind</B>
+          SQL bind variables. Varnames must be prefixed by a colon ":".
+          It is not an error to call <B>orabind</B>
           without  any  :<I>varname</I> <I>value</I> pairs, but no binding will
           occur.
 
@@ -383,16 +381,15 @@ Oratcl
 	  The  <I>-arraydml</I>  option can only be used for insert, update, delete and
 	  merge statements, and stays in effect for the statement until it is parsed again.
 
-	  When <B>orabind</B> is called again on a statement that is already bound, it only
-	  replaces the values: every :<I>varname</I> must be one that the first call bound, and
-	  a value must fit in the <I>bindsize</I> the statement had when it was first bound.
-	  A :<I>varname</I> without a value is an error.  With <I>-arraydml</I> each call binds
-	  the lists again.
+          Ordinary binds can be supplied across calls. Rebinding a name leaves
+          other values unchanged; all placeholders must be bound before execution.
+          Values must fit the <I>bindsize</I> of their bind buffers. Parsing a new
+          statement or closing the handle clears its binds. A :<I>varname</I> without
+          a value is an error. With <I>-arraydml</I> each call binds the lists again.
 
           <B>Orabind</B> will return "0" when bindings  are  successful;
           "1003"  if a previous SQL has not been parsed with <B>ora-</B>
-          <B>parse</B>; "1008" if not all SQL bind variables  have  been
-          specified.   Refer to Oracle error numbers and messages
+          <B>parse</B>. Refer to Oracle error numbers and messages
           for other possible values.
 
           <B>Orabind</B> raises a  Tcl  error  if  the  <I>statement</I>-<I>handle</I>
@@ -406,6 +403,12 @@ Oratcl
           have  previously  been  parsed  by  executing <B>oraparse</B>.
           <B>Orabind</B> and <B>oraexec</B> commands may be  repeatedly  issued
           after a statement is parsed.
+
+          Before executing SELECT, DML or anonymous PL/SQL, <B>oraexec</B>
+          checks for missing binds. It raises a Tcl error with
+          <B>-errorcode {ORATCL MISSING_BIND}</B> and sets <B>oramsg</B> rc to 1008
+          assigned by Oratcl, not returned by Oracle. Bind the missing value
+          and retry. This also applies to <B>orabindexec</B> and <B>oraplexec</B>.
 
           The optional -<I>commit</I> argument specifies  the  that  SQL
           will be committed upon successful execution.
@@ -480,10 +483,11 @@ Oratcl
 
 
      <B>orabindexec</B> <I>statement</I>-<I>handle</I> ?-<I>commit</I>? ?:<I>varname</I> <I>value</I> ...?
-          <B>Deprecated in Oratcl 5.0.2; it will be removed in Oratcl 5.1.</B>
-          It is only <B>orabind</B> followed by <B>oraexec</B>: <B>orabindexec $sth :a 1 :b 2</B>
-          becomes <B>orabind $sth :a 1 :b 2</B> and then <B>oraexec $sth</B>, and
-          -<I>commit</I> becomes <B>oraexec $sth -commit</B>.
+          The 5.0.2 deprecation and planned 5.1 removal have been
+          reversed; <B>orabindexec</B> remains supported. It is equivalent
+          to <B>orabind</B> followed by <B>oraexec</B>: <B>orabindexec $sth :a 1 :b 2</B>
+          is <B>orabind $sth :a 1 :b 2</B> and then <B>oraexec $sth</B>, and
+          -<I>commit</I> is passed to <B>oraexec</B>.
 
           Execute a previously parsed SQL  statement,  optionally
           binding  values to SQL variables. <I>Statement</I>-<I>handle</I> must

@@ -80,6 +80,10 @@ My own efforts were a little vague in my own mind. However, having found my old 
 
 Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 Version 2.11, April, 1994 Version 2.2, October, 1994 Version 2.3, August, 1995 Version 2.4, September 1996 Version 2.41, December 1996 Version 2.5, November 1997 Version 2.6 September, 1999 Version 2.7 August, 1999 Version 3.0 June, 2000 Version 3.0.1 August, 2000 Version 3.1 October, 2000 Version 3.2 March, 2001 Version 3.3 August, 2001 Version 4.3 November, 2004 Version 4.4 March, 2005 Version 5.0 October, 2026 Version 5.0.1 Version 5.0.2
 
+## Upgrading to Oratcl 5.1
+
+**Ordinary binds are incremental, and missing binds are checked before execution.** Previously a later `orabind` could only replace names bound by the first call; it can now add names, and values not rebound remain in use on the parsed statement. Bind every placeholder before `oraexec`, `orabindexec` or `oraplexec`. Previously Oracle normally reported ORA-01008, but a freshly described SELECT could execute without reporting an unbound placeholder. Oratcl now raises an error before execution for SELECT, DML and anonymous PL/SQL, sets `oramsg $stm rc` to 1008 itself (this is not an Oracle return code in this case), and sets Tcl's `-errorcode` to `{ORATCL MISSING_BIND}`. Scripts that match Oracle's error text should instead check that error code or `oramsg rc`. After this pre-execution error, bind the missing value and retry `oraexec` or `orabindexec`; `oraplexec` parses again, so supply all bindings when retrying it.
+
 ## Upgrading to Oratcl 5.0.2
 
 Oratcl 5.0.2 has a few changes that an existing script could notice.
@@ -92,7 +96,7 @@ Oratcl 5.0.2 has a few changes that an existing script could notice.
 
 **A LONG or LONG RAW value longer than longsize is an error.** orafetch used to cut it off at longsize (40960 by default) without a word, so a script could not tell a cut value from a complete one. It now raises an error that names the column and longsize (`column V: the LONG value is longer than 40960 characters; raise longsize with oraconfig`), as it already did for a JSON document. If a script fetches long values, set longsize (`oraconfig $stm longsize N`) to the largest value it expects; a LONG RAW is fetched as hexadecimal text, so it needs twice its size in bytes.
 
-**orabindexec is deprecated.** It still works in 5.0.2, and it will be removed in 5.1. It is only orabind followed by oraexec, so change `orabindexec $sth :a 1 :b 2` to `orabind $sth :a 1 :b 2` followed by `oraexec $sth`, and `orabindexec $sth -commit :a 1` to `orabind $sth :a 1` followed by `oraexec $sth -commit`.
+**orabindexec remains supported.** Oratcl 5.0.2 deprecated it and announced its removal in 5.1, but that decision has been reversed. Existing scripts need no change. The command is equivalent to orabind followed by oraexec; with `-commit`, it passes that option to oraexec.
 
 **The -failovercallback procedure's result** is now passed back to Oracle for an OCI_FO_ERROR event: a procedure that returns 25410 ($::oratcl::codes(OCI_FO_RETRY)) asks the client to try the failover again. Before, the result was ignored. Any other result, which includes the value of the last command in a procedure that does not return one on purpose, still means no retry, so a callback written for 5.0.1 or earlier behaves as before.
 
@@ -1110,16 +1114,40 @@ end if (SELECT)
 orabind statement-handle ?:varname value ...?
 ```
 
-The orabind command is used to link Tcl strings to SQL variables in a previously parsed SQL statement. This is done for efficiency so that Oracle can parse the SQL statement once and then use it multiple times to perform similar actions. Orabind may be executed repeatedly on a previously parsed statement. Binding should only be done in conjunction with sql types (1-4, 16) select, insert, update, delete, merge and with the PL/SQL types (8-9) begin and declare statements. Optional :varname value pairs allow substitutions on SQL bind variables. There should be the same number of :varname value pairs as there are defined in the previously parsed SQL statement.
+The orabind command is used to link Tcl strings to SQL variables in a previously parsed SQL statement. This is done for efficiency so that Oracle can parse the SQL statement once and then use it multiple times to perform similar actions. Orabind may be executed repeatedly on a previously parsed statement. Binding should only be done in conjunction with sql types (1-4, 16) select, insert, update, delete, merge and with the PL/SQL types (8-9) begin and declare statements. Optional :varname value pairs allow substitutions on SQL bind variables. Ordinary binds may be supplied across multiple calls; rebinding one name leaves the others unchanged. All placeholders must be bound before execution. Parsing a new statement or closing the handle clears its binds.
 
 Example:
 
 ```
 set sql {insert into scott.emp(empno, ename) values(:empno, :ename)}
 oraparse $cur $sql
-orabind $cur :empno 1234 :name {Todd Helfter}
+orabind $cur :empno 1234 :ename {Todd Helfter}
 oraexec $cur
 ```
+
+**Cumulative binding:** Ordinary `orabind` calls on the same parsed statement add new names or replace the values of names already bound. Names omitted from a call keep their values, so a script can build the bindings as values become available without assembling one large Tcl list. All placeholders must be bound before execution. For example, with an open statement handle `$cur`:
+
+```
+oraparse $cur {select :a, :b, :c, :d from dual}
+orabind $cur :a one :b two
+orabind $cur :c three :d initial
+oraexec $cur
+orafetch $cur -datavariable row
+puts $row
+```
+
+This prints `one two three initial`. The same parsed statement can then be executed in a loop with only the fourth value changed:
+
+```
+foreach value {first second third} {
+  orabind $cur :d $value
+  oraexec $cur
+  orafetch $cur -datavariable row
+  puts $row
+}
+```
+
+The rows are `one two three first`, `one two three second` and `one two three third`. The other three values remain bound across successful executions. Parsing another statement or closing the handle clears the bindings; an Oracle execution error can also clear them, so bind all required values again before retrying.
 
 Error conditions:
 
@@ -1132,8 +1160,9 @@ Orabind return codes:
 
 - 0 All bindings are successful.
 - 1003 Binding placeholders do not match the parsed SQL or the SQL statement has not been parsed.
-- 1008 Not all SQL bind variables have been specified.
 - Refer to Oracle error numbers and messages for other possible values.
+
+Before executing SELECT, DML or anonymous PL/SQL, oraexec (and therefore orabindexec and oraplexec) checks for missing placeholders. It raises a Tcl error with `-errorcode {ORATCL MISSING_BIND}` and sets `oramsg $cur rc` to 1008 assigned by Oratcl. For oraexec or orabindexec, bind the missing value and retry; oraplexec parses again, so supply all required bindings when retrying it.
 
 Using SQL bind variables is more efficient than letting Oracle reparse SQL statements. Use a combination of oraparse / orabind / oraexec for maximum efficiency:
 
@@ -2265,7 +2294,7 @@ Table inserts made with orasql should follow conversion rules in the Oracle SQL 
 orabindexec statement-handle ?-commit? ?:varname value ...?
 ```
 
-**Deprecated in Oratcl 5.0.2; it will be removed in Oratcl 5.1.** It is only orabind followed by oraexec: `orabindexec $sth :a 1 :b 2` becomes `orabind $sth :a 1 :b 2` and then `oraexec $sth`, and `-commit` becomes `oraexec $sth -commit`.
+The 5.0.2 deprecation and planned 5.1 removal have been reversed; orabindexec remains supported. It is equivalent to orabind followed by oraexec: `orabindexec $sth :a 1 :b 2` is `orabind $sth :a 1 :b 2` and then `oraexec $sth`, and `-commit` is passed to `oraexec`.
 
 Execute a previously parsed SQL statement, optionally binding values to SQL variables. Statement-handle must be a valid handle previously opened with oraopen. An SQL statement must have previously been parsed by executing oraparse or orasql with the -parseonly option. Orabindexec may be repeatedly executed after a statement is parsed with bind variables substituted on each execution. Orabindexec does not re-parse SQL statements before execution.
 

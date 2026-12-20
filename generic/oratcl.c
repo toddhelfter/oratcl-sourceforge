@@ -130,6 +130,7 @@ OCISERVERRELEASE OCI_ServerRelease;
 OCISERVERRELEASE2 OCI_ServerRelease2;
 OCICLIENTVERSION OCI_ClientVersion;
 OCISTMTPREPARE OCI_StmtPrepare;
+OCISTMTGETBINDINFO OCI_StmtGetBindInfo;
 OCISTMTGETPIECEINFO OCI_StmtGetPieceInfo;
 OCISTMTSETPIECEINFO OCI_StmtSetPieceInfo;
 OCISTMTEXECUTE OCI_StmtExecute;
@@ -366,6 +367,7 @@ Oratcl_LoadSymbols(HMODULE handle)
     DLSYM(handle, "OCINlsGetInfo", OCI_NlsGetInfo, OCINLSGETINFO);
     DLSYM(handle, "OCINlsNumericInfoGet", OCI_NlsNumericInfoGet, OCINLSNUMERICINFOGET);
     DLSYM(handle, "OCIStmtPrepare", OCI_StmtPrepare, OCISTMTPREPARE);
+    DLSYM(handle, "OCIStmtGetBindInfo", OCI_StmtGetBindInfo, OCISTMTGETBINDINFO);
     DLSYM(handle, "OCIStmtExecute", OCI_StmtExecute, OCISTMTEXECUTE);
     DLSYM(handle, "OCIStmtFetch", OCI_StmtFetch, OCISTMTFETCH);
     DLSYM(handle, "OCIStmtGetPieceInfo", OCI_StmtGetPieceInfo, OCISTMTGETPIECEINFO);
@@ -412,6 +414,7 @@ Oratcl_MissingSymbol(void)
         {"OCIServerVersion", (const void *) OCI_ServerVersion},
         {"OCIServerRelease", (const void *) OCI_ServerRelease},
         {"OCIStmtPrepare", (const void *) OCI_StmtPrepare},
+        {"OCIStmtGetBindInfo", (const void *) OCI_StmtGetBindInfo},
         {"OCIStmtExecute", (const void *) OCI_StmtExecute},
         {"OCIStmtFetch", (const void *) OCI_StmtFetch},
         {"OCIStmtGetPieceInfo", (const void *) OCI_StmtGetPieceInfo},
