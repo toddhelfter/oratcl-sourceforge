@@ -165,9 +165,16 @@ the 23.26 SDK):
   Oracle documents `ORA-24452` when `value_sz` exceeds `SB4MAXVAL`, despite its `sb8`
   type ([Oracle error reference](https://docs.oracle.com/en/error-help/db/ora-24452/)), so
   do not assume the newer calls remove the 2 GB limit
-- [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): client-side statement caching, so a
-  statement parsed in a loop is not parsed again. Changes the lifetime of the statement
-  handle, so check `oraparse`, `oraclose` and the REF CURSOR handling first
+- [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): optional client-side statement caching can
+  reuse a statement after its Oratcl handle is closed, unlike the current parse-once approach
+  that keeps a handle open for each reusable statement. Consider extending `oraconfig` to
+  accept a login handle for connection-level cache settings and size, disabled by default;
+  today its settings are per statement. Decide when changes take effect and how already-open
+  statements interact with them. Alternatively, consider parallel `oraopen2`/`oraparse2`
+  commands. The OCI handle lifetime changes, so examine `oraopen`, `oraparse`, `oraclose`,
+  asynchronous operations and REF CURSOR handling. Benchmark cache hits and add regression
+  tests for the existing behavior with caching disabled and the new path when enabled,
+  including re-parsing, REF CURSORs and cleanup
 - [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
   calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
@@ -237,7 +244,11 @@ Features that need driver work:
 - [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
   natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
   `OSON`). Binding a vector from a Tcl list is the part that needs design
-- [ ] `BOOLEAN` binds and fetches as a native type (`SQLT_BOL`) rather than as the text `T`/`F`
+- [ ] `BOOLEAN` binds and fetches as a native type (`SQLT_BOL`) rather than as the text `T`/`F`.
+  Consider an opt-in per-statement `oraconfig` option for native fetches, retaining `T`/`F` by
+  default. Design an explicit type selection for binds so that values such as `1` are not
+  ambiguously treated as numbers or booleans, and define NULL handling. Add regression tests
+  for legacy and opt-in behavior, including bind and fetch round trips and NULLs
 - [ ] Token-based login for Azure AD and OCI IAM OAuth2 (single sign-on): session attributes
   such as `OCI_ATTR_TOKEN` in `oralogon`, which is a new authentication path rather than a
   column type
