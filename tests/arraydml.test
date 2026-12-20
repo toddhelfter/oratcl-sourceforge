@@ -7,7 +7,6 @@
 #
 
 package require tcltest
-::tcltest::configure -verbose ept
 ::tcltest::testConstraint testoraparse [llength [info commands oraparse]]
 ::tcltest::testConstraint testorabind [llength [info commands orabind]]
 ::tcltest::testConstraint testoraexec [llength [info commands oraexec]]
@@ -426,7 +425,6 @@ test arraydml-3.3 {orabind arraydml: a value that is not a list is an error} {
 
 oratcl_arraydml_final
 
-::tcltest::configure -verbose b
 ::tcltest::cleanupTests
 return
 
