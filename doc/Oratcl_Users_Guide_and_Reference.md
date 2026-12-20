@@ -126,7 +126,7 @@ Oratcl 5.0.1 fixes a number of bugs. Most fixes cannot affect a working script, 
 
 **oraclient** is new in 5.0.1 and holds the settings of the Oracle client library that apply to the whole process: suppresserrorurl, which was added to oraconfig earlier in the 5.0.1 work and is now only in oraclient (so it also covers the errors of oralogon itself), and nls_lang, which sets the client character set from Tcl before the first oralogon.
 
-**Loading the Oracle client library** is friendlier. If `package require Oratcl` cannot load the library, the error now lists every path that was tried and the system's reason, where it used to be empty. When `ORACLE_LIBRARY` is set, only that file is tried, as before. When it is not set, Oratcl tries `$ORACLE_HOME/lib/libclntsh`, then `$ORACLE_HOME/libclntsh` (the layout of an Instant Client directory), then `libclntsh` from the system library search path (`LD_LIBRARY_PATH` on Linux), so Instant Client now works with only `ORACLE_HOME` or `LD_LIBRARY_PATH` set.
+**Loading the Oracle client library** is friendlier. If `package require Oratcl` cannot load the library, the error now lists every path that was tried and the system's reason, where it used to be empty. On Unix and macOS, when `ORACLE_LIBRARY` is set, only that file is tried, as before. When it is not set, Oratcl tries `$ORACLE_HOME/lib/libclntsh`, then `$ORACLE_HOME/libclntsh` (the layout of an Instant Client directory), then `libclntsh` from the system library search path (`LD_LIBRARY_PATH` on Linux), so Instant Client now works with only `ORACLE_HOME` or `LD_LIBRARY_PATH` set. Windows loads `OCI.DLL` using the Windows DLL search path.
 
 **oralong** now checks what it pastes into SQL. The -rowid must look like a ROWID (letters, digits, + and /); before, any text was accepted, and a rowid such as `x' or '1'='1` made oralong write update every row of the table. The -table follows the same rule as oralob2 (a plain or double-quoted name, optionally with an owner. prefix). An option that oralong does not know is an error, -datavariable is required for read and write, and a write that changes no row is an error. Reading an empty LONG now returns an empty string instead of failing with ORA-01405, and the oramsg error text after a successful read is empty instead of ORA-03130.
 
@@ -147,6 +147,59 @@ Before we can start with the programming examples, we must first make sure that 
 3. an Oracle client
 
 The versions of these individual pieces will determine the list of features available. Let’s work through some sample architectures and configurations. Each of these three items are loaded in states.
+
+## Tested configurations
+
+These are recorded test runs, not a complete compatibility matrix or a guarantee for other
+combinations. All used Oracle 26ai Free as the database. Some 5.0.2 runs were made before the
+last tests were added; a dash means the version was not recorded for that run. See the
+[CHANGELOG](../CHANGELOG.md) for details and additional runs.
+
+| Oratcl | Operating system | Tcl | Oracle client | Result (passed / skipped / failed) |
+|---|---|---|---|---|
+| 5.0.1 | macOS, Apple Silicon | 9.1.0 | 23.26 | 283 / 2 / 0 |
+| 5.0.1 | macOS 12, Intel | 9.1.0 | 19.16 | 276 passed, 2 failed |
+| 5.0.1 | Windows 11 | 9.1.0 | 23.26 | 276 / 9 / 0 |
+| 5.0.2 | Linux x86-64, WSL2 | — | 23.26 | 308 / 2 / 0 |
+| 5.0.2 | Oracle Linux 8.10 | 9.0.3 | — | 292 / 2 / 0 |
+| 5.0.2 | Debian 12 arm64, Raspberry Pi 5 | 9.1.0 | 23.26.1 | 298 / 2 / 0 |
+| 5.0.2 | macOS, Apple Silicon | 9.1.0 | 23.26 | 292 / 2 / 0 |
+| 5.0.2 | macOS 12, Intel | 9.1.0 | 19.16 | 286 / 14 / 0 |
+| 5.0.2 | Windows 11 | 9.1.0 | 23.26 | 289 / 11 / 0 |
+
+The two 5.0.1 Intel failures were tests that assumed a newer Oracle client; the tests were
+fixed for 5.0.2. Skips depend on the platform, client, privileges and optional facilities
+such as the Thread package and a RAC service; they are not evidence that those paths were
+tested. Test counts differ because the suite grew during 5.0.2 development.
+
+## Environment variables
+
+Set client-loading variables before `package require Oratcl`. Once loaded successfully, the
+Oracle client library is shared by the process. Oracle client settings may also have their
+own timing requirements.
+
+| Variable | Use |
+|---|---|
+| `ORACLE_LIBRARY` | On Unix and macOS, the path to the Oracle client shared library. If set, Oratcl tries only this path, even if it cannot be loaded. It is not used by Oratcl's Windows loader. |
+| `ORACLE_HOME` | On Unix and macOS, if `ORACLE_LIBRARY` is unset, Oratcl tries `lib/libclntsh` and then `libclntsh` under this directory, with the platform's shared-library suffix, before trying the system library search path. Oracle client software may also use `ORACLE_HOME` for its own configuration. |
+| `PATH` / `LD_LIBRARY_PATH` | The operating system's library search path: Windows loads `OCI.DLL` using the Windows DLL search path, including `PATH`; Linux uses `LD_LIBRARY_PATH` when searching for `libclntsh` and its dependencies. Set the search path before starting Tcl when required by the operating system. |
+| `ORACLE_SID` | Oracle's default local database instance identifier, used by the Oracle client for a local connection. A remote connection with a connect identifier does not need it. |
+| `NLS_LANG` | Oracle language, territory and client character set. In 5.0.2, if it is unset or names no character set, Oratcl requests AL32UTF8; an explicitly named character set is used as is. The client reads it at the first logon. See `oraclient nls_lang` below before using a non-UTF-8 character set. |
+| `ORA_SUPPRESS_ERROR_URL` | Oracle client setting for suppressing error-message help URLs. `oraclient suppresserrorurl` reports the environment setting until explicitly set through `oraclient`, which takes precedence. |
+| `TNS_ADMIN` / `HOME` | `Oratcl::utils` uses `TNS_ADMIN` to look for `tnsnames.ora` and `HOME` to look for `.tnsnames.ora` when building the `logonBox` TNS list. It also checks under `ORACLE_HOME`; Oracle's client has its own network-configuration search rules. |
+
+The live database test suite additionally reads these variables; they are not required by
+applications:
+
+| Variable | Use |
+|---|---|
+| `ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER` | Test username, password and remote connect identifier. The suite prompts for any that are unset; an empty server selects a local connection. Supply credentials through the environment, not a file. |
+| `ORA_TEST_THREADS` | Integer number of worker threads for the threaded logon test; the default is 16. The test needs the Thread package. |
+| `ORA_TEST_TAF_CONNECT` | Connect string, including credentials and a TAF-enabled descriptor or alias, for the failover tests. Without it those tests skip; the main test user also needs `ALTER SYSTEM`. |
+| `ORA_TEST_TAF_COMPLETE` | When set along with `ORA_TEST_TAF_CONNECT`, enables the test expecting failover to complete, for example on RAC. Use `1` when that outcome is expected. |
+
+The test harness also prompts for `ORACLE_HOME` if it is unset, and sets `NLS_LANG` to
+`AMERICAN_AMERICA.AL32UTF8` when it is unset or empty.
 
 ## Tcl / Tk
 
@@ -220,21 +273,15 @@ append env(PATH) ";C:\\oracle\\instantclient_23_3"
 package require Oratcl
 ```
 
-Alternatively (and this is the combination confirmed working end-to-end), set
-`ORACLE_HOME` to the Instant Client directory and `ORACLE_LIBRARY` to the full path of
-the client DLL (e.g. `oci.dll`) directly — the same two environment variables used on
-Unix/macOS. `ORACLE_LIBRARY` in particular is what makes Instant Client work here: Oratcl's
-default library lookup expects a traditional full Oracle Client install, where the client
-library lives under `$ORACLE_HOME/lib/...`. Instant Client doesn't follow that layout —
-its DLLs sit flat in the directory you extracted it to — so `ORACLE_LIBRARY` must point
-directly at the library file to override the default lookup. Set both, then add the
-directory to `PATH` and start `tclsh`:
+For example, set the Instant Client directory on `PATH` before starting `tclsh`:
 
 ```powershell
-$env:ORACLE_HOME="C:\instantclient_23_26"
-$env:ORACLE_LIBRARY="C:\instantclient_23_26\oci.dll"
 $env:Path += ";C:\instantclient_23_26"
 ```
+
+The Windows loader calls `LoadLibrary` for `OCI.DLL`; unlike the Unix/macOS loader, it does
+not use `ORACLE_LIBRARY` or `ORACLE_HOME` to select the DLL. Oracle itself may use
+`ORACLE_HOME` for client configuration.
 
 Until an installer/package exists, copy the built `tcl9Oratcl501.dll`, `pkgIndex.tcl` and
 `oratcl_utils.tcl` directly into your Tcl installation's `lib` directory (alongside the
@@ -253,7 +300,7 @@ A successful `package require` returns the Oratcl version number. If it fails, t
 common cause (as above) is that Windows can't find `oci.dll` in its search path.
 
 This full workflow — cross-compiled DLL, Instant Client 23.26, manual install into Tcl's
-`lib` directory, `ORACLE_HOME`/`ORACLE_LIBRARY`/`PATH` set as above — has been verified
+`lib` directory, and the Instant Client directory on `PATH` — has been verified
 end-to-end on a real Windows machine: `package require Oratcl` loaded successfully and
 `oralogon` connected to a live Oracle 23c database.
 
@@ -285,11 +332,10 @@ into a directory that Tcl searches for packages, for example one listed in `TCLL
 The release page offers both zips; the arm64 one is the default macOS download on
 SourceForge, so Intel users pick `Darwin-x86_64` from the file list.
 
-If the Instant Client directory doesn't follow the traditional `$ORACLE_HOME/lib/...`
-layout (as is the case for a plain Instant Client download, which places
-`libclntsh.dylib` directly in its root rather than under a `lib/` subdirectory), set
-`env(ORACLE_LIBRARY)` to the full path of `libclntsh.dylib` directly before loading the
-package.
+For a plain Instant Client download, which places `libclntsh.dylib` in its root, set
+`env(ORACLE_HOME)` to that directory or `env(ORACLE_LIBRARY)` to the full path of
+`libclntsh.dylib` before loading the package. Alternatively, the library can be found
+through the system library search path.
 
 ## Solaris 8,9 & 10
 

@@ -135,23 +135,6 @@ and substantially overlaps with two of our open stories:
   known *user* of our codebase, so it may deserve its own section rather than living in
   ADOPTERS.md)
 
-## Story 14: Users Guide gaps left from the 2017 drafts
-
-Reviewed 2026-12-01. This story came from two 2017 drafts ("Revision 2" and "Revision 3", for Oratcl 4.6) that were
-kept in a local `Scratch/` folder; that folder and the PDFs are gone, so nothing is left to recover from them, and two
-of the four original items are no longer worth doing (a "What's New" section is covered by the CHANGELOG and the
-"Upgrading to ..." sections of the guide, and the "Tom's / Todd's recollections" subheadings are cosmetic). Two items
-are still worth doing, as plain documentation work for any release:
-
-- [ ] **Environment variables reference.** The guide explains `ORACLE_HOME`, `ORACLE_LIBRARY` and `NLS_LANG` only in
-  the platform sections (Windows, macOS, Solaris). One consolidated section should list every variable Oratcl reads:
-  `ORACLE_HOME`, `ORACLE_LIBRARY`, `ORACLE_SID`, `NLS_LANG` (the UTF-8 default of 5.0.2), `ORA_SUPPRESS_ERROR_URL`
-  (`oraclient`), and the ones the test suite reads (`ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER`,
-  `ORA_TEST_THREADS`, `ORA_TEST_TAF_CONNECT`)
-- [ ] **A tested-with table** (replaces the "Compatibility Matrix" idea): Oratcl version against Tcl version, Oracle
-  client version and operating system, filled from the CHANGELOG results (5.0.1 and 5.0.2 on Linux x86-64 and arm64,
-  Oracle Linux, macOS Intel and Apple Silicon, Windows) rather than from the old, sparsely filled 2017 table
-
 ## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2 items done; the rest is later)
 
 Oratcl still calls the OCI functions it was written against. Oracle has since added newer
