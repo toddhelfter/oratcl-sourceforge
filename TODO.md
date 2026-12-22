@@ -218,11 +218,13 @@ these particular SQL and JSON conversion paths, not a general 16-bit boundary or
 that `...2` will fix them. Compare the newer OCI calls and CLOB/piecewise alternatives
 against the same controls before deciding on an implementation.
 
-Suggested order for 5.0.2, smallest and safest first: (1) make `oradesc`/`oracols` name and describe the 26ai
-`BOOLEAN`, `VECTOR` and `JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), keeping the text fetch;
-(2) tests for 26ai SQL that already works, each skipped on an older database; (3) reuse `OCIServerRelease2`'s text in
-`orainfo server` (dropped, see above). Defer native boolean binds, vector and JSON representations, token login, statement caching and
-64-bit binds, each of which changes semantics and needs its own design.
+**5.0.2 outcome:** `oradesc` and `oracols` name and describe `BOOLEAN`, `VECTOR` and
+`JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), retaining text fetches.
+`tests/sql26.test` covers supported 26ai SQL and skips when the required types or
+`USERS` tablespace are unavailable. Reusing the `OCIServerRelease2` text in
+`orainfo server` was deliberately dropped (see above). Native boolean binds, vector and
+JSON representations, token login, statement caching and 64-bit binds remain deferred;
+each needs its own design.
 
 ### Part B: Oracle 26ai database features
 
@@ -310,12 +312,19 @@ more work is identified or deferred. Follow the
 - **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
 - the items below
 
-- [ ] **Improve `orabindexec` while retaining compatibility.** The 5.0.2 deprecation and planned removal are
-  reversed; the command will remain supported. Identify worthwhile improvements and regression tests without
-  breaking existing scripts. HammerDB's
+- [ ] **Connection-level `oraconfig` options.** Consider accepting a logon handle as well
+  as a statement handle, allowing connection-level settings to be queried and changed
+  after `oralogon`. Keep `oralogon` parameters as an initial configuration path and
+  preserve existing statement-handle behavior. As a precedent, `orainfo` has operations
+  that use logon handles and one that accepts a statement handle. Decide which settings
+  can be changed after login, when changes take effect, and how they interact with existing
+  statements. Connection-level statement-cache settings in Story 22 are one possible
+  use; define and test each option's behavior before adding it.
+- [x] **Retain `orabindexec` support.** The 5.0.2 deprecation and planned removal are
+  reversed; the command will remain supported. HammerDB's
   [Oracle trace converter](https://github.com/TPC-Council/HammerDB/blob/e67a4b2607dc1b4742160ed87b83095a735ac123/src/generic/gencnv.tcl#L202-L210)
   generates `orabindexec` calls; HammerDB also maintains its own Oratcl fork. The command wraps `orabind` followed
-  by `oraexec`; retain the existing tests, including the 26ai missing-bind coverage.
+  by `oraexec`; existing tests include the 26ai missing-bind coverage.
   - The earlier code audit found a crash on repeated calls with too few arguments: cleanup released Tcl objects
     before acquiring references. Fixed in 5.0.1; `orabindexec-2.2` protects the fix.
   - [x] On 26ai, the first execution of a newly described SELECT could succeed with a missing bind, reproduced
