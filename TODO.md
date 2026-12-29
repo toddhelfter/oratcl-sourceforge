@@ -255,9 +255,12 @@ Features that need driver work:
     fetches. Oracle client 23.26 with 26ai was tested, as was PL/SQL binding with client
     18.5; the older client describes SQL BOOLEAN as NUMBER, even with the opt-in. An older
     database server has not yet been tested.
-- [ ] Token-based login for Microsoft Entra ID (Azure AD) and OCI IAM:
-  - [ ] Verify whether the existing external-credentials login works with Oracle Net
-    configured to obtain a token or read one from a file, before adding driver code.
+- [ ] Token-based login (Keycloak, Microsoft Entra ID / Azure AD, and OCI IAM):
+  - [x] Verify existing external-credentials login with an Oracle Net token file: on
+    2026-12-29, `oralogon /@alias` succeeded with a Keycloak-issued access token,
+    Instant Client 23.26.4 and Oracle 26ai Free 23.26.4. **No Oratcl code change is
+    needed for this tested file-based OAuth2 path.** Oracle Net reads the token;
+    acquisition and refresh remain external.
   - [ ] Investigate the OCI C token and private-key APIs and supported client versions;
     design an explicit application-supplied token login, without acquiring or refreshing
     tokens in Oratcl initially.
@@ -269,36 +272,37 @@ Features that need driver work:
 - [ ] Keycloak test stack (a self-hosted OAuth2 provider, so no AD or Entra ID tenant is
   needed). It does not test Entra ID or OCI IAM specifics.
 
-  As of 2026-12-29: the test client and database are both 23.26.3. Oracle lists the
+  On 2026-12-29, a cloned Oracle Linux 8 VM running Oracle 26ai Free 23.26.4 and
+  rootless Keycloak 26.8.4 was tested from Instant Client 23.26.4. Oracle lists the
   configurable `OAUTH2` provider, with Keycloak as the first supported one, as new in
   [23.26.4](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/changes-this-release-oracle-deep-data-security.html).
-  Not confirmed: that the Free edition includes it (the licensing table lists Entra ID
-  authentication, but no row for Deep Data Security or generic OAuth2), and that the OCI
-  client logs Oratcl in with a Keycloak token.
+  The feature worked technically in Free; licensing/entitlement still needs confirmation.
+  The Users Guide documents the lab and its security limitations.
 
   - [x] Instant Client 23.26.4 installed beside 23.26.3, in `~/instantclient_23_26_4` (its
     zips unpack to `instantclient_23_26`, the old directory's name). A build against it
     passed the test suite against the 23.26.3 database (2026-12-29; the two `taf.test`
     tests were skipped).
-  - [ ] Get a 23.26.4 database. First choice: the
-    `container-registry.oracle.com/database/free:23.26.4.0` image (not `-lite`) under
-    Podman on the OEL8 server, on other ports, leaving the current database alone.
-    Replacing the RPM install instead means Data Pump export, deinstall, install and import
-    ([Oracle's procedure](https://docs.oracle.com/en/database/oracle//oracle-database/26/xeinl/moving-from-previous-versions-of-oracle-database-xe-or-free-to-oracle-ai-database-free.html)).
-  - [ ] Run Keycloak under Podman: a test realm, a public client using the authorization
+  - [x] Install a 23.26.4 database on a cloned VM, leaving the original 23.26.3 database
+    alone. The 23.26.4 client/database combination passed 323 tests, with 2 skipped.
+  - [x] Run Keycloak under Podman: a test realm, a public client using the authorization
     code grant with PKCE, a test user, realm roles, and the database audience and claims.
-  - [ ] Configure TLS: TCPS on the database, and HTTPS for Keycloak with a certificate
+  - [x] Configure TLS: TCPS on the database, and HTTPS for Keycloak with a certificate
     that both the database and the token-fetching client trust.
-  - [ ] In the test PDB, set `IDENTITY_PROVIDER_TYPE=OAUTH2` and
+  - [x] In the test PDB, set `IDENTITY_PROVIDER_TYPE=OAUTH2` and
     `IDENTITY_PROVIDER_CONFIG` (issuer, `jwks_uri`, audience, claim mappings) and map the
     roles
     ([database setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-database-iam-integration.html)).
-  - [ ] Obtain an access token into a file outside the repository, set `TOKEN_AUTH=OAUTH`
+  - [x] Obtain an access token into a file outside the repository, set `TOKEN_AUTH=OAUTH`
     and `TOKEN_LOCATION`
     ([client setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-sql-client-end-user-direct-logon.html)),
     and log in with `/@alias` from SQL*Plus first (the control).
-  - [ ] Log in the same way with `oralogon /@alias`. This answers the external-credentials
-    question above and decides whether driver code is needed.
+  - [x] Log in the same way with `oralogon /@alias` and verify the end-user identity and
+    enabled data role. The session was schema-less (`XS$NULL`). Password login still
+    worked over TCP and TCPS. Invalid and expired tokens, Entra ID, OCI IAM, and older
+    database/client combinations were not tested.
+  - [x] Document the tested lab, its limitations, and an example token-acquisition flow
+    in the Users Guide; prepare a LinkedIn post about the result.
 - [x] Unicode 15 text: covered by the UTF-8 client character set (done in 5.0.2, see the CHANGELOG)
 
 Features that need no driver work (SQL or server side, they already work through `orasql`,
