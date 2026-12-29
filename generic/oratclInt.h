@@ -113,6 +113,7 @@ typedef struct OratclStms {
         int		stmid;		/* statement handle id		*/
 	int		numbsize;	/* space to alloc for numbers	*/
 	int		datesize;	/* space to alloc for dates	*/
+	int		nativeboolean;	/* fetch BOOLEAN as SQLT_BOL	*/
 	int		ora_rc;		/* oracle return code		*/
 	Tcl_DString	ora_err;	/* oracle error text		*/
 	ub4		ora_row;	/* oracle row number		*/

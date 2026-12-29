@@ -71,7 +71,7 @@ Oratcl
           <B>Example</B>
 
                package require Oratcl
-               package require -exact Oratcl 5.0.2
+               package require -exact Oratcl 5.1
 
 
 </PRE>
@@ -225,6 +225,15 @@ Oratcl
                     <I>Datesize</I> defaults to 75 characters and the maximum
                     is 7500 characters.
 
+          <I>nativeboolean</I> When true, columns described as BOOLEAN are
+                    fetched as native SQLT_BOL and returned as Tcl 1 or 0;
+                    NULL uses <I>nullvalue</I>. The default is false and retains
+                    the client's text representation. Set before parsing;
+                    changes affect the next parse, not existing fetch buffers.
+                    A REF CURSOR is described at execution. An older client
+                    may describe BOOLEAN as another type, to which this
+                    option does not apply.
+
      <B>oraclient</B> ?<I>name</I> ?<I>value</I>??
           Sets or returns the settings of the Oracle client library.
           Unlike the options of <B>oraconfig</B>, which belong to a statement
@@ -357,7 +366,7 @@ Oratcl
           cally incorrect.
 
 
-     <B>orabind</B> <I>statement</I>-<I>handle</I> ?<I>-arraydml</I>? ?:<I>varname</I> <I>value</I> ...?
+     <B>orabind</B> <I>statement</I>-<I>handle</I> ?<I>-arraydml|-boolean</I>? ?:<I>varname</I> <I>value</I> ...?
           Bind values SQL variables in a  previously  parsed  SQL
           statement. <I>Statement</I>-<I>handle</I> must be a valid handle pre-
           viously opened with <B>oraopen</B>.  An SQL or  PL/SQL  state-
@@ -386,6 +395,13 @@ Oratcl
           Values must fit the <I>bindsize</I> of their bind buffers. Parsing a new
           statement or closing the handle clears its binds. A :<I>varname</I> without
           a value is an error. With <I>-arraydml</I> each call binds the lists again.
+
+          With <I>-boolean</I>, all pairs in the call are native SQLT_BOL values:
+          Tcl Booleans or an empty string for SQL NULL. Rebinding a name with
+          or without <I>-boolean</I> switches its type. PL/SQL IN OUT values return
+          as 1, 0 or the configured <I>nullvalue</I>. Native Boolean binds and
+          array DML cannot be mixed on a parsed statement; reparse first.
+          Other names may be bound in separate ordinary calls.
 
           <B>Orabind</B> will return "0" when bindings  are  successful;
           "1003"  if a previous SQL has not been parsed with <B>ora-</B>
@@ -416,10 +432,11 @@ Oratcl
 
      <B>orafetch</B> <I>statement</I>-<I>handle</I> ?options ...?
           Retrieve data from the database as specified  by  prior
-          <B>oraparse</B>,   <B>orabind</B>,  <B>oraxec</B>  calls.   All  values  are
-          converted to character strings except ref_cursors which
-          will  be represented in the datavariable list as a null
-          string. <B>Orafetch</B> returns the code from the  OCIStmtExe-
+          <B>oraparse</B>, <B>orabind</B>, and <B>oraexec</B> calls. Values are generally
+          strings; BLOBs are byte arrays, ref_cursors appear as empty strings,
+          and native BOOLEAN values are Tcl Booleans (1 or 0). BOOLEAN fetches
+          remain text by default; see <B>oraconfig nativeboolean</B>.
+          <B>Orafetch</B> returns the code from the  OCIStmtExe-
           cute()  library  function.  Likely values include 0 for
           success, 1403 for no more data, and -3123 for asynchro-
           nous still executing.
@@ -1125,7 +1142,7 @@ Oratcl
 
 </PRE>
 <H2>AUTHOR</H2><PRE>
-     Todd Helfter, Version 5.0.2
+     Todd Helfter, Version 5.1
 
      thelfter@gmail.com
 

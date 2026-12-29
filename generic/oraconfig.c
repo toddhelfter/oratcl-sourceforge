@@ -42,6 +42,7 @@ static const ConfigOpt configOpts[] = {
     {"longpsize", CFG_INT, 0, MAX_LONGP_SIZE, offsetof(OratclStms, longpsize)},
     {"numbsize", CFG_INT, 1, MAX_NUMB_SIZE, offsetof(OratclStms, numbsize)},
     {"datesize", CFG_INT, 1, MAX_DATE_SIZE, offsetof(OratclStms, datesize)},
+    {"nativeboolean", CFG_BOOL, 0, 0, offsetof(OratclStms, nativeboolean)},
     {NULL, 0, 0, 0, 0}};
 
 #define CONFIG_OPT_COUNT ((int) (sizeof(configOpts) / sizeof(configOpts[0])) - 1)

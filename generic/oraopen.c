@@ -112,6 +112,7 @@ Oratcl_Open(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     StmPtr->bindsize = ORA_BIND_SIZE;
     StmPtr->numbsize = ORA_NUMB_SIZE;
     StmPtr->datesize = ORA_DATE_SIZE;
+    StmPtr->nativeboolean = 0;
     StmPtr->nullvalue = Tcl_NewStringObj("default", -1);
     Tcl_IncrRefCount(StmPtr->nullvalue);
     StmPtr->fetchidx = 0;

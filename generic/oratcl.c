@@ -914,8 +914,15 @@ Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr
         return Tcl_NewStringObj("", 0);
     }
 
-    stride = (size_t) col->column.valuesz + 1;
+    stride = (size_t) col->column.valuesz + (col->dty == SQLT_BOL ? 0 : 1);
     data = col->column.valuep + stride * (size_t) rn;
+
+    if (col->dty == SQLT_BOL) {
+        int value;
+
+        memcpy(&value, data, sizeof(value));
+        return Tcl_NewBooleanObj(value != 0);
+    }
 
     /*
      * Oracle cuts a LONG or LONG RAW value that does not fit the buffer and sets the column's
@@ -1098,6 +1105,12 @@ Oratcl_ColSizes(const OratclStms *StmPtr, OratclCols *col)
     col->column.valuesz = col->column.size;
 
     switch (col->column.typecode) {
+    case SQLT_BOL:
+        if (StmPtr->nativeboolean) {
+            col->dty = SQLT_BOL;
+            col->column.valuesz = sizeof(int);
+        }
+        break;
     case SQLT_CHR: /* 1 */
     case SQLT_CUR: /* 102 */
         break;
@@ -1193,7 +1206,7 @@ Oratcl_ColDefine(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, Ora
                              (sb2 *) col->indp, (ub2 *) col->rlenp, (ub2 *) col->rcodep,
                              (ub4) OCI_DEFAULT);
     } else {
-        size_t stride = (size_t) col->column.valuesz + 1;
+        size_t stride = (size_t) col->column.valuesz + (col->dty == SQLT_BOL ? 0 : 1);
 
         if (stride > INT_MAX || (rows != 0 && stride > SIZE_MAX / rows)) {
             Tcl_SetObjResult(interp,

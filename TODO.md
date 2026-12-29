@@ -223,7 +223,7 @@ against the same controls before deciding on an implementation.
 `tests/sql26.test` covers supported 26ai SQL and skips when the required types or
 `USERS` tablespace are unavailable. Reusing the `OCIServerRelease2` text in
 `orainfo server` was deliberately dropped (see above). Native boolean binds, vector and
-JSON representations, token login, statement caching and 64-bit binds remain deferred;
+JSON representations, token login, statement caching and 64-bit binds were deferred;
 each needs its own design.
 
 ### Part B: Oracle 26ai database features
@@ -246,14 +246,59 @@ Features that need driver work:
 - [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
   natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
   `OSON`). Binding a vector from a Tcl list is the part that needs design
-- [ ] `BOOLEAN` binds and fetches as a native type (`SQLT_BOL`) rather than as the text `T`/`F`.
-  Consider an opt-in per-statement `oraconfig` option for native fetches, retaining `T`/`F` by
-  default. Design an explicit type selection for binds so that values such as `1` are not
-  ambiguously treated as numbers or booleans, and define NULL handling. Add regression tests
-  for legacy and opt-in behavior, including bind and fetch round trips and NULLs
-- [ ] Token-based login for Azure AD and OCI IAM OAuth2 (single sign-on): session attributes
-  such as `OCI_ATTR_TOKEN` in `oralogon`, which is a new authentication path rather than a
-  column type
+- [x] Native `BOOLEAN` (`SQLT_BOL`) in 5.1:
+  - [x] Add a per-statement `oraconfig` opt-in for native fetches returning Tcl `1`/`0`,
+    preserving legacy text fetches by default and honoring `nullvalue`.
+  - [x] Add explicitly typed Boolean binds, define NULL and rebind behavior, and avoid
+    changing the meaning of ordinary values such as `1`.
+  - [x] Test legacy and native behavior, true/false/NULL round trips, rebinding and multirow
+    fetches. Oracle client 23.26 with 26ai was tested, as was PL/SQL binding with client
+    18.5; the older client describes SQL BOOLEAN as NUMBER, even with the opt-in. An older
+    database server has not yet been tested.
+- [ ] Token-based login for Microsoft Entra ID (Azure AD) and OCI IAM:
+  - [ ] Verify whether the existing external-credentials login works with Oracle Net
+    configured to obtain a token or read one from a file, before adding driver code.
+  - [ ] Investigate the OCI C token and private-key APIs and supported client versions;
+    design an explicit application-supplied token login, without acquiring or refreshing
+    tokens in Oratcl initially.
+  - [ ] Document database identity-provider trust and identity mapping, TLS, client
+    configuration and provider-specific requirements. A third-party token works only when
+    the Oracle client and configured database support it.
+  - [ ] Test configured-provider login, invalid and expired tokens, TLS, and unchanged
+    password login; never log tokens or private keys.
+- [ ] Keycloak test stack (a self-hosted OAuth2 provider, so no AD or Entra ID tenant is
+  needed). It does not test Entra ID or OCI IAM specifics.
+
+  As of 2026-12-29: the test client and database are both 23.26.3. Oracle lists the
+  configurable `OAUTH2` provider, with Keycloak as the first supported one, as new in
+  [23.26.4](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/changes-this-release-oracle-deep-data-security.html).
+  Not confirmed: that the Free edition includes it (the licensing table lists Entra ID
+  authentication, but no row for Deep Data Security or generic OAuth2), and that the OCI
+  client logs Oratcl in with a Keycloak token.
+
+  - [x] Instant Client 23.26.4 installed beside 23.26.3, in `~/instantclient_23_26_4` (its
+    zips unpack to `instantclient_23_26`, the old directory's name). A build against it
+    passed the test suite against the 23.26.3 database (2026-12-29; the two `taf.test`
+    tests were skipped).
+  - [ ] Get a 23.26.4 database. First choice: the
+    `container-registry.oracle.com/database/free:23.26.4.0` image (not `-lite`) under
+    Podman on the OEL8 server, on other ports, leaving the current database alone.
+    Replacing the RPM install instead means Data Pump export, deinstall, install and import
+    ([Oracle's procedure](https://docs.oracle.com/en/database/oracle//oracle-database/26/xeinl/moving-from-previous-versions-of-oracle-database-xe-or-free-to-oracle-ai-database-free.html)).
+  - [ ] Run Keycloak under Podman: a test realm, a public client using the authorization
+    code grant with PKCE, a test user, realm roles, and the database audience and claims.
+  - [ ] Configure TLS: TCPS on the database, and HTTPS for Keycloak with a certificate
+    that both the database and the token-fetching client trust.
+  - [ ] In the test PDB, set `IDENTITY_PROVIDER_TYPE=OAUTH2` and
+    `IDENTITY_PROVIDER_CONFIG` (issuer, `jwks_uri`, audience, claim mappings) and map the
+    roles
+    ([database setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-database-iam-integration.html)).
+  - [ ] Obtain an access token into a file outside the repository, set `TOKEN_AUTH=OAUTH`
+    and `TOKEN_LOCATION`
+    ([client setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-sql-client-end-user-direct-logon.html)),
+    and log in with `/@alias` from SQL*Plus first (the control).
+  - [ ] Log in the same way with `oralogon /@alias`. This answers the external-credentials
+    question above and decides whether driver code is needed.
 - [x] Unicode 15 text: covered by the UTF-8 client character set (done in 5.0.2, see the CHANGELOG)
 
 Features that need no driver work (SQL or server side, they already work through `orasql`,
@@ -281,22 +326,28 @@ The Oratcl side is done: the ThreadSanitizer runs of Story 20 (Tcl 9.0.3 and 9.1
 the valgrind memcheck, AddressSanitizer and UBSan runs of the whole suite (all in the CHANGELOG, 5.0.2) found nothing in
 Oratcl's own code; every warning was in Tcl or in Oracle's client library. What is left is for the maintainer to decide
 whether to report or patch the Tcl findings below. None of it blocks a release. The cheapest first step is a comment on
-ticket 112af76b09 asking for a 9.0.x backport; the `UnloadLibrary` patch is the best first new ticket.
+ticket 112af76b09 asking for a 9.0.x backport; `UnloadLibrary` is a candidate for a new report after further review.
 
 - [ ] **Decide whether to contribute to Tcl.** Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to
-  GitHub pull requests. What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
-  - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
-    11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
-    9.0.x backport;
-  - `UnloadLibrary` (`generic/tclLoad.c`, 9.1.0 line 931) copies both reference counts into locals under `libraryMutex` and
-    then tests the fields without the lock; testing the locals is a one-line fix, patch in the session files
-    (`tcl-tclLoad-unload-refcount.patch`, against 9.1.0), a good first ticket;
-  - the unlocked read of `PMutex.thread` in `PMutexLock` (`unix/tclUnixThrd.c:101`) is logically safe but a data race by the
-    C standard (`volatile` is not atomic); a relaxed atomic access would fix it, but `pthread_t` is a pointer on macOS
-    and an integer on Linux, so it needs care;
-  - left alone as deliberate or idempotent: the dirty read of `numFree` in `GetBlocks` (documented in a comment) and the
-    store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
-    atomic macros)
+  GitHub pull requests. **Reviewed 2026-12-29:** compared the official
+  [9.1.1 RC0 source](https://sourceforge.net/projects/tcl/files/Tcl/9.1.1/tcl-core9.1.1rc0-src.tar.gz/download)
+  with [9.0.5](https://sourceforge.net/projects/tcl/files/Tcl/9.0.5/tcl9.0.5-src.tar.gz/download) and the current
+  Tcl trunk and `core-9-0-branch`. The local Oratcl build uses Tcl 9.1.0. This was source inspection, not a new
+  sanitizer run:
+  - The `Tcl_MutexLock` lazy-initialization race is fixed in **9.1.1 RC0** on Unix and Windows by acquire/release
+    accesses ([ticket 112af76b09](https://core.tcl-lang.org/tcl/info/112af76b09),
+    [check-in 2a5c8f5388](https://core.tcl-lang.org/tcl/info/2a5c8f5388)). It remains in 9.1.0, 9.0.5 and the
+    current 9.0 branch. The ticket is still open; a comment could request a 9.0.x backport.
+  - `UnloadLibrary` (`generic/tclLoad.c:931` in RC0) still copies both reference counts under `libraryMutex` and
+    then reads the fields without the lock; current trunk does the same. Testing the copied locals would eliminate
+    that unlocked read, but the snapshots may become stale: review synchronization and library lifetime before
+    calling the one-line patch a complete fix or proposing it upstream.
+  - `PMutexLock` (`unix/tclUnixThrd.c:112` in RC0) still reads `volatile PMutex.thread` without synchronization;
+    current trunk does too. `volatile` is not atomic, so this is a C data race. A relaxed atomic approach needs
+    portability review because `pthread_t` differs across platforms.
+  - The deliberately dirty `numFree` read in `GetBlocks` and the `tclStubsPtr` stores in `Tcl_InitStubs` also
+    remain in RC0. They were left alone in the original review; a deliberate or same-value access is not by itself
+    atomic or proof that a data race is safe.
 
 ## Story 26: Oratcl 5.1
 
