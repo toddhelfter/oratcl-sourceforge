@@ -1276,7 +1276,7 @@ orabind $stm :v {[1.5,2.5,3.5]} :d {{"a":1}}
 oraexec $stm
 ```
 
-An ordinary BOOLEAN bind can be used in a Boolean expression: `select 'yes' where :b = true` with `orabind $stm :b true` (or `false`). For a native bind use `orabind $stm -boolean :b true`; pass `{}` for NULL. For native fetches, set `oraconfig $stm nativeboolean 1` before `oraparse`; true and false then return as `1` and `0`. A VECTOR column cannot be created in the SYSTEM tablespace (ORA-43853): name another tablespace.
+A VECTOR column cannot be created in the SYSTEM tablespace (ORA-43853): name another tablespace.
 
 **SQL that works as it is**, each with a test in `tests/sql26.test`:
 
@@ -1293,7 +1293,489 @@ select * from graph_table (g match (v is item where v.tag = 'a')
 
 **An older client** reports less: an Oracle 19c client describes a VECTOR as a CLOB, fetches a BOOLEAN as `1` or `0`, and does not append the error help URL to messages (so there is nothing to suppress). Oratcl works with such a client; only the new column types look different.
 
-**Not supported yet:** a vector fetched or bound as a Tcl list of numbers, JSON as binary OSON, and token login (Azure AD, OCI IAM). Each needs a design of its own and is on the TODO list.
+**Not supported yet:** a vector fetched or bound as a Tcl list of numbers and JSON as binary OSON. Each needs a design of its own and is on the TODO list. Oracle Net-managed OAuth2 token login works in the configuration below; an Oratcl API for an application-supplied token has not been implemented.
+
+### Native BOOLEAN fetches and binds
+
+Oratcl 5.1 can fetch and bind Oracle BOOLEAN values using OCI's native `SQLT_BOL` type. Both features are opt-in: existing scripts retain ordinary string binds and the Oracle client's text representation when fetching. With the tested 23.26 client, that representation is `T` or `F`; other clients can return something different.
+
+**Fetching.** Set `nativeboolean` on each statement handle before parsing a query to fetch columns the client describes as BOOLEAN as Tcl `1` or `0`. SQL NULL is returned as the statement's `nullvalue`, which defaults to the empty string. Changing the option affects the next parse, not a query already parsed; a REF CURSOR is described at execution. The following example uses an open statement handle `$stm` and sets a visible NULL marker:
+
+```tcl
+set sql {select flag from (
+    select 1 id, true flag from dual
+    union all select 2, false from dual
+    union all select 3, cast(null as boolean) from dual
+) order by id}
+
+foreach mode {0 1} {
+    oraconfig $stm nativeboolean $mode nullvalue NULL
+    oraparse $stm $sql
+    oraexec $stm
+    set values {}
+    while {[orafetch $stm -datavariable row] == 0} {
+        lappend values [lindex $row 0]
+    }
+    puts "$mode: $values"
+}
+```
+
+With the tested client, this prints:
+
+```text
+0: T F NULL
+1: 1 0 NULL
+```
+
+`nativeboolean` defaults to `0` for each new statement. Set it back to `0` and reparse to use the client's legacy representation again. `nullvalue` is also per statement; choose a marker appropriate for the application.
+
+**Binding.** Use `-boolean` to bind one or more name/value pairs as `SQLT_BOL`. Tcl Boolean values such as `true`, `false`, `1`, and `0` are accepted; an empty string (`{}`) means SQL NULL, and an invalid Boolean is an error. This example binds and fetches each value using the same open `$stm`:
+
+```tcl
+oraconfig $stm nativeboolean 1 nullvalue NULL
+oraparse $stm {select case when :b = true then true
+                           when :b = false then false
+                           else cast(null as boolean) end from dual}
+foreach value {true false {}} {
+    orabind $stm -boolean :b $value
+    oraexec $stm
+    orafetch $stm -datavariable row
+    puts [lindex $row 0]
+}
+```
+
+The output is `1`, `0`, and `NULL` on separate lines. `nativeboolean` controls fetches only; it is not required for `-boolean` binds. All pairs in a `-boolean` call are native Boolean binds. Supply non-Boolean values in separate ordinary `orabind` calls. Rebinding a name with or without `-boolean` changes its bind type accordingly. Native Boolean binds and array DML cannot be mixed on the same parsed statement; reparse before switching. `orabindexec` and `oraplexec` also accept `-boolean`.
+
+For example, a PL/SQL IN OUT bind returns its changed value through `orafetch`:
+
+```tcl
+oraplexec $stm {begin :b := not :b; end;} -boolean :b true
+orafetch $stm -datavariable row
+puts [lindex $row 0]
+```
+
+This prints `0`. Native PL/SQL IN OUT values return `1`, `0`, or the configured `nullvalue`.
+
+**Compatibility.** Native support depends on the client and database. SQL BOOLEAN fetch and bind were tested with Oracle 26ai and client 23.26; PL/SQL Boolean binding was also tested with client 18.5. An older client can describe a SQL BOOLEAN as another type, so `nativeboolean` will not convert that column even when enabled. An older database server has not yet been tested. Leave native features off for existing scripts or combinations that do not support them; Oratcl does not automatically substitute a compatible native type.
+
+### OAuth2 token login with Keycloak: an isolated lab
+
+Oratcl can use an access token **without an Oratcl code change** when the Oracle client is configured to read the token from a file. `oralogon /@alias` uses OCI external credentials; Oracle Net reads and presents the token. Neither Oratcl nor SQL*Plus obtains or refreshes it in this flow.
+
+Oratcl's external-credentials support and Oracle's OAuth2 login both predate this lab: Oracle documents Azure AD OAuth2 access-token login for [Oracle Database 19.16](https://docs.oracle.com/en/database/oracle/oracle-database/19/dbseg/updates-oracle-database-security-19c.html). What is new in [23.26.4](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/changes-this-release-oracle-deep-data-security.html) is the configurable `OAUTH2` identity-provider type, with Keycloak as its initial supported provider. We have not tested this token-file login with older clients or databases.
+
+This lab was tested with Oratcl 5.1, Instant Client 23.26.4, Oracle AI Database 26ai Free 23.26.4, Keycloak 26.8.4 and rootless Podman 4.9 on Oracle Linux 8. SQL*Plus and Oratcl both logged in as the Keycloak user over TCPS using TLS 1.3. The Oracle session was schema-less (`XS$NULL`); `ORA_END_USER_CONTEXT.username` identified the user, and the mapped data role and `CREATE SESSION` privilege were active. The original password login still worked over TCP and TCPS. Oracle lists the configurable `OAUTH2` identity provider as new in 23.26.4.
+
+This establishes technical behavior in that combination, **not** licensing entitlement: confirm the applicable Oracle Free terms. Microsoft Entra ID, OCI IAM, older clients and servers, expired tokens and invalid tokens were not tested. Keycloak does not prove provider-specific Entra ID or OCI IAM behavior. See Oracle's [direct-logon setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/iam-managed-users-connecting-directly-5.html), [database IAM configuration](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-database-iam-integration.html) and [SQL-client configuration](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-sql-client-end-user-direct-logon.html).
+
+**Use a disposable test VM and PDB.** The example enables Keycloak development mode, uses its embedded development database, disables client-certificate authentication for the test listener and installs a private test CA into the VM's system trust store. The CA is then trusted by *all* applications using that store. This is not a production deployment. Restrict the HTTPS and TCPS ports to trusted hosts; Keycloak's admin console is also reachable on its HTTPS port. Never commit or print passwords, private keys or tokens. Use trusted TLS and certificate name matching; do not disable certificate validation to make a connection work.
+
+The examples use the following names; replace hostnames, addresses, paths and the PDB GUID consistently. `db.example.test` must resolve to the VM from both the database and the client. A stable address is preferable: if the address changes, a container bound to the old address cannot start.
+
+| Item | Lab value |
+|---|---|
+| VM / database host | `db.example.test` |
+| Keycloak HTTPS | `https://db.example.test:8443` |
+| Keycloak realm / user | `oratcl` / `oratcl-test` |
+| Public client / database audience | `oratcl-sql` / `oratcl-db` |
+| Keycloak realm role / Oracle data role | `ORATCL_USER` / `ORATCL_OAUTH_DATA` |
+| Oracle PDB / TCPS port | `FREEPDB1` / `2484` |
+
+#### 1. Run Keycloak with HTTPS
+
+On the VM, as the lab user, set a private working directory and the VM's bridged address. Use the actual address in place of `192.0.2.10`. This procedure creates new files, a Podman secret and a volume; choose another name if they already exist.
+
+```sh
+umask 077
+export LAB="$HOME/oratcl-keycloak-lab"
+export HOST=db.example.test
+export BIND_ADDRESS=192.0.2.10
+mkdir -m 700 "$LAB" "$LAB/tls"
+```
+
+Create a test CA and a Keycloak certificate. The separate CA configuration avoids duplicate certificate extensions. Keep `ca.key`, `server.key` and the password file private. The certificate is valid for one year; replace it before expiry.
+
+```sh
+openssl genrsa -out "$LAB/ca.key" 2048
+cat > "$LAB/ca-ext.cnf" <<'EOF'
+[req]
+distinguished_name=dn
+prompt=no
+x509_extensions=ca_extensions
+[dn]
+CN=Oratcl Keycloak Test CA
+[ca_extensions]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+EOF
+openssl req -new -x509 -sha256 -days 730 -key "$LAB/ca.key" \
+  -out "$LAB/ca.crt" -config "$LAB/ca-ext.cnf"
+openssl genrsa -out "$LAB/tls/server.key" 2048
+openssl req -new -sha256 -key "$LAB/tls/server.key" \
+  -out "$LAB/server.csr" -subj "/CN=$HOST"
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' \
+  'keyUsage=critical,digitalSignature,keyEncipherment' \
+  'extendedKeyUsage=serverAuth' "subjectAltName=DNS:$HOST" > "$LAB/server-ext.cnf"
+openssl x509 -req -sha256 -days 365 -in "$LAB/server.csr" \
+  -CA "$LAB/ca.crt" -CAkey "$LAB/ca.key" -CAcreateserial \
+  -out "$LAB/tls/server.crt" -extfile "$LAB/server-ext.cnf"
+openssl verify -CAfile "$LAB/ca.crt" -verify_hostname "$HOST" "$LAB/tls/server.crt"
+```
+
+Pull the pinned image and create a persistent volume and a temporary bootstrap-admin password. The Podman secret keeps the password out of the container command line; the owner-only file lets the lab administrator retrieve it locally. Do not send its contents to another person or paste it into a ticket.
+
+```sh
+podman pull quay.io/keycloak/keycloak:26.8.4
+openssl rand -hex 24 | tr -d '\n' > "$LAB/admin-password"
+podman secret create oratcl-keycloak-admin "$LAB/admin-password"
+podman volume create oratcl-keycloak-data
+```
+
+Create the container and a user service. `:Z` is for an SELinux-enforcing host. `start-dev` and the embedded database are strictly for this lab. The tested Podman version generates a systemd unit with `podman generate systemd`; that command is deprecated in newer Podman releases, where [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) is preferred.
+
+```sh
+sudo loginctl enable-linger "$USER"
+podman create --name oratcl-keycloak --userns keep-id \
+  -p "$BIND_ADDRESS:8443:8443" \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+  --secret source=oratcl-keycloak-admin,type=env,target=KC_BOOTSTRAP_ADMIN_PASSWORD \
+  -v oratcl-keycloak-data:/opt/keycloak/data \
+  -v "$LAB/tls:/etc/keycloak/tls:ro,Z" \
+  quay.io/keycloak/keycloak:26.8.4 start-dev \
+  --hostname="https://$HOST:8443" --http-enabled=false \
+  --https-certificate-file=/etc/keycloak/tls/server.crt \
+  --https-certificate-key-file=/etc/keycloak/tls/server.key
+mkdir -p "$HOME/.config/systemd/user"
+cd "$HOME/.config/systemd/user"
+podman generate systemd --new --name --restart-policy=on-failure --files oratcl-keycloak
+podman rm oratcl-keycloak
+systemctl --user daemon-reload
+systemctl --user enable --now container-oratcl-keycloak.service
+systemctl --user is-active container-oratcl-keycloak.service
+curl --noproxy '*' --fail --show-error --cacert "$LAB/ca.crt" \
+  "https://$HOST:8443/realms/master/.well-known/openid-configuration"
+```
+
+The removal command above removes only the newly created container definition after generating the unit, not its volume; the service creates the container again. Wait for discovery to respond. The test service was also restarted and the realm remained available. Before using the console at `https://db.example.test:8443/admin/`, arrange for the browser to trust `ca.crt` using its supported trust-store procedure. The `admin` bootstrap account is temporary: create a permanent administrator and remove the bootstrap account after verifying the replacement. Do not distribute or install `ca.key`.
+
+#### 2. Create the realm and token claims
+
+In the Keycloak admin console:
+
+1. Create realm `oratcl` and realm role `ORATCL_USER`. Create an enabled user `oratcl-test`, fill in its required profile fields, set a non-temporary test password and assign the role. The lab used a non-deliverable `example.invalid` address.
+2. Create OpenID Connect client `oratcl-sql` as a **public** client. Enable Standard Flow, require PKCE with `S256`, and disable Direct Access Grants and implicit flow. Allow only `http://127.0.0.1:8765/callback` and `http://localhost:8765/callback` as redirect URIs.
+3. In the client's dedicated scope, add a hard-coded audience mapper: custom audience `oratcl-db`, included in the **access token**. Add a User Realm Role mapper: claim name `roles`, multivalued, included in the access token. The claim must be a top-level array, not `realm_access.roles`.
+4. Evaluate a token for the test user. Confirm its `iss`, `aud`, `preferred_username`, `azp` and top-level `roles` claims. Do not print or save the token in the repository. Keycloak used `azp` for the public client ID; `client_id` was absent in this test.
+
+The database uses the realm URL as the issuer and retrieves signing keys from its `protocol/openid-connect/certs` endpoint. A database audience and role mapping are necessary; a valid token for an unrelated audience is not sufficient.
+
+#### 3. Create Oracle wallets and configure the PDB
+
+Back up the test database and existing Oracle Net files before changing them. The steps below require the Oracle software owner and a SYSDBA. They restart the database and listener. Do not replace an existing `WALLET_ROOT` or wallet: integrate with the existing configuration instead.
+
+For this lab, create an auto-login-only server wallet containing a self-signed database certificate and the Keycloak CA. Protect the wallet: an auto-login wallet containing a private key can be used by anyone who can read it. The subject and SAN must match the database hostname the client uses.
+
+```sh
+export ORACLE_HOME=/opt/oracle/product/26ai/dbhomeFree
+mkdir -m 700 "$LAB/db-wallet" "$LAB/client-wallet"
+"$ORACLE_HOME/bin/orapki" wallet create -wallet "$LAB/db-wallet" -auto_login_only
+"$ORACLE_HOME/bin/orapki" wallet add -wallet "$LAB/db-wallet" \
+  -dn "CN=$HOST" -asym_alg RSA -keysize 2048 -sign_alg sha256 \
+  -self_signed -validity 365 -addext_san "DNS:$HOST" -auto_login_only
+"$ORACLE_HOME/bin/orapki" wallet add -wallet "$LAB/db-wallet" \
+  -trusted_cert -cert "$LAB/ca.crt" -auto_login_only
+"$ORACLE_HOME/bin/orapki" wallet export -wallet "$LAB/db-wallet" \
+  -dn "CN=$HOST" -cert "$LAB/db-cert.crt"
+"$ORACLE_HOME/bin/orapki" wallet create -wallet "$LAB/client-wallet" -auto_login_only
+"$ORACLE_HOME/bin/orapki" wallet add -wallet "$LAB/client-wallet" \
+  -trusted_cert -cert "$LAB/db-cert.crt" -auto_login_only
+"$ORACLE_HOME/bin/orapki" wallet display -wallet "$LAB/client-wallet"
+```
+
+The client wallet should contain the database certificate under **Trusted Certificates** and no user certificate or private key. Find the PDB GUID as a database administrator:
+
+```sql
+SELECT name, RAWTOHEX(guid) FROM v$pdbs;
+SHOW PARAMETER wallet_root
+```
+
+If `WALLET_ROOT` is unset, install the server wallet under a new wallet root, readable only by the Oracle software owner:
+
+```sh
+export WALLET_ROOT=/opt/oracle/admin/FREE/oratcl-wallet
+export PDB_GUID=0123456789ABCDEF0123456789ABCDEF
+sudo install -d -o oracle -g oinstall -m 750 "$WALLET_ROOT/$PDB_GUID/tls"
+sudo install -o oracle -g oinstall -m 600 "$LAB/db-wallet/cwallet.sso" \
+  "$WALLET_ROOT/$PDB_GUID/tls/cwallet.sso"
+```
+
+Replace the example GUID with the one returned by Oracle. Once the installed wallet is verified, protect or remove the extra `$LAB/db-wallet/cwallet.sso` copy, which also contains the database private key. The database's HTTPS request to Keycloak needed OS trust as well as the CA in the wallet. On this isolated Oracle Linux VM:
+
+```sh
+sudo install -o root -g root -m 644 "$LAB/ca.crt" \
+  /etc/pki/ca-trust/source/anchors/oratcl-keycloak-test-ca.crt
+sudo update-ca-trust extract
+curl --noproxy '*' --fail --show-error \
+  "https://$HOST:8443/realms/oratcl/.well-known/openid-configuration"
+```
+
+This changes trust for the entire VM. Obtain approval first and use a restricted test CA; do not do this on a shared production server merely to run the example.
+
+Connect locally as `SYSDBA`, confirm `SHOW CON_NAME` is `CDB$ROOT`, and set the new root and restart. `WALLET_ROOT` is an instance-wide static parameter. After startup, confirm that `FREEPDB1` is read-write and open it if necessary.
+
+```sql
+ALTER SYSTEM SET WALLET_ROOT='/opt/oracle/admin/FREE/oratcl-wallet' SCOPE=SPFILE;
+SHUTDOWN IMMEDIATE
+STARTUP
+SHOW PARAMETER WALLET_ROOT
+SHOW PDBS
+```
+
+In the test PDB, confirm the current identity provider is `NONE` before changing it. The compact JSON omits `unique_id_claim` and `roles_claim`, whose documented defaults are `sub` and `roles`. The Oracle database rejected the longer configuration used initially with `ORA-32021`, reporting a 255-character parameter limit. The lab configuration contains only ASCII, so its character and byte counts are the same. If your hostname makes this example too long, use an appropriately shorter resolvable test hostname and matching certificates; do not omit required fields.
+
+```sql
+ALTER SESSION SET CONTAINER=FREEPDB1;
+SHOW PARAMETER identity_provider
+ALTER SYSTEM SET IDENTITY_PROVIDER_TYPE=OAUTH2 SCOPE=BOTH;
+ALTER SYSTEM SET IDENTITY_PROVIDER_CONFIG='{"issuer":"https://db.example.test:8443/realms/oratcl","jwks_uri":"https://db.example.test:8443/realms/oratcl/protocol/openid-connect/certs","audience":"oratcl-db","username_claim":"preferred_username","application_id_claim":"azp"}' SCOPE=BOTH;
+
+CREATE DATA ROLE ORATCL_OAUTH_DATA MAPPED TO 'ROLE=ORATCL_USER';
+CREATE ROLE ORATCL_OAUTH_LOGIN;
+GRANT CREATE SESSION TO ORATCL_OAUTH_LOGIN;
+GRANT ORATCL_OAUTH_LOGIN TO ORATCL_OAUTH_DATA;
+```
+
+This grants login only, not a schema or application data access. Configure additional data roles and grants deliberately for your application.
+
+#### 4. Enable TCPS and token authentication
+
+Back up `$ORACLE_HOME/network/admin/listener.ora` and `sqlnet.ora`. Preserve the existing TCP and IPC addresses. In the listener's existing address list add:
+
+```text
+(ADDRESS = (PROTOCOL = TCPS)(HOST = db.example.test)(PORT = 2484))
+```
+
+Add these listener settings, replacing `<PDB_GUID>`:
+
+```text
+WALLET_LOCATION = (SOURCE = (METHOD = FILE)
+  (METHOD_DATA = (DIRECTORY = /opt/oracle/admin/FREE/oratcl-wallet/<PDB_GUID>/tls)))
+TLS_CLIENT_AUTHENTICATION = FALSE
+```
+
+The lab's server `sqlnet.ora` retained its existing name-resolution settings and added:
+
+```text
+SQLNET.AUTHENTICATION_SERVICES = (BEQ, TOKENAUTH)
+TLS_CLIENT_AUTHENTICATION = FALSE
+SQLNET.IGNORE_ANO_ENCRYPTION_FOR_TCPS = TRUE
+```
+
+These settings affect the VM's network configuration, not just this PDB; they can affect other authentication methods. Do not replace existing settings on a shared server without reviewing them. Oracle 26ai uses `WALLET_ROOT` for the database server wallet; the listener still needs `WALLET_LOCATION`.
+
+As the Oracle software owner, restart the listener and verify that both TCP and TCPS endpoints and the `freepdb1` service appear:
+
+```sh
+export ORACLE_HOME=/opt/oracle/product/26ai/dbhomeFree
+"$ORACLE_HOME/bin/lsnrctl" stop
+"$ORACLE_HOME/bin/lsnrctl" start
+"$ORACLE_HOME/bin/lsnrctl" status
+```
+
+In the lab, `lsnrctl reload` returned success but did not add the TCPS endpoint; a restart did. Dynamic PDB service registration may take a short time.
+
+#### 5. Configure the client and obtain a token
+
+On the client, create a private directory separate from the existing Oracle Net configuration. Copy **only** the client trust wallet and the public Keycloak CA certificate from the VM over an authenticated channel. The server wallet and CA private key must stay on the VM. Substitute the VM account and paths below:
+
+```sh
+umask 077
+export TNS_ADMIN="$HOME/.oratcl-oauth-client"
+mkdir -m 700 "$TNS_ADMIN" "$TNS_ADMIN/wallet" "$TNS_ADMIN/token"
+scp labuser@db.example.test:/home/labuser/oratcl-keycloak-lab/client-wallet/cwallet.sso \
+  "$TNS_ADMIN/wallet/cwallet.sso"
+scp labuser@db.example.test:/home/labuser/oratcl-keycloak-lab/ca.crt "$TNS_ADMIN/keycloak-ca.crt"
+chmod 600 "$TNS_ADMIN/wallet/cwallet.sso" "$TNS_ADMIN/keycloak-ca.crt"
+```
+
+In the isolated `$TNS_ADMIN/sqlnet.ora`, substitute the absolute client wallet path:
+
+```text
+WALLET_LOCATION = (SOURCE = (METHOD = FILE)
+  (METHOD_DATA = (DIRECTORY = /home/labuser/.oratcl-oauth-client/wallet)))
+TLS_SERVER_DN_MATCH = TRUE
+SSL_SERVER_DN_MATCH = TRUE
+TLS_CLIENT_AUTHENTICATION = FALSE
+```
+
+In `$TNS_ADMIN/tnsnames.ora`, substitute the absolute token directory and certificate DN:
+
+```text
+ORATCL_OAUTH =
+  (DESCRIPTION =
+    (ADDRESS = (PROTOCOL = TCPS)(HOST = db.example.test)(PORT = 2484))
+    (CONNECT_DATA = (SERVICE_NAME = FREEPDB1))
+    (SECURITY =
+      (SSL_SERVER_DN_MATCH = TRUE)
+      (SSL_SERVER_CERT_DN = "CN=db.example.test")
+      (TOKEN_AUTH = OAUTH)
+      (TOKEN_LOCATION = /home/labuser/.oratcl-oauth-client/token))
+  )
+```
+
+Oracle Net reads the access token from the file named `token` in `TOKEN_LOCATION`. The tested client returned `ORA-25704` with only the newer `TLS_SERVER_DN_MATCH` spelling in the alias; the legacy `SSL_SERVER_DN_MATCH` and `SSL_SERVER_CERT_DN` spellings shown above worked. Both matching settings are **true**; this does not disable server verification. Oracle is deprecating the `SSL_` names, so check the documentation for your client version.
+
+Obtain a short-lived **access token**, not an ID token, from Keycloak using authorization code with PKCE and put only its token value in `$TNS_ADMIN/token/token`, owned by the client user and mode `600`. Use a trusted OAuth client that supports PKCE and the registered redirect URI; SQL*Plus and Oratcl do not open a browser for this Keycloak flow. The lab exercised the authorization-code flow with PKCE, verified the issuer, audience and top-level role claims, and transferred the token securely into this file. Token acquisition, expiry and refresh remain the application's or operator's responsibility. The token must be refreshed before a new login after it expires; an existing session is a separate matter governed by Oracle's session policies. Never print the token or put it in a connect string.
+
+For a reproducible **test-only** example, save the following as `get-keycloak-token.py` outside the repository. It prompts for the test user's password, verifies Keycloak's certificate against the supplied CA, performs the same authorization-code/PKCE exchange as the lab, and atomically writes the access token with mode `600`. It automates Keycloak's login form and can break if that form changes or requires another authentication step. For production, use a maintained browser-based OAuth client instead of automating password entry. Claim inspection here checks the expected values; Oracle validates the token and its signature when connecting.
+
+```python
+import base64
+import getpass
+import hashlib
+import html.parser
+import http.cookiejar
+import json
+import os
+import secrets
+import ssl
+import tempfile
+import urllib.parse
+import urllib.request
+
+base = os.environ["KEYCLOAK_URL"].rstrip("/")
+ca = os.environ["KEYCLOAK_CA"]
+token_file = os.environ["TOKEN_FILE"]
+redirect = "http://127.0.0.1:8765/callback"
+verifier = secrets.token_urlsafe(64)
+challenge = base64.urlsafe_b64encode(
+    hashlib.sha256(verifier.encode()).digest()
+).decode().rstrip("=")
+state = secrets.token_urlsafe(24)
+
+if not base.startswith("https://"):
+    raise SystemExit("Keycloak URL must use HTTPS")
+password = getpass.getpass("Keycloak test-user password: ")
+
+class Callback(Exception):
+    def __init__(self, url):
+        self.url = url
+
+class RedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if newurl.startswith(redirect + "?"):
+            raise Callback(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+class LoginForm(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.action = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form" and attrs.get("id") == "kc-form-login":
+            self.action = attrs.get("action")
+
+context = ssl.create_default_context(cafile=ca)
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPSHandler(context=context),
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+    RedirectHandler(),
+)
+params = {
+    "client_id": "oratcl-sql",
+    "response_type": "code",
+    "scope": "openid",
+    "redirect_uri": redirect,
+    "state": state,
+    "code_challenge": challenge,
+    "code_challenge_method": "S256",
+}
+auth = base + "/realms/oratcl/protocol/openid-connect/auth?"
+with opener.open(auth + urllib.parse.urlencode(params), timeout=20) as response:
+    form = LoginForm()
+    form.feed(response.read().decode())
+if not form.action or not form.action.startswith(base + "/"):
+    raise SystemExit("Expected Keycloak login form not found")
+
+login = urllib.parse.urlencode({
+    "username": "oratcl-test", "password": password, "credentialId": ""
+}).encode()
+try:
+    with opener.open(urllib.request.Request(form.action, data=login), timeout=20):
+        raise SystemExit("Login did not redirect to the expected callback")
+except Callback as callback:
+    args = urllib.parse.parse_qs(urllib.parse.urlsplit(callback.url).query)
+if args.get("state") != [state] or len(args.get("code", [])) != 1:
+    raise SystemExit("Authorization callback missing code or matching state")
+
+body = urllib.parse.urlencode({
+    "grant_type": "authorization_code",
+    "client_id": "oratcl-sql",
+    "redirect_uri": redirect,
+    "code_verifier": verifier,
+    "code": args["code"][0],
+}).encode()
+url = base + "/realms/oratcl/protocol/openid-connect/token"
+with opener.open(urllib.request.Request(url, data=body), timeout=20) as response:
+    token = json.load(response)["access_token"]
+payload = token.split(".")[1]
+claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+audience = claims.get("aud", [])
+if isinstance(audience, str):
+    audience = [audience]
+if (claims.get("iss") != base + "/realms/oratcl"
+        or "oratcl-db" not in audience
+        or "ORATCL_USER" not in claims.get("roles", [])):
+    raise SystemExit("Access token has unexpected issuer, audience or roles")
+
+directory = os.path.dirname(os.path.abspath(token_file))
+fd, temporary = tempfile.mkstemp(prefix=".token-", dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        output.write(token)
+    os.replace(temporary, token_file)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+print("Access token written to the private token file.")
+```
+
+Run it on the client after copying the CA certificate. It replaces the existing token file, if any; the token directory must already exist and be private.
+
+```sh
+export KEYCLOAK_URL=https://db.example.test:8443
+export KEYCLOAK_CA="$TNS_ADMIN/keycloak-ca.crt"
+export TOKEN_FILE="$TNS_ADMIN/token/token"
+python3 get-keycloak-token.py
+```
+
+First use SQL*Plus as a control:
+
+```sh
+export TNS_ADMIN="$HOME/.oratcl-oauth-client"
+sqlplus /@ORATCL_OAUTH
+```
+
+Then, with the same environment and an unexpired token:
+
+```tcl
+package require Oratcl 5.1
+set lda [oralogon /@ORATCL_OAUTH]
+set stm [oraopen $lda]
+orasql $stm {select ora_end_user_context.username,
+                    sys_context('userenv','network_protocol') from dual}
+orafetch $stm -datavariable row
+puts $row
+oraclose $stm
+oralogoff $lda
+```
+
+The test returned the Keycloak username and `tcps`. `SELECT role_name FROM v$end_user_data_role` returned `ORATCL_OAUTH_DATA`; `SELECT privilege FROM session_privs` included `CREATE SESSION`. Remove the short-lived token file when finished. To troubleshoot, check the listener and PDB, token expiry and claims, both certificate trust paths, and Oracle's alert log. `ORA-29024` while fetching the JWKS endpoint indicated that the database host did not yet trust the Keycloak CA in this lab.
 
 ## Altering Oratcl’s default behavior
 
