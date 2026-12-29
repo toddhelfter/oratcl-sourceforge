@@ -84,6 +84,21 @@ Oratcl_BindStoreValue(OratclCols *col, Tcl_Obj *valueObj)
     return fits;
 }
 
+static int
+Oratcl_BindStoreBoolean(Tcl_Interp *interp, OratclCols *col, Tcl_Obj *valueObj)
+{
+    Tcl_Size len;
+    int value = 0;
+
+    (void) Tcl_GetStringFromObj(valueObj, &len);
+    if (len != 0 && Tcl_GetBooleanFromObj(interp, valueObj, &value) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    memcpy(col->column.valuep, &value, sizeof(value));
+    col->indp[0] = len == 0 ? -1 : 0;
+    return TCL_OK;
+}
+
 /*
  * Oratcl_BindOne --
  *    Create the column for one :name value pair, bind it to the statement and
@@ -94,7 +109,7 @@ Oratcl_BindStoreValue(OratclCols *col, Tcl_Obj *valueObj)
 static int
 Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
                Tcl_HashEntry *stmHashPtr, OratclStms *StmPtr, OratclLogs *LogPtr, Tcl_Obj *nameObj,
-               Tcl_Obj *valueObj, int first, OratclCols **colPtr)
+               Tcl_Obj *valueObj, int first, int booleanBind, OratclCols **colPtr)
 {
     OratclCols *col;
     Tcl_HashEntry *refHashPtr = NULL;
@@ -134,7 +149,7 @@ Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
                 arrayMax = (ub4) len;
             }
         }
-    } else {
+    } else if (!booleanBind) {
         refHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetString(valueObj));
     }
 
@@ -176,14 +191,21 @@ Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
         col->array_count = arrayCount;
     } else {
         /* allocate adequate space for reuse */
-        col->column.valuesz = (ub4) StmPtr->bindsize;
-        col->column.valuep = Tcl_AttemptAlloc((size_t) col->column.valuesz + 1);
+        col->column.valuesz = booleanBind ? (ub4) sizeof(int) : (ub4) StmPtr->bindsize;
+        col->column.valuep = Tcl_AttemptAlloc((size_t) col->column.valuesz + (booleanBind ? 0 : 1));
         if (col->column.valuep == NULL) {
             Oratcl_ColFree(col);
             Oratcl_ErrorMsg(interp, cmdObj, ": allocation failure", nameObj, (char *) NULL);
             return TCL_ERROR;
         }
-        if (!Oratcl_BindStoreValue(col, valueObj)) {
+        if (booleanBind) {
+            col->column.typecode = SQLT_BOL;
+            col->dty = SQLT_BOL;
+            if (Oratcl_BindStoreBoolean(interp, col, valueObj) != TCL_OK) {
+                Oratcl_ColFree(col);
+                return TCL_ERROR;
+            }
+        } else if (!Oratcl_BindStoreValue(col, valueObj)) {
             Oratcl_ColFree(col);
             Oratcl_ErrorMsg(interp, cmdObj, ": bind value for ", nameObj,
                             " is too large for bindsize");
@@ -207,11 +229,11 @@ Oratcl_BindOne(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
                             (dvoid *) &RefPtr->stmhp, (sb4) 0, (ub2) SQLT_RSET, (dvoid *) 0,
                             (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0, (ub4) OCI_DEFAULT);
     } else {
-        rc = OCI_BindByName(StmPtr->stmhp, (OCIBind **) &col->bindp, LogPtr->errhp,
-                            (text *) col->column.name, (sb4) col->column.namesz,
-                            (dvoid *) col->column.valuep, (sb4) (col->column.valuesz + 1),
-                            (ub2) SQLT_STR, (dvoid *) &col->indp[0], (ub2 *) 0, (ub2 *) 0, (ub4) 0,
-                            (ub4 *) 0, (ub4) OCI_DEFAULT);
+        rc = OCI_BindByName(
+            StmPtr->stmhp, (OCIBind **) &col->bindp, LogPtr->errhp, (text *) col->column.name,
+            (sb4) col->column.namesz, (dvoid *) col->column.valuep,
+            (sb4) (col->column.valuesz + (booleanBind ? 0 : 1)), col->dty, (dvoid *) &col->indp[0],
+            (ub2 *) 0, (ub2 *) 0, (ub4) 0, (ub4 *) 0, (ub4) OCI_DEFAULT);
     }
 
     if (rc != OCI_SUCCESS) {
@@ -272,7 +294,7 @@ Oratcl_BindMerge(OratclCols *old, const OratclCols *newList, OratclCols *tail)
 static int
 Oratcl_BindValues(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdObj,
                   Tcl_HashEntry *stmHashPtr, OratclStms *StmPtr, OratclLogs *LogPtr, int objc,
-                  Tcl_Obj *const objv[], int parm_cnt)
+                  Tcl_Obj *const objv[], int parm_cnt, int booleanBind)
 {
     for (; parm_cnt + 1 < objc; parm_cnt += 2) {
         const char *name;
@@ -285,11 +307,12 @@ Oratcl_BindValues(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdO
                 break;
             }
         }
-        if (col == NULL) {
+        if (col == NULL || (col->column.typecode == SQLT_BOL) != booleanBind) {
             OratclCols **slot;
 
             if (Oratcl_BindOne(interp, OratclStatePtr, cmdObj, stmHashPtr, StmPtr, LogPtr,
-                               objv[parm_cnt], objv[parm_cnt + 1], 0, &col) != TCL_OK) {
+                               objv[parm_cnt], objv[parm_cnt + 1], 0, booleanBind,
+                               &col) != TCL_OK) {
                 return TCL_ERROR;
             }
             /*
@@ -307,6 +330,10 @@ Oratcl_BindValues(Tcl_Interp *interp, OratclState *OratclStatePtr, Tcl_Obj *cmdO
                 Oratcl_ColFree(old);
             }
             *slot = col;
+        } else if (booleanBind) {
+            if (Oratcl_BindStoreBoolean(interp, col, objv[parm_cnt + 1]) != TCL_OK) {
+                return TCL_ERROR;
+            }
         } else if (!Oratcl_BindStoreValue(col, objv[parm_cnt + 1])) {
             Oratcl_ErrorMsg(interp, cmdObj, ": bind value for ", objv[parm_cnt],
                             " is too large for bindsize");
@@ -342,6 +369,7 @@ Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     OratclCols *tail = NULL;
     int parm_cnt = 2;
     int arrayDml;
+    int booleanBind = 0;
     int first;
 
     if (objc < 2) {
@@ -369,7 +397,31 @@ Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
         if (strcmp(p, "arraydml") == 0) {
             arrayDml = 1;
             parm_cnt = 3;
+        } else if (strcmp(p, "boolean") == 0 && Tcl_GetString(objv[2])[0] == '-') {
+            booleanBind = 1;
+            parm_cnt = 3;
         }
+    }
+    if (booleanBind && arrayDml) {
+        Oratcl_ErrorMsg(interp, objv[0], ": -boolean cannot be used with array DML",
+                        (Tcl_Obj *) NULL, (char *) NULL);
+        return TCL_ERROR;
+    }
+    if (arrayDml) {
+        OratclCols *col;
+
+        for (col = StmPtr->bind_list; col != NULL; col = col->next) {
+            if (col->column.typecode == SQLT_BOL) {
+                Oratcl_ErrorMsg(interp, objv[0],
+                                ": reparse before using array DML with Boolean binds",
+                                (Tcl_Obj *) NULL, (char *) NULL);
+                return TCL_ERROR;
+            }
+        }
+    }
+    if (booleanBind && objc == parm_cnt) {
+        Tcl_WrongNumArgs(interp, 1, objv, "stm_handle -boolean :varname value ?...?");
+        return TCL_ERROR;
     }
     if (arrayDml && !Oratcl_IsDmlType(StmPtr->sqltype)) {
         Oratcl_ErrorMsg(interp, objv[0], ": cannot use -arraydml option on non-dml statement",
@@ -388,14 +440,14 @@ Oratcl_Bind(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
 
     if (!arrayDml) {
         return Oratcl_BindValues(interp, OratclStatePtr, objv[0], stmHashPtr, StmPtr, LogPtr, objc,
-                                 objv, parm_cnt);
+                                 objv, parm_cnt, booleanBind);
     }
 
     for (first = 1; parm_cnt + 1 < objc; parm_cnt += 2, first = 0) {
         OratclCols *col = NULL;
 
         if (Oratcl_BindOne(interp, OratclStatePtr, objv[0], stmHashPtr, StmPtr, LogPtr,
-                           objv[parm_cnt], objv[parm_cnt + 1], first, &col) != TCL_OK) {
+                           objv[parm_cnt], objv[parm_cnt + 1], first, 0, &col) != TCL_OK) {
             /* OCI still points at the columns that were bound, so keep them */
             if (tail != NULL) {
                 tail->next = StmPtr->bind_list;

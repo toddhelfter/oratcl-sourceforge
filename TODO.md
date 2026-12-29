@@ -223,7 +223,7 @@ against the same controls before deciding on an implementation.
 `tests/sql26.test` covers supported 26ai SQL and skips when the required types or
 `USERS` tablespace are unavailable. Reusing the `OCIServerRelease2` text in
 `orainfo server` was deliberately dropped (see above). Native boolean binds, vector and
-JSON representations, token login, statement caching and 64-bit binds remain deferred;
+JSON representations, token login, statement caching and 64-bit binds were deferred;
 each needs its own design.
 
 ### Part B: Oracle 26ai database features
@@ -246,14 +246,26 @@ Features that need driver work:
 - [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
   natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
   `OSON`). Binding a vector from a Tcl list is the part that needs design
-- [ ] `BOOLEAN` binds and fetches as a native type (`SQLT_BOL`) rather than as the text `T`/`F`.
-  Consider an opt-in per-statement `oraconfig` option for native fetches, retaining `T`/`F` by
-  default. Design an explicit type selection for binds so that values such as `1` are not
-  ambiguously treated as numbers or booleans, and define NULL handling. Add regression tests
-  for legacy and opt-in behavior, including bind and fetch round trips and NULLs
-- [ ] Token-based login for Azure AD and OCI IAM OAuth2 (single sign-on): session attributes
-  such as `OCI_ATTR_TOKEN` in `oralogon`, which is a new authentication path rather than a
-  column type
+- [x] Native `BOOLEAN` (`SQLT_BOL`) in 5.1:
+  - [x] Add a per-statement `oraconfig` opt-in for native fetches returning Tcl `1`/`0`,
+    preserving legacy text fetches by default and honoring `nullvalue`.
+  - [x] Add explicitly typed Boolean binds, define NULL and rebind behavior, and avoid
+    changing the meaning of ordinary values such as `1`.
+  - [x] Test legacy and native behavior, true/false/NULL round trips, rebinding and multirow
+    fetches. Oracle client 23.26 with 26ai was tested, as was PL/SQL binding with client
+    18.5; the older client describes SQL BOOLEAN as NUMBER, even with the opt-in. An older
+    database server has not yet been tested.
+- [ ] Token-based login for Microsoft Entra ID (Azure AD) and OCI IAM:
+  - [ ] Verify whether the existing external-credentials login works with Oracle Net
+    configured to obtain a token or read one from a file, before adding driver code.
+  - [ ] Investigate the OCI C token and private-key APIs and supported client versions;
+    design an explicit application-supplied token login, without acquiring or refreshing
+    tokens in Oratcl initially.
+  - [ ] Document database identity-provider trust and identity mapping, TLS, client
+    configuration and provider-specific requirements. A third-party token works only when
+    the Oracle client and configured database support it.
+  - [ ] Test configured-provider login, invalid and expired tokens, TLS, and unchanged
+    password login; never log tokens or private keys.
 - [x] Unicode 15 text: covered by the UTF-8 client character set (done in 5.0.2, see the CHANGELOG)
 
 Features that need no driver work (SQL or server side, they already work through `orasql`,

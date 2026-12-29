@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Package version and native BOOLEAN.** This development version provides `Oratcl 5.1` and `Oratcl::utils 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
+
 **Ordinary binds are incremental, and missing binds are checked before execution.** Previously a later `orabind` could only replace names bound by the first call; it can now add names, and values not rebound remain in use on the parsed statement. Bind every placeholder before `oraexec`, `orabindexec` or `oraplexec`. Previously Oracle normally reported ORA-01008, but a freshly described SELECT could execute without reporting an unbound placeholder. Oratcl now raises an error before execution for SELECT, DML and anonymous PL/SQL, sets `oramsg $stm rc` to 1008 itself (this is not an Oracle return code in this case), and sets Tcl's `-errorcode` to `{ORATCL MISSING_BIND}`. Scripts that match Oracle's error text should instead check that error code or `oramsg rc`. After this pre-execution error, bind the missing value and retry `oraexec` or `orabindexec`; `oraplexec` parses again, so supply all bindings when retrying it.
 
 ## Upgrading to Oratcl 5.0.2
@@ -1111,10 +1113,12 @@ end if (SELECT)
 ### orabind
 
 ```
-orabind statement-handle ?:varname value ...?
+orabind statement-handle ?-arraydml|-boolean? ?:varname value ...?
 ```
 
 The orabind command is used to link Tcl strings to SQL variables in a previously parsed SQL statement. This is done for efficiency so that Oracle can parse the SQL statement once and then use it multiple times to perform similar actions. Orabind may be executed repeatedly on a previously parsed statement. Binding should only be done in conjunction with sql types (1-4, 16) select, insert, update, delete, merge and with the PL/SQL types (8-9) begin and declare statements. Optional :varname value pairs allow substitutions on SQL bind variables. Ordinary binds may be supplied across multiple calls; rebinding one name leaves the others unchanged. All placeholders must be bound before execution. Parsing a new statement or closing the handle clears its binds.
+
+For native Boolean binds, `orabind $cur -boolean :flag true` binds all pairs in that call as `SQLT_BOL`. Values may be any Tcl Boolean, or an empty string for SQL NULL. Rebinding with `-boolean` changes a prior ordinary bind to native Boolean; rebinding without it changes a native bind back to an ordinary string. PL/SQL IN OUT values return as `1`, `0` or the configured `nullvalue`. Native Boolean binds cannot be mixed with array DML on the same parsed statement; reparse first. Other binds can be supplied in separate ordinary calls.
 
 Example:
 
@@ -1233,7 +1237,7 @@ The optional -commit argument specifies that the SQL will be committed upon succ
 orafetch statement-handle ?options ...?
 ```
 
-The orafetch command is used to retrieve data from the database as specified by a prior sequence of oraparse, orabind and oraxec commands. As previously mentioned, Tcl has only one data type, a string, so all returned values are converted to character strings except for ref_cursors which will be represented in a datavariable list as a null string. The orafetch commands returns the result from the OCIStmtExecute() OCI function. Likely values include 0 for success, 1404 for no more data, and -3123 for asyncronous still executing.
+The orafetch command retrieves data from a prior sequence of oraparse, orabind and oraexec commands. Values are generally returned as strings; BLOBs are byte arrays, ref_cursors appear as empty strings, and native BOOLEAN values are Tcl Booleans (`1` or `0`). The default BOOLEAN fetch remains text; see `oraconfig nativeboolean`. Orafetch returns 0 for a row, 1403 for no more data, or -3123 when asynchronous execution is still in progress.
 
 The following options can also be specified.
 
@@ -1253,7 +1257,7 @@ Orafetch raises a Tcl error if the statement-handle specified is not open, or if
 
 Most of what Oracle added in 23ai and 26ai needs nothing from Oratcl: it is SQL, and it goes through orasql, oraparse and oraexec like any other statement. This section says what was tried against Oracle 26ai Free with a 23.26 client (`tests/types26.test` and `tests/sql26.test`) and what Oratcl does not do yet. The new tests are skipped on an older database.
 
-**The new column types** come back as text:
+**The new column types** come back as text by default:
 
 ```
 % orafetch $stm -datavariable row
@@ -1264,7 +1268,7 @@ Most of what Oracle added in 23ai and 26ai needs nothing from Oratcl: it is SQL,
 
 That row is a BOOLEAN (`T` or `F`), a VECTOR and a JSON document; a NULL is an empty string, as for every column. oradesc and oracols name the three types (`BOOLEAN`, `VECTOR`, `JSON`), and the precision of a VECTOR is its number of dimensions (`oracols $stm precision`). A VECTOR is fetched whole, and a LONG, LONG RAW or JSON value that does not fit longsize is an error that names the column (raise longsize with oraconfig).
 
-**Binding** has no native form yet. Bind a vector or a JSON document as text and convert it in the SQL:
+**Binding:** Bind a vector or a JSON document as text and convert it in the SQL:
 
 ```
 oraparse $stm {insert into docs (id, vec, doc) values (1, to_vector(:v), json(:d))}
@@ -1272,7 +1276,7 @@ orabind $stm :v {[1.5,2.5,3.5]} :d {{"a":1}}
 oraexec $stm
 ```
 
-A BOOLEAN is bound in a boolean expression, not as a column value: `select 'yes' where :b = true` with `orabind $stm :b true` (or `false`). A VECTOR column cannot be created in the SYSTEM tablespace (ORA-43853): name another tablespace.
+An ordinary BOOLEAN bind can be used in a Boolean expression: `select 'yes' where :b = true` with `orabind $stm :b true` (or `false`). For a native bind use `orabind $stm -boolean :b true`; pass `{}` for NULL. For native fetches, set `oraconfig $stm nativeboolean 1` before `oraparse`; true and false then return as `1` and `0`. A VECTOR column cannot be created in the SYSTEM tablespace (ORA-43853): name another tablespace.
 
 **SQL that works as it is**, each with a test in `tests/sql26.test`:
 
@@ -1289,7 +1293,7 @@ select * from graph_table (g match (v is item where v.tag = 'a')
 
 **An older client** reports less: an Oracle 19c client describes a VECTOR as a CLOB, fetches a BOOLEAN as `1` or `0`, and does not append the error help URL to messages (so there is nothing to suppress). Oratcl works with such a client; only the new column types look different.
 
-**Not supported yet:** a vector fetched or bound as a Tcl list of numbers, JSON as binary OSON, a BOOLEAN bound as a native value, and token login (Azure AD, OCI IAM). Each needs a design of its own and is on the TODO list.
+**Not supported yet:** a vector fetched or bound as a Tcl list of numbers, JSON as binary OSON, and token login (Azure AD, OCI IAM). Each needs a design of its own and is on the TODO list.
 
 ## Altering Oratcl’s default behavior
 
@@ -1324,6 +1328,8 @@ Sets or returns the amount of data (in characters) used in piecewise reads and w
 longsize The maximum amount of LONG, LONG RAW or JSON data returned by orafetch for each column of that type. The default is 40960 characters and the maximum is 2147483647. A LONG, LONG RAW or JSON value that does not fit is an error that names the column and longsize (before 5.0.2 a LONG or LONG RAW value was cut off without a word). A LONG RAW value is fetched as hexadecimal text, two characters a byte.
 
 nullvalue Manage the NULL value substitution behavior. A value of "default" causes orafetch to substitute zeros for NULLs in numeric columns and null strings "{}" for NULLs in character columns. Any other value causes that value to be returned as a string for all NULLs. The default is "default".
+
+nativeboolean When true, columns described as Oracle BOOLEAN are defined as `SQLT_BOL` and fetched as Tcl `1` or `0`. NULL uses `nullvalue` (empty by default). False is the default and preserves the client's text representation. Set it before parsing a query; a change affects the next parse, not existing fetch buffers. A REF CURSOR is described when executed. Older clients may describe BOOLEAN as another type, to which this option does not apply.
 
 numbsiz e
 

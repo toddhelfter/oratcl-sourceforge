@@ -434,6 +434,33 @@ namespace eval ::tcl::test::orabind {
 		-result {{one two three first} {one two three second} {one two three third}}
 	}
 
+	set clientMajor [lindex [split [expr {[catch {orainfo client} v] ? "0" : $v}] .] 0]
+	testConstraint nativeBooleanClient [expr {
+		[string is integer -strict $clientMajor] && $clientMajor >= 18
+	}]
+
+	test orabind-4.1 {native Boolean PL/SQL IN OUT binds preserve NULL} {
+		-constraints {testoraparse testorabind testoraexec testorafetch nativeBooleanClient}
+		-setup {
+			orabind_open tst4_1 {begin :b := not :b; end;}
+			oraconfig $tst4_1(stm) nullvalue NIL
+		}
+		-body {
+			set result {}
+			foreach value {true false {}} {
+				orabind $tst4_1(stm) -boolean :b $value
+				oraexec $tst4_1(stm)
+				orafetch $tst4_1(stm) -datavariable row
+				lappend result [lindex $row 0]
+			}
+			set result
+		}
+		-cleanup {
+			orabind_close tst4_1
+		}
+		-result {0 1 NIL}
+	}
+
 	cleanupTests
 }
 namespace delete ::tcl::test::orabind

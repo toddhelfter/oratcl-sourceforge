@@ -126,6 +126,151 @@ namespace eval ::tcl::test::types26 {
 	-result {{1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}} {2 {} {} {}}}
     }
 
+    test types26-2.2 {native Boolean fetch is opt-in, per parse and respects nullvalue across batches} {
+	-constraints types26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    set sql {select flag from (select 1 id, true flag from dual
+		union all select 2, false from dual
+		union all select 3, cast(null as boolean) from dual
+		union all select 4, true from dual) order by id}
+	}
+	-body {
+	    oraconfig $stm fetchrows 2 nullvalue NIL
+	    oraparse $stm $sql
+	    oraconfig $stm nativeboolean 1
+	    oraexec $stm
+	    set legacy {}
+	    while {[orafetch $stm -datavariable row] == 0} {lappend legacy [lindex $row 0]}
+	    oraparse $stm $sql
+	    oraexec $stm
+	    set native {}
+	    while {[orafetch $stm -datavariable row] == 0} {lappend native [lindex $row 0]}
+	    oraconfig $stm nativeboolean 0
+	    oraparse $stm $sql
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    list $legacy $native [lindex $row 0]
+	}
+	-cleanup {
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result {{T F NIL T} {1 0 NIL 1} T}
+    }
+
+    test types26-2.3 {native Boolean SQL binds round trip true, false and NULL and can change type} {
+	-constraints types26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	    oraconfig $stm nativeboolean 1 nullvalue NIL
+	    oraparse $stm {select case when :b = true then true when :b = false then false
+		else cast(null as boolean) end from dual}
+	}
+	-body {
+	    set result {}
+	    foreach {mode name value} {
+		-boolean :b true -boolean :b false -boolean :b {} {} :B true -boolean :b false
+	    } {
+		if {$mode eq {}} {
+		    orabind $stm $name $value
+		} else {
+		    orabind $stm $mode $name $value
+		}
+		oraexec $stm
+		orafetch $stm -datavariable row
+		lappend result [lindex $row 0]
+	    }
+	    set bad [catch {orabind $stm -boolean :b invalid}]
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    set afterBad [lindex $row 0]
+	    orabind $stm :b true
+	    set badSwitch [catch {orabind $stm -boolean :b invalid}]
+	    oraexec $stm
+	    orafetch $stm -datavariable row
+	    list $result $bad $afterBad $badSwitch [lindex $row 0]
+	}
+	-cleanup {
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result {{1 0 NIL 1 0} 1 0 1 1}
+    }
+
+    test types26-2.5 {native Boolean binds and array DML cannot be mixed} {
+	-constraints types26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	}
+	-body {
+	    set sql {insert into oratcl___types26 (id, flag) values (:id, :b)}
+	    oraparse $stm $sql
+	    orabind $stm -boolean :b true
+	    set first [catch {orabind $stm -arraydml :id {1 2}}]
+	    oraparse $stm $sql
+	    orabind $stm -arraydml :id {1 2}
+	    set second [catch {orabind $stm -boolean :b true}]
+	    list $first $second
+	}
+	-cleanup {
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result {1 1}
+    }
+
+    test types26-2.6 {native Boolean insert binds coexist with ordinary binds and orabindexec} {
+	-constraints types26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	}
+	-body {
+	    oraparse $stm {insert into oratcl___types26 (id, flag) values (:id, :b)}
+	    set id 90
+	    foreach value {true false {}} {
+		orabind $stm :id [incr id]
+		orabindexec $stm -boolean :b $value
+	    }
+	    oraconfig $stm nativeboolean 1 nullvalue NIL
+	    oraparse $stm {select flag from oratcl___types26 where id between 91 and 93 order by id}
+	    oraexec $stm
+	    set result {}
+	    while {[orafetch $stm -datavariable row] == 0} {
+		lappend result [lindex $row 0]
+	    }
+	    set result
+	}
+	-cleanup {
+	    oraroll $lda
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result {1 0 NIL}
+    }
+
+    test types26-2.7 {oraplexec accepts an explicitly native Boolean bind} {
+	-constraints types26
+	-setup {
+	    set lda [oralogon $::ora_constr]
+	    set stm [oraopen $lda]
+	}
+	-body {
+	    oraplexec $stm {begin :b := not :b; end;} -boolean :b true
+	    orafetch $stm -datavariable row
+	    set row
+	}
+	-cleanup {
+	    oraclose $stm
+	    oralogoff $lda
+	}
+	-result {0}
+    }
+
     test types26-2.1 {a VECTOR whose text is longer than the 8200 bytes Oracle reports is not cut off} {
 	-constraints types26
 	-body {

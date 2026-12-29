@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- **Behavior change (Story 22, Oratcl 5.1):** `oraconfig` lists the new per-statement `nativeboolean` option, off by default. When enabled before a query is parsed, native Oracle BOOLEAN values are fetched as Tcl `1`/`0` instead of the client's legacy text representation; NULL still uses `nullvalue`. `orabind -boolean` explicitly binds Tcl Boolean values (or an empty string for SQL NULL) with `SQLT_BOL`; ordinary binds are unchanged. Native Boolean binds and array DML cannot be mixed. Oracle client and server support is required.
+- **Oratcl 5.1 development:** The package and utility package versions are now 5.1; scripts requesting `-exact Oratcl 5.0.2` must request 5.1 when loading this build.
 - **Behavior change (Story 26):** Ordinary `orabind` calls can add placeholders incrementally; values not rebound remain in use. Before executing SELECT, DML and anonymous PL/SQL, `oraexec` now detects missing binds and raises a Tcl error with `-errorcode {ORATCL MISSING_BIND}` and `oramsg rc` 1008 assigned by Oratcl. Previously Oracle normally reported ORA-01008, but a newly described SELECT could execute without reporting a missing bind. This also applies to `orabindexec` and `oraplexec`.
 - **`orabindexec` will remain supported.** The 5.0.2 deprecation and planned 5.1 removal are reversed; HammerDB's Oracle trace converter generates calls to it. No command behavior changed.
 
