@@ -293,22 +293,28 @@ The Oratcl side is done: the ThreadSanitizer runs of Story 20 (Tcl 9.0.3 and 9.1
 the valgrind memcheck, AddressSanitizer and UBSan runs of the whole suite (all in the CHANGELOG, 5.0.2) found nothing in
 Oratcl's own code; every warning was in Tcl or in Oracle's client library. What is left is for the maintainer to decide
 whether to report or patch the Tcl findings below. None of it blocks a release. The cheapest first step is a comment on
-ticket 112af76b09 asking for a 9.0.x backport; the `UnloadLibrary` patch is the best first new ticket.
+ticket 112af76b09 asking for a 9.0.x backport; `UnloadLibrary` is a candidate for a new report after further review.
 
 - [ ] **Decide whether to contribute to Tcl.** Tcl is on Fossil: tickets go to https://core.tcl-lang.org/tcl/tktnew, not to
-  GitHub pull requests. What was found when the reports were read against the 9.1.0 source, none of it Oratcl's:
-  - the `Tcl_MutexLock` lazily-created-mutex race is **already fixed on Tcl trunk** (ticket 112af76b09, commit 2a5c8f5388,
-    11 Nov 2026, acquire/release macros) and not in 9.1.0 or `core-9-0-branch`; a comment on that ticket could ask for a
-    9.0.x backport;
-  - `UnloadLibrary` (`generic/tclLoad.c`, 9.1.0 line 931) copies both reference counts into locals under `libraryMutex` and
-    then tests the fields without the lock; testing the locals is a one-line fix, patch in the session files
-    (`tcl-tclLoad-unload-refcount.patch`, against 9.1.0), a good first ticket;
-  - the unlocked read of `PMutex.thread` in `PMutexLock` (`unix/tclUnixThrd.c:101`) is logically safe but a data race by the
-    C standard (`volatile` is not atomic); a relaxed atomic access would fix it, but `pthread_t` is a pointer on macOS
-    and an integer on Linux, so it needs care;
-  - left alone as deliberate or idempotent: the dirty read of `numFree` in `GetBlocks` (documented in a comment) and the
-    store to `tclStubsPtr` in `Tcl_InitStubs` (every thread stores the same value; the stubs library cannot use Tcl's
-    atomic macros)
+  GitHub pull requests. **Reviewed 2026-12-29:** compared the official
+  [9.1.1 RC0 source](https://sourceforge.net/projects/tcl/files/Tcl/9.1.1/tcl-core9.1.1rc0-src.tar.gz/download)
+  with [9.0.5](https://sourceforge.net/projects/tcl/files/Tcl/9.0.5/tcl9.0.5-src.tar.gz/download) and the current
+  Tcl trunk and `core-9-0-branch`. The local Oratcl build uses Tcl 9.1.0. This was source inspection, not a new
+  sanitizer run:
+  - The `Tcl_MutexLock` lazy-initialization race is fixed in **9.1.1 RC0** on Unix and Windows by acquire/release
+    accesses ([ticket 112af76b09](https://core.tcl-lang.org/tcl/info/112af76b09),
+    [check-in 2a5c8f5388](https://core.tcl-lang.org/tcl/info/2a5c8f5388)). It remains in 9.1.0, 9.0.5 and the
+    current 9.0 branch. The ticket is still open; a comment could request a 9.0.x backport.
+  - `UnloadLibrary` (`generic/tclLoad.c:931` in RC0) still copies both reference counts under `libraryMutex` and
+    then reads the fields without the lock; current trunk does the same. Testing the copied locals would eliminate
+    that unlocked read, but the snapshots may become stale: review synchronization and library lifetime before
+    calling the one-line patch a complete fix or proposing it upstream.
+  - `PMutexLock` (`unix/tclUnixThrd.c:112` in RC0) still reads `volatile PMutex.thread` without synchronization;
+    current trunk does too. `volatile` is not atomic, so this is a C data race. A relaxed atomic approach needs
+    portability review because `pthread_t` differs across platforms.
+  - The deliberately dirty `numFree` read in `GetBlocks` and the `tclStubsPtr` stores in `Tcl_InitStubs` also
+    remain in RC0. They were left alone in the original review; a deliberate or same-value access is not by itself
+    atomic or proof that a data race is safe.
 
 ## Story 26: Oratcl 5.1
 
