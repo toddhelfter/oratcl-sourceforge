@@ -42,6 +42,10 @@ Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
 
     int i;
     char *p;
+    OratclState *state = (OratclState *) clientData;
+    Tcl_HashEntry *entry;
+    OratclStms *stm = NULL;
+    OratclLogs *log = NULL;
 
     int tcl_return = TCL_OK;
 
@@ -91,9 +95,16 @@ Oratcl_Bindexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
         }
     }
 
-    tcl_return = Oratcl_Bind(clientData, interp, bindObjc, bindObjv);
-    if (tcl_return != TCL_OK) {
-        goto common_exit;
+    entry = Tcl_FindHashEntry(state->stmHash, Tcl_GetString(objv[1]));
+    if (entry != NULL) {
+        stm = (OratclStms *) Tcl_GetHashValue(entry);
+        log = (OratclLogs *) Tcl_GetHashValue(stm->logHashPtr);
+    }
+    if (log == NULL || log->pending_op != ORATCL_PENDING_EXEC || log->pending_stm != stm) {
+        tcl_return = Oratcl_Bind(clientData, interp, bindObjc, bindObjv);
+        if (tcl_return != TCL_OK) {
+            goto common_exit;
+        }
     }
 
     tcl_return = Oratcl_Exec(clientData, interp, execObjc, execObjv);

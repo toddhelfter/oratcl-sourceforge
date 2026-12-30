@@ -19,7 +19,46 @@ mock_ping(void *svc, void *err, unsigned int mode)
     if (strcmp(test, "success") == 0) {
         return 0;
     }
+    if (strcmp(test, "pending") == 0 || strcmp(test, "break_error") == 0 ||
+        strcmp(test, "reset_error") == 0) {
+        return -3123;
+    }
     return strcmp(test, "info") == 0 ? 1 : -1;
+}
+
+static int (*real_stmt_execute)(void *, void *, void *, unsigned int, unsigned int, void *, void *,
+                                unsigned int);
+
+static int
+mock_stmt_execute(void *svc, void *stmt, void *err, unsigned int iters, unsigned int rowoff,
+                  void *snapin, void *snapout, unsigned int mode)
+{
+    if (strcmp(getenv("ORATCL_PING_MOCK"), "pending_stmt") == 0) {
+        return -3123;
+    }
+    return real_stmt_execute(svc, stmt, err, iters, rowoff, snapin, snapout, mode);
+}
+
+static int
+mock_break(void *handle, void *err)
+{
+    static int completed;
+
+    (void) handle;
+    (void) err;
+    if (strcmp(getenv("ORATCL_PING_MOCK"), "break_error") == 0 || completed) {
+        return -2;
+    }
+    completed = 1;
+    return 0;
+}
+
+static int
+mock_reset(void *handle, void *err)
+{
+    (void) handle;
+    (void) err;
+    return strcmp(getenv("ORATCL_PING_MOCK"), "reset_error") == 0 ? -2 : 0;
 }
 
 static int
@@ -49,8 +88,24 @@ dlsym(void *handle, const char *name)
         return strcmp(test, "missing") == 0 ? NULL : (void *) mock_ping;
     }
     if (test != NULL && strcmp(name, "OCIErrorGet") == 0 &&
-        (strcmp(test, "failure") == 0 || strcmp(test, "info") == 0 || strcmp(test, "empty") == 0)) {
+        (strcmp(test, "failure") == 0 || strcmp(test, "info") == 0 || strcmp(test, "empty") == 0 ||
+         strcmp(test, "pending") == 0)) {
         return (void *) mock_error_get;
+    }
+    if (test != NULL && strcmp(test, "pending_stmt") == 0 && strcmp(name, "OCIStmtExecute") == 0) {
+        real_stmt_execute = (int (*)(void *, void *, void *, unsigned int, unsigned int, void *,
+                                     void *, unsigned int)) real_dlsym(handle, name);
+        return (void *) mock_stmt_execute;
+    }
+    if (test != NULL &&
+        (strcmp(test, "pending") == 0 || strcmp(test, "pending_stmt") == 0 ||
+         strcmp(test, "break_error") == 0 || strcmp(test, "reset_error") == 0)) {
+        if (strcmp(name, "OCIBreak") == 0) {
+            return (void *) mock_break;
+        }
+        if (strcmp(name, "OCIReset") == 0) {
+            return (void *) mock_reset;
+        }
     }
     return real_dlsym(handle, name);
 }

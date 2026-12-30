@@ -72,6 +72,11 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
+    if (Oratcl_AsyncReady(interp, objv[0], LogPtr, StmPtr, ORATCL_PENDING_FETCH) != TCL_OK) {
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
+
     for (objix = 2; objix < objc; objix++) {
         if (Tcl_GetIndexFromObj(interp, objv[objix], (const char **) options, "option", 0,
                                 &option)) {
@@ -139,14 +144,25 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
             }
         }
 
+        if (LogPtr->async == 1) {
+            LogPtr->pending_op = ORATCL_PENDING_FETCH;
+            LogPtr->pending_stm = StmPtr;
+            LogPtr->async_active = 1;
+        }
         rc = OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, StmPtr->fetchmem, OCI_FETCH_NEXT,
                            OCI_DEFAULT);
+        LogPtr->async_active = 0;
 
         if (rc == OCI_STILL_EXECUTING) {
             StmPtr->ora_rc = rc;
             Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
             tcl_return = TCL_OK;
             goto common_exit;
+        }
+
+        if (LogPtr->pending_op == ORATCL_PENDING_FETCH && LogPtr->pending_stm == StmPtr) {
+            LogPtr->pending_op = ORATCL_PENDING_NONE;
+            LogPtr->pending_stm = NULL;
         }
 
         OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub4 *) &StmPtr->fetch_cnt, NULL,

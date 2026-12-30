@@ -33,10 +33,7 @@ Oratcl_Ping(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     }
 
     log = (OratclLogs *) Tcl_GetHashValue(entry);
-    if (log->async) {
-        Tcl_SetObjResult(interp,
-                         Tcl_NewStringObj("oraping: async logon handles are not supported", -1));
-        Tcl_SetErrorCode(interp, "ORATCL", "ASYNC_UNSUPPORTED", NULL);
+    if (Oratcl_AsyncReady(interp, objv[0], log, NULL, ORATCL_PENDING_PING) != TCL_OK) {
         return TCL_ERROR;
     }
     if (OCI_Ping == NULL) {
@@ -49,7 +46,20 @@ Oratcl_Ping(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
 
     Tcl_DStringSetLength(&log->ora_err, 0);
     log->ora_rc = OCI_SUCCESS;
+    if (log->async) {
+        log->pending_op = ORATCL_PENDING_PING;
+        log->async_active = 1;
+    }
     rc = OCI_Ping(log->svchp, log->errhp, OCI_DEFAULT);
+    log->async_active = 0;
+    if (rc == OCI_STILL_EXECUTING && log->async) {
+        log->ora_rc = rc;
+        Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
+        return TCL_OK;
+    }
+    if (log->pending_op == ORATCL_PENDING_PING) {
+        log->pending_op = ORATCL_PENDING_NONE;
+    }
     if (rc == OCI_SUCCESS_WITH_INFO) {
         Oratcl_Checkerr(interp, log->errhp, rc, 0, &log->ora_rc, &log->ora_err);
     } else if (rc != OCI_SUCCESS) {

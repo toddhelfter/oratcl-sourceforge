@@ -37,6 +37,10 @@ Oratcl_PLexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
 
     int i;
     int tcl_return = TCL_OK;
+    OratclState *state = (OratclState *) clientData;
+    Tcl_HashEntry *entry;
+    OratclStms *stm = NULL;
+    OratclLogs *log = NULL;
 
     if (objc < 3) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle pl_block [ :varname value ] ...");
@@ -47,8 +51,18 @@ Oratcl_PLexec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
         Tcl_IncrRefCount(objv[i]);
     }
 
+    entry = Tcl_FindHashEntry(state->stmHash, Tcl_GetString(objv[1]));
+    if (entry != NULL) {
+        stm = (OratclStms *) Tcl_GetHashValue(entry);
+        log = (OratclLogs *) Tcl_GetHashValue(stm->logHashPtr);
+    }
+    if (log != NULL && log->pending_op == ORATCL_PENDING_EXEC && log->pending_stm == stm) {
+        tcl_return = Oratcl_Exec(clientData, interp, 3, objv);
+        goto common_exit;
+    }
+
     tcl_return = Oratcl_Parse(clientData, interp, 3, objv);
-    if (tcl_return != TCL_OK) {
+    if (tcl_return != TCL_OK || (log != NULL && log->pending_op == ORATCL_PENDING_PARSE)) {
         goto common_exit;
     }
 

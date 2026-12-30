@@ -472,8 +472,10 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
 
     sql = Tcl_GetString(objv[2]);
 
-    rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
-                         (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
+                                    (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX,
+                                    (ub4) OCI_DEFAULT));
     if (!Oratcl_LongOk(rc)) {
         (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
@@ -487,14 +489,17 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
         goto common_exit;
     }
 
-    rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 0, (ub4) 0,
-                         (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 0, (ub4) 0,
+                                    (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT));
     if (!Oratcl_LongOk(rc)) {
         (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
     }
 
-    rc = OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(
+        LogPtr, rc,
+        OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT));
     if (rc == OCI_NO_DATA) {
         StmPtr->ora_rc = 1403;
         Tcl_DStringAppend(&StmPtr->ora_err, "ORA-01403: no data found", -1);
@@ -532,8 +537,9 @@ Oratcl_LongRead(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
             goto common_exit;
         }
 
-        rc =
-            OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_StmtFetch(StmPtr->stmhp, LogPtr->errhp, 1, (ub2) OCI_FETCH_NEXT,
+                                      (ub4) OCI_DEFAULT));
         if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
             (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             if (!Oratcl_LongIsNull(interp, StmPtr)) {
@@ -624,8 +630,10 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *c
     pData = Tcl_DStringValue(&outStr);
     pLen = (ub4) Tcl_DStringLength(&outStr);
 
-    rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
-                         (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp, (text *) sql,
+                                    (ub4) strlen((char *) sql), (ub4) OCI_NTV_SYNTAX,
+                                    (ub4) OCI_DEFAULT));
     if (!Oratcl_LongOk(rc)) {
         (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
@@ -648,8 +656,9 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *c
         goto common_exit;
     }
 
-    rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
-                         (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
+                                    (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DEFAULT));
     if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
         (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
         goto common_exit;
@@ -678,8 +687,10 @@ Oratcl_LongWrite(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *c
             goto common_exit;
         }
 
-        rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1, (ub4) 0,
-                             (const OCISnapshot *) NULL, (OCISnapshot *) NULL, (ub4) OCI_DEFAULT);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) 1,
+                                        (ub4) 0, (const OCISnapshot *) NULL, (OCISnapshot *) NULL,
+                                        (ub4) OCI_DEFAULT));
         if (rc != OCI_NEED_DATA && !Oratcl_LongOk(rc)) {
             (void) Oratcl_LongFail(interp, StmPtr, LogPtr, rc);
             goto common_exit;

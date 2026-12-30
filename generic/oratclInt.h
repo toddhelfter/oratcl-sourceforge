@@ -72,6 +72,18 @@ struct OratclCols {
 };
 typedef struct OratclCols OratclCols;
 
+enum {
+	ORATCL_PENDING_NONE,
+	ORATCL_PENDING_PING,
+	ORATCL_PENDING_PARSE,
+	ORATCL_PENDING_EXEC,
+	ORATCL_PENDING_FETCH,
+	ORATCL_PENDING_COMMIT,
+	ORATCL_PENDING_ROLLBACK,
+	ORATCL_PENDING_INTERNAL,
+	ORATCL_PENDING_ABANDONED
+};
+
 /* OratclLogs - oracle logon struct */
 typedef struct OratclLogs {
 	OCIEnv		*envhp;		/* environment handle	*/
@@ -81,6 +93,10 @@ typedef struct OratclLogs {
 	OCISession	*usrhp;		/* user handle		*/
 	int		autocom;	/* autocommit mode	*/
 	int		async;		/* blocking mode	*/
+	int		pending_op;
+	int		async_active;
+	int		reset_required;
+	struct OratclStms *pending_stm;
 	int		logid;		/* login handle id	*/
 	int		ora_rc;		/* oracle return code	*/
 	Tcl_DString	ora_err;	/* oracle error text	*/

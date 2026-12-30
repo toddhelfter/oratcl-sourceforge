@@ -133,8 +133,9 @@ Oratcl_InfoStatus(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *LogPtr)
     ub4 serverStatus = 0;
     sword rc;
 
-    rc = OCI_AttrGet(LogPtr->srvhp, OCI_HTYPE_SERVER, (dvoid *) &serverStatus, (ub4 *) 0,
-                     OCI_ATTR_SERVER_STATUS, LogPtr->errhp);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_AttrGet(LogPtr->srvhp, OCI_HTYPE_SERVER, (dvoid *) &serverStatus, (ub4 *) 0,
+                                OCI_ATTR_SERVER_STATUS, LogPtr->errhp));
     if (rc != OCI_SUCCESS) {
         return Oratcl_InfoFail(interp, LogPtr, rc);
     }
@@ -155,7 +156,9 @@ Oratcl_InfoServer(Tcl_Interp *interp, OratclLogs *LogPtr)
     text svr[ORA_MSG_SIZE];
     sword rc;
 
-    rc = OCI_ServerVersion(LogPtr->svchp, LogPtr->errhp, svr, ORA_MSG_SIZE, OCI_HTYPE_SVCCTX);
+    ORATCL_OCI_WAIT(
+        LogPtr, rc,
+        OCI_ServerVersion(LogPtr->svchp, LogPtr->errhp, svr, ORA_MSG_SIZE, OCI_HTYPE_SVCCTX));
     if (rc != OCI_SUCCESS) {
         return Oratcl_InfoFail(interp, LogPtr, rc);
     }
@@ -168,18 +171,44 @@ static int
 Oratcl_InfoRelease(Tcl_Interp *interp, OratclLogs *LogPtr)
 {
     OraText rlsbuff[512];
+    text error[ORA_MSG_SIZE];
     ub4 rlsnumb = 0;
+    sb4 errorCode;
     sword rc;
+    int pending;
 
     /* OCIServerRelease2 (client 18c and later) reports 23.26.3.0.0 where OCIServerRelease
      * says 23.0.0.0.0 */
-    if (OCI_ServerRelease2 != NULL) {
-        rc = OCI_ServerRelease2(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
-                                OCI_HTYPE_SVCCTX, &rlsnumb, OCI_DEFAULT);
-    } else {
-        rc = OCI_ServerRelease(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
-                               OCI_HTYPE_SVCCTX, &rlsnumb);
+    if (LogPtr->async) {
+        LogPtr->pending_op = ORATCL_PENDING_INTERNAL;
+        LogPtr->async_active = 1;
     }
+    do {
+        if (OCI_ServerRelease2 != NULL) {
+            rc = OCI_ServerRelease2(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
+                                    OCI_HTYPE_SVCCTX, &rlsnumb, OCI_DEFAULT);
+        } else {
+            rc = OCI_ServerRelease(LogPtr->svchp, LogPtr->errhp, rlsbuff, (ub4) sizeof(rlsbuff),
+                                   OCI_HTYPE_SVCCTX, &rlsnumb);
+        }
+        pending = LogPtr->async && rc == OCI_STILL_EXECUTING;
+        if (LogPtr->async && rc == OCI_ERROR) {
+            /* Some clients report the pending release as OCI_ERROR/ORA-03123. */
+            errorCode = 0;
+            if (OCI_ErrorGet(LogPtr->errhp, 1, NULL, &errorCode, error, sizeof(error),
+                             OCI_HTYPE_ERROR) == OCI_SUCCESS && errorCode == 3123) {
+                pending = 1;
+            }
+        }
+        if (pending) {
+            Tcl_Sleep(1);
+        }
+    } while (pending);
+    if (LogPtr->async) {
+        LogPtr->async_active = 0;
+        LogPtr->pending_op = ORATCL_PENDING_NONE;
+    }
+
     if (rc != OCI_SUCCESS) {
         return Oratcl_InfoFail(interp, LogPtr, rc);
     }
@@ -236,8 +265,9 @@ Oratcl_InfoNls(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *LogPtr, Tcl_Obj 
                             (Tcl_Obj *) NULL, (char *) NULL);
             return TCL_ERROR;
         }
-        rc = OCI_NlsNumericInfoGet((dvoid *) LogPtr->envhp, (OCIError *) LogPtr->errhp, &nlsnumb,
-                                   item->code);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_NlsNumericInfoGet((dvoid *) LogPtr->envhp, (OCIError *) LogPtr->errhp,
+                                              &nlsnumb, item->code));
         if (rc != OCI_SUCCESS) {
             return Oratcl_InfoFail(interp, LogPtr, rc);
         }
@@ -250,8 +280,9 @@ Oratcl_InfoNls(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *LogPtr, Tcl_Obj 
                             (Tcl_Obj *) NULL, (char *) NULL);
             return TCL_ERROR;
         }
-        rc = OCI_NlsGetInfo((dvoid *) LogPtr->envhp, (OCIError *) LogPtr->errhp, nlsbuff,
-                            (size_t) OCI_NLS_MAXBUFSZ, item->code);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_NlsGetInfo((dvoid *) LogPtr->envhp, (OCIError *) LogPtr->errhp, nlsbuff,
+                                       (size_t) OCI_NLS_MAXBUFSZ, item->code));
         if (rc != OCI_SUCCESS) {
             return Oratcl_InfoFail(interp, LogPtr, rc);
         }
