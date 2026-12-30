@@ -49,6 +49,7 @@ oralogoff $lda
 |---|---|
 | `oralogon` | Connect to an Oracle server |
 | `oralogoff` | Disconnect |
+| `oraping` | Check whether a connection is live |
 | `oraopen` / `oraclose` | Open/close a statement handle |
 | `oraparse` | Parse SQL or PL/SQL on a statement handle |
 | `orabind` | Bind a value to a placeholder |

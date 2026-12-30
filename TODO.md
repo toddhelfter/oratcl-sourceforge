@@ -178,6 +178,14 @@ the 23.26 SDK):
 - [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
   calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
+- [x] Add `oraping logon-handle` using `OCIPing` to check connection liveness in 5.1.
+  Returns 0 on success and raises a Tcl error on failure; `oramsg` holds warnings and
+  Oracle diagnostics. `OCIPing` is optional at load time. Live and simulated tests cover
+  success, compatibility, invalid handles and failure reporting. A successful ping only
+  confirms liveness at that moment, and the call can block.
+  - [ ] Support `oralogon -async` handles in a follow-up: design a nonblocking polling
+    contract and prevent overlapping OCI operations. The initial `oraping` rejects
+    async handles without calling OCI.
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
 - [x] `orainfo server` using the version text of `OCIServerRelease2` instead of a separate `OCIServerVersion` call:
   **not done, on purpose (2026-12-01).** The two texts differ: on 26ai `OCIServerVersion` gives `Oracle AI Database 26ai Free Release
@@ -203,7 +211,7 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 | `OCISessionBegin` + `OCIServerAttach` | `OCISessionGet` / `OCISessionRelease` (9i) | session pools and caching; changes the logon model | high | later |
 | PL/SQL `DBMS_LOB` writes in `oralob` | `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2` | native LOB writes with 64-bit offsets | high | with Story 8 |
 | `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
-| (none) | `OCIPing` (10g) | liveness check, one round trip | medium | only if asked |
+| (none) | `OCIPing` (10g) | liveness check, one round trip | medium | `oraping` in 5.1 |
 | (none) | `OCITypeByFullName` | object types | high | skip |
 
 **Length probes (2026-12-19, Oratcl 5.0.2, Oracle 26ai Free and Instant Client 23.26.3).**

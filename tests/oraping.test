@@ -1,0 +1,226 @@
+# oraping.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+
+package require tcltest 2.2
+
+if {![info exists ora_lda]} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::oraping {
+    namespace import ::tcltest::*
+
+    variable mockSource [file join [file dirname [info script]] oraping_mock.c]
+    variable mockLibrary {}
+    set mockAvailable [expr {$::tcl_platform(os) eq "Linux"
+        && $::tcl_platform(machine) eq "x86_64"
+        && [auto_execok cc] ne {}
+        && [auto_execok getconf] ne {}}]
+    if {$mockAvailable && ([catch {exec getconf GNU_LIBC_VERSION} libc]
+                           || ![string match {glibc *} $libc])} {
+        set mockAvailable 0
+    }
+    testConstraint ping_mock $mockAvailable
+
+    set probe [oralogon $::ora_constr]
+    try {
+        set status [catch {oraping $probe} message options]
+        if {$status && [dict get $options -errorcode] ne {ORATCL UNSUPPORTED OCIPing}} {
+            return -options $options $message
+        }
+        testConstraint ping_supported [expr {!$status}]
+    } finally {
+        oralogoff $probe
+    }
+
+    proc mockPing {mode} {
+        variable mockSource
+        variable mockLibrary
+        if {$mockLibrary eq {}} {
+            set channel [file tempfile path]
+            close $channel
+            if {[catch {exec cc -shared -fPIC -o $path $mockSource -ldl} message options]} {
+                file delete $path
+                return -options $options $message
+            }
+            set mockLibrary $path
+        }
+
+        set saved {}
+        foreach name {LD_PRELOAD ORATCL_PING_MOCK} {
+            if {[info exists ::env($name)]} {
+                dict set saved $name $::env($name)
+            }
+        }
+        try {
+            set ::env(LD_PRELOAD) $mockLibrary
+            if {[dict exists $saved LD_PRELOAD]} {
+                append ::env(LD_PRELOAD) :[dict get $saved LD_PRELOAD]
+            }
+            set ::env(ORATCL_PING_MOCK) [expr {$mode eq "clear" ? "info" : $mode}]
+            set script "[package ifneeded Oratcl [package provide Oratcl]]\n"
+            append script [list set connection $::ora_constr] "\n" \
+                [list set testMode $mode] "\n" {
+                set lda [oralogon $connection]
+                set status [catch {oraping $lda} message options]
+                set unsupported 0
+                if {$status} {
+                    set unsupported [expr {[dict get $options -errorcode] eq
+                                            {ORATCL UNSUPPORTED OCIPing}}]
+                }
+                set result [list $status $message $unsupported [oramsg $lda rc] [oramsg $lda error]]
+                if {$testMode eq "clear"} {
+                    set ::env(ORATCL_PING_MOCK) success
+                    lappend result [oraping $lda] [oramsg $lda rc] [oramsg $lda error]
+                }
+                puts $result
+                oralogoff $lda
+            }
+            return [exec [info nameofexecutable] << $script]
+        } finally {
+            foreach name {LD_PRELOAD ORATCL_PING_MOCK} {
+                if {[dict exists $saved $name]} {
+                    set ::env($name) [dict get $saved $name]
+                } else {
+                    unset -nocomplain ::env($name)
+                }
+            }
+        }
+    }
+
+    test oraping-1.0 {ping an open connection and leave it usable} {
+        -constraints ping_supported
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            set result [oraping $lda]
+            set message [list [oramsg $lda rc] [oramsg $lda error]]
+            oraparse $stm {select 1 from dual}
+            oraexec $stm
+            orafetch $stm -datavariable row
+            list $result $message $row
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {0 {0 {}} 1}
+    }
+
+    test oraping-1.1 {usage requires exactly one argument} {
+        -body {
+            list [catch {oraping} missing] $missing \
+                 [catch {oraping one two} extra] $extra
+        }
+        -result {1 {wrong # args: should be "oraping logon-handle"} 1 {wrong # args: should be "oraping logon-handle"}}
+    }
+
+    test oraping-1.2 {reject invalid and closed handles} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            oralogoff $lda
+        }
+        -body {
+            list [catch {oraping not_a_handle} bad] $bad \
+                 [catch {oraping $lda} closed] [string match {*not valid} $closed]
+        }
+        -result {1 {oraping: logon handle not_a_handle not valid} 1 1}
+    }
+
+    test oraping-1.3 {reject statement handles} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            list [catch {oraping $stm} message] [string match {*not valid} $message]
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {1 1}
+    }
+
+    test oraping-1.4 {reject async handles without starting a ping} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+        }
+        -body {
+            set result [catch {oraping $lda} message options]
+            list $result $message [dict get $options -errorcode] [oramsg $lda rc]
+        }
+        -cleanup {
+            oralogoff $lda
+        }
+        -result {1 {oraping: async logon handles are not supported} {ORATCL ASYNC_UNSUPPORTED} 0}
+    }
+
+    test oraping-1.5 {ping preserves an active query} {
+        -constraints ping_supported
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            oraparse $stm {select level from dual connect by level <= 2}
+            oraexec $stm
+            orafetch $stm -datavariable first
+            set ping [oraping $lda]
+            orafetch $stm -datavariable second
+            list $first $ping $second
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {1 0 2}
+    }
+
+    test oraping-2.0 {an optional missing OCIPing does not prevent package loading} {
+        -constraints ping_mock
+        -body {mockPing missing}
+        -result {1 {oraping: the Oracle client does not provide OCIPing} 1 0 {}}
+    }
+
+    test oraping-2.1 {an OCI error reports and records the Oracle diagnostic} {
+        -constraints ping_mock
+        -body {mockPing failure}
+        -result {1 {simulated OCIPing diagnostic} 0 3135 {simulated OCIPing diagnostic}}
+    }
+
+    test oraping-2.2 {an invalid OCI handle reports a nonempty error} {
+        -constraints ping_mock
+        -body {mockPing invalid}
+        -result {1 {oraping: OCIPing failed (OCI status -2)} 0 -2 {oraping: OCIPing failed (OCI status -2)}}
+    }
+
+    test oraping-2.3 {success with information retains the diagnostic} {
+        -constraints ping_mock
+        -body {mockPing info}
+        -result {0 0 0 24344 {simulated OCIPing diagnostic}}
+    }
+
+    test oraping-2.4 {normal success clears a previous warning} {
+        -constraints ping_mock
+        -body {mockPing clear}
+        -result {0 0 0 24344 {simulated OCIPing diagnostic} 0 0 {}}
+    }
+
+    test oraping-2.5 {an OCI error without a message reports a fallback} {
+        -constraints ping_mock
+        -body {mockPing empty}
+        -result {1 {oraping: OCIPing failed (OCI status -1)} 0 -1 {oraping: OCIPing failed (OCI status -1)}}
+    }
+
+    if {$mockLibrary ne {}} {
+        file delete $mockLibrary
+    }
+    cleanupTests
+}
+namespace delete ::tcl::test::oraping

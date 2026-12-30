@@ -123,6 +123,7 @@ OCISESSIONBEGIN OCI_SessionBegin;
 OCISESSIONEND OCI_SessionEnd;
 OCIERRORGET OCI_ErrorGet;
 OCITRANSCOMMIT OCI_TransCommit;
+OCIPING OCI_Ping;
 OCITRANSROLLBACK OCI_TransRollback;
 OCITERMINATE OCI_Terminate;
 OCISERVERVERSION OCI_ServerVersion;
@@ -350,6 +351,7 @@ Oratcl_LoadSymbols(HMODULE handle)
     DLSYM(handle, "OCISessionEnd", OCI_SessionEnd, OCISESSIONEND);
     DLSYM(handle, "OCIErrorGet", OCI_ErrorGet, OCIERRORGET);
     DLSYM(handle, "OCITransCommit", OCI_TransCommit, OCITRANSCOMMIT);
+    DLSYM(handle, "OCIPing", OCI_Ping, OCIPING);
     DLSYM(handle, "OCITransRollback", OCI_TransRollback, OCITRANSROLLBACK);
     DLSYM(handle, "OCIServerVersion", OCI_ServerVersion, OCISERVERVERSION);
     DLSYM(handle, "OCIServerRelease", OCI_ServerRelease, OCISERVERRELEASE);
@@ -384,7 +386,7 @@ Oratcl_LoadSymbols(HMODULE handle)
  * Oratcl_MissingSymbol --
  *    The name of the first OCI function that Oratcl calls without checking it
  *    and that the client library did not provide, or NULL if there is none.
- *    OCIServerRelease2, OCIClientVersion, OCINlsGetInfo and OCINlsNumericInfoGet
+ *    OCIServerRelease2, OCIClientVersion, OCIPing, OCINlsGetInfo and OCINlsNumericInfoGet
  *    are optional (their callers check), and OCIInitialize, OCIEnvInit,
  *    OCITerminate and OCIParamSet are not used.
  */
@@ -448,6 +450,7 @@ static const struct {
 } oratclCommands[] = {{"oralogon", Oratcl_Logon},
                       {"oralogoff", Oratcl_Logoff},
                       {"oracommit", Oratcl_Commit},
+                      {"oraping", Oratcl_Ping},
                       {"oraroll", Oratcl_Roll},
                       {"oraautocom", Oratcl_Autocom},
                       {"orainfo", Oratcl_Info},

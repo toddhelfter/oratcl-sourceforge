@@ -144,6 +144,23 @@ Oratcl
           OCISessionEnd().
 
 
+     <B>oraping</B> <I>logon</I>-<I>handle</I>
+          Check an open connection using OCIPing. Returns 0 on success
+          and raises a Tcl error on failure. Normal success clears the
+          logon handle's previous <B>oramsg</B> diagnostics. Success with
+          information also returns 0 but records the warning in <B>oramsg</B>;
+          OCI failures record their diagnostics there too. Argument and
+          compatibility errors leave previous diagnostics unchanged.
+          A client without OCIPing raises -errorcode
+          {ORATCL UNSUPPORTED OCIPing}; Oratcl can still load.
+          Handles opened with <B>oralogon -async</B> raise -errorcode
+          {ORATCL ASYNC_UNSUPPORTED}.
+          Success confirms liveness only at that moment; it does not
+          guarantee a later operation or reconnect a session. The call
+          can block due to network conditions or concurrent use,
+          subject to Oracle client configuration.
+
+
      <B>oraopen</B> <I>logon</I>-<I>handle</I>
           Open a statement handle to the server.  <B>Oraopen</B> returns
           a  handle to be used on subsequent Oratcl commands that

@@ -121,6 +121,11 @@ typedef sword (*OCITRANSCOMMIT) (OCISvcCtx *svchp,
 				 ub4 flags);
 extern OCITRANSCOMMIT OCI_TransCommit;
 
+typedef sword (*OCIPING) (OCISvcCtx *svchp,
+                          OCIError *errhp,
+                          ub4 mode);
+extern OCIPING OCI_Ping;
+
 typedef sword (*OCITRANSROLLBACK) (dvoid *svchp,
 				  OCIError *errhp,
 				  ub4 flags);

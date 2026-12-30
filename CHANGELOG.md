@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Oratcl 5.1 feature:** `oraping logon-handle` checks connection liveness with `OCIPing`. It returns 0 on success and raises a Tcl error on failure; warnings and Oracle errors are available through `oramsg`. An Oracle client without `OCIPing` and an `oralogon -async` handle are rejected explicitly.
 - **Behavior change (Story 22, Oratcl 5.1):** `oraconfig` lists the new per-statement `nativeboolean` option, off by default. When enabled before a query is parsed, native Oracle BOOLEAN values are fetched as Tcl `1`/`0` instead of the client's legacy text representation; NULL still uses `nullvalue`. `orabind -boolean` explicitly binds Tcl Boolean values (or an empty string for SQL NULL) with `SQLT_BOL`; ordinary binds are unchanged. Native Boolean binds and array DML cannot be mixed. Oracle client and server support is required.
 - **Oratcl 5.1 development:** The package and utility package versions are now 5.1; scripts requesting `-exact Oratcl 5.0.2` must request 5.1 when loading this build.
 - **Behavior change (Story 26):** Ordinary `orabind` calls can add placeholders incrementally; values not rebound remain in use. Before executing SELECT, DML and anonymous PL/SQL, `oraexec` now detects missing binds and raises a Tcl error with `-errorcode {ORATCL MISSING_BIND}` and `oramsg rc` 1008 assigned by Oratcl. Previously Oracle normally reported ORA-01008, but a newly described SELECT could execute without reporting a missing bind. This also applies to `orabindexec` and `oraplexec`.

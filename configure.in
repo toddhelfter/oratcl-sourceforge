@@ -72,7 +72,7 @@ TEA_SETUP_COMPILER
 #-----------------------------------------------------------------------
 
 TEA_ADD_SOURCES([oratcl.c oraclient.c oralob.c oralob2.c oralong.c oralogon.c oralogoff.c	
-	oraopen.c oraclose.c oracommit.c oraroll.c oraautocom.c
+	oraopen.c oraclose.c oracommit.c oraping.c oraroll.c oraautocom.c
 	orainfo.c oramsg.c oraconfig.c oradesc.c orabreak.c 
 	oraparse.c orabind.c oraexec.c orafetch.c
 	orasql.c oraplexec.c orabindexec.c])

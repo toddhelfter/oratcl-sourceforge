@@ -17,6 +17,7 @@ set testlist [list \
 		oralogon.test \
 		oraopen.test \
 		orainfo.test \
+		oraping.test \
 		oraparse.test \
 		oramsg.test \
 		oraconfig.test \

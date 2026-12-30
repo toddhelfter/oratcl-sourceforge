@@ -850,6 +850,24 @@ set lda [oralogon scott/tiger]
 
 There is nothing wrong with referring to the logon-string as an lda, as in the context of the Oratcl application, this is really only a variable name and it has enough historic contexts for others reading your code to understand what you mean.
 
+### oraping
+
+```
+oraping logon-handle
+```
+
+`oraping` checks an open connection using Oracle's `OCIPing`. It returns `0` on success and raises a Tcl error on failure. A normal success clears the logon handle's previous `oramsg` diagnostics. If Oracle returns success with information, the command still returns `0`, and `oramsg $logon-handle rc` and `oramsg $logon-handle error` contain the warning. OCI failures also update these diagnostics; argument and compatibility errors do not.
+
+The command requires a client library that provides `OCIPing`; otherwise it raises an error with `-errorcode {ORATCL UNSUPPORTED OCIPing}` without preventing Oratcl from loading. Handles opened with `oralogon -async` are not supported and raise `-errorcode {ORATCL ASYNC_UNSUPPORTED}`.
+
+A successful ping confirms liveness only at that moment; it does not guarantee that a later operation will succeed or reconnect a failed session. It can block because of network conditions or concurrent use, subject to Oracle client configuration.
+
+```
+if {[catch {oraping $lh} message]} {
+    puts stderr "Connection check failed: $message"
+}
+```
+
 ### oralogoff
 
 Once we have created oracle sessions, the next natural question is how are they closed. The oralogoff command provides the ability to disconnect the session identified by the logon-handle parameter. It has a very simple syntax.
