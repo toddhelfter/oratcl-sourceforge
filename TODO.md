@@ -187,6 +187,11 @@ the 23.26 SDK):
     cancellation are implemented, but live cancellation intermittently leaves `OCIReset`
     returning ORA-01013 even on retries, so the connection cannot be reused. Investigate
     the client protocol and add a reliable regression test before considering this complete.
+    A standalone OCI probe reproduced this without Oratcl: waiting 1 ms after `OCIBreak`
+    before draining a pending ping consistently produced ORA-01013 on drain and reset with
+    Linux Instant Client 23.26.4; resetting without draining produced ORA-28724. A pending
+    statement showed reset failures with both 18.5 and 23.26.4. A later ping and reset
+    succeeded in the probe, but calling OCI after a failed reset is not established as safe.
   - [ ] Validate asynchronous operations and cancellation with other OCI client versions
     and platforms, including Windows; RAC/TAF and the full database suite remain untested.
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
