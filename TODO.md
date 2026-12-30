@@ -212,7 +212,28 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 | PL/SQL `DBMS_LOB` writes in `oralob` | `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2` | native LOB writes with 64-bit offsets | high | with Story 8 |
 | `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
 | (none) | `OCIPing` (10g) | liveness check, one round trip | medium | `oraping` in 5.1 |
+| (none) | `OCI_ATTR_CALL_TIMEOUT` | per-connection round-trip timeout | medium | investigate |
+| (none) | `OCI_ATTR_MODULE`, `OCI_ATTR_ACTION`, `OCI_ATTR_CLIENT_IDENTIFIER` | application tracing labels | low | investigate |
+| (none) | `OCI_ATTR_TRANSACTION_IN_PROGRESS` | inspect transaction state | medium | investigate |
+| aggregate row count | `OCI_ATTR_DML_ROW_COUNT_ARRAY` | row counts per array DML iteration | medium | investigate |
+| first diagnostic record | `OCIErrorGet` additional records | expose multiple diagnostics | medium | investigate |
 | (none) | `OCITypeByFullName` | object types | high | skip |
+
+- [ ] Investigate an opt-in per-connection timeout with `OCI_ATTR_CALL_TIMEOUT` (Oracle client
+  18c or newer). It limits individual round trips, not the whole operation; test ping, normal
+  calls, async interaction and unsupported clients. See the [OCI attributes reference](https://docs.oracle.com/en/database/oracle/oracle-database/18/lnoci/handle-and-descriptor-attributes.html).
+- [ ] Investigate setting and clearing module, action and client identifier for Oracle
+  monitoring and tracing. Verify length limits, server/client compatibility and behavior
+  when sessions are reused. See [application tracing](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/performing-application-tracing.html).
+- [ ] Investigate exposing `OCI_ATTR_TRANSACTION_IN_PROGRESS`, including its compatibility
+  and limitations, so scripts can inspect transaction state before operations such as
+  `oralogoff` (which commits pending work).
+- [ ] Investigate exposing per-iteration array DML row counts with
+  `OCI_RETURN_ROW_COUNT_ARRAY` and `OCI_ATTR_DML_ROW_COUNT_ARRAY`, including batch errors,
+  compatibility and unchanged existing results. See [OCI statement functions](https://docs.oracle.com/en/database/oracle/oracle-database/23/lnoci/statement-functions.html).
+- [ ] Investigate collecting multiple `OCIErrorGet` diagnostic records before they are
+  overwritten and exposing them through an opt-in interface without changing existing
+  `oramsg` results; test warnings, errors and clients that return only one record.
 
 **Length probes (2026-12-19, Oratcl 5.0.2, Oracle 26ai Free and Instant Client 23.26.3).**
 Read-only queries used ASCII data and `longsize 80000` / `bindsize 70000`; no tables were
@@ -485,6 +506,21 @@ use `OratclCols` linked lists, shared by binding, execution, fetching, closing a
   existing bind-name behavior, array DML, REF CURSORs, OCI-held pointers, partial failures, reparse and cleanup;
   determine the affected callers and regression tests. Recommend a change only if its benefits justify the blast
   radius and maintenance cost.
+
+## Story 33: Clean up clang-tidy warnings in Oratcl headers (future branch/PR)
+
+`make lint` suppresses diagnostics from headers by default. Checking the linted source files with a header filter found
+eight distinct warnings in Oratcl headers; the much larger cumulative warning totals also include repeated diagnostics
+from system and Tcl headers. No resulting runtime bug has been established.
+
+- [ ] Replace the reserved leading-underscore include guards in `generic/oradefs.h`, `generic/oratcl.h`,
+  `generic/oratclExtern.h` and `generic/oratclInt.h` with non-reserved names.
+- [ ] Parenthesize the negative `OCI_ERROR`, `OCI_INVALID_HANDLE`, `OCI_STILL_EXECUTING` and `OCI_CONTINUE`
+  definitions in `generic/oradefs.h`, preserving their values and behavior.
+- [ ] Re-run clang-tidy with a filter for Oratcl headers, `make lint`, a clean rebuild
+  (`make clean && make binaries libraries` because header dependencies are not tracked), and relevant tests.
+  Consider whether header diagnostics should be included in the regular lint gate without treating third-party
+  headers as project code.
 
 ## Release checklist
 
