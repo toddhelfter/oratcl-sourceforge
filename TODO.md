@@ -222,18 +222,20 @@ against the same controls before deciding on an implementation.
 `JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), retaining text fetches.
 `tests/sql26.test` covers supported 26ai SQL and skips when the required types or
 `USERS` tablespace are unavailable. Reusing the `OCIServerRelease2` text in
-`orainfo server` was deliberately dropped (see above). Native boolean binds, vector and
-JSON representations, token login, statement caching and 64-bit binds were deferred;
-each needs its own design.
+`orainfo server` was deliberately dropped (see above). Native BOOLEAN support was
+subsequently implemented in 5.1, including the per-statement `oraconfig nativeboolean`
+fetch option and `orabind -boolean`. The Keycloak token-file login was also verified
+without driver changes. Native VECTOR and JSON representations, application-supplied
+token APIs, statement caching and 64-bit binds still need their own designs.
 
 ### Part B: Oracle 26ai database features
 
 **Probed 2026-11-29** (Oracle 26ai `FREE`, Instant Client 23.26): a table with `BOOLEAN`,
 `VECTOR(3, FLOAT32)` and `JSON` columns fetches without any change to Oratcl, as text:
-`orafetch` returned `1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}`. What is
-missing is smaller: `oradesc` reports the type of all three as `UNKNOWN` (no entry for
+`orafetch` returned `1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}`. At the
+time, `oradesc` reported the type of all three as `UNKNOWN` (no entry for
 type codes 252 `SQLT_BOL`, 127 `SQLT_VEC` and 119 `SQLT_JSON` in `Oratcl_Attributes`,
-`generic/oratcl.c`), and for `VECTOR` and `JSON` it reports a size of `8200` and, for
+`generic/oratcl.c`), and for `VECTOR` and `JSON` it reported a size of `8200` and, for
 `VECTOR`, a meaningless precision and scale. Test notes: a vector column cannot be created
 in the `SYSTEM` tablespace (`ORA-43853`), so the test table needs `TABLESPACE USERS`; and a
 `BOOLEAN` bind needs a boolean expression (`where :b = true`, not `where :b`).
@@ -243,9 +245,18 @@ Features that need driver work:
 - [x] Type names and sizes in `oradesc`/`oracols` for `BOOLEAN`, `VECTOR` and `JSON`
   (`Oratcl_Attributes`), with tests — **done in 5.0.2**, and it also fixed a silent cut-off of a `VECTOR` or `JSON` value
   longer than 8200 bytes (see the CHANGELOG)
-- [ ] Decide how `VECTOR` and `JSON` should be fetched and bound: as text (works today), or
-  natively (a vector as a Tcl list of numbers through `OCI_ATTR_VECTOR_*`, JSON as binary
-  `OSON`). Binding a vector from a Tcl list is the part that needs design
+- [ ] Add an opt-in, per-statement `oraconfig nativevector` to fetch `VECTOR` values as
+  Tcl lists of numbers, preserving text fetches by default. Investigate
+  `OCI_ATTR_VECTOR_*` and client-version support; binding from a Tcl list needs a
+  separate design.
+- [ ] Add an opt-in, per-statement `oraconfig nativejson` for fetching JSON directly as
+  Tcl values: dictionaries for objects, lists for arrays, and appropriate scalars.
+  Preserve the existing text representation by default.
+  - [ ] Design nested conversion, JSON `null` versus SQL NULL, empty values, numeric
+    precision and type fidelity, including what can round-trip without ambiguity.
+  - [ ] Investigate Oracle JSON/OSON APIs and client-version support, and decide whether
+    native binding needs a separate explicit option.
+  - [ ] Test and document native and default behavior, including older clients and errors.
 - [x] Native `BOOLEAN` (`SQLT_BOL`) in 5.1:
   - [x] Add a per-statement `oraconfig` opt-in for native fetches returning Tcl `1`/`0`,
     preserving legacy text fetches by default and honoring `nullvalue`.
@@ -261,15 +272,20 @@ Features that need driver work:
     Instant Client 23.26.4 and Oracle 26ai Free 23.26.4. **No Oratcl code change is
     needed for this tested file-based OAuth2 path.** Oracle Net reads the token;
     acquisition and refresh remain external.
+  - [x] Test Keycloak login over certificate-verified TLS and confirm unchanged password
+    login over TCP and TCPS. Verify the end-user identity and mapped role.
+  - [x] Document the tested Keycloak configuration, including identity-provider trust,
+    identity mapping, TLS and client configuration, in the Users Guide.
+  - [ ] Test expired and invalid tokens and older client/server combinations; never log
+    tokens or private keys.
+  - [ ] Test Entra ID and OCI IAM login and document their provider-specific
+    requirements. A third-party token works only when the Oracle client and configured
+    database support it.
+  - [ ] Confirm licensing/entitlement for the tested OAuth2 configuration in Oracle Free.
   - [ ] Investigate the OCI C token and private-key APIs and supported client versions;
     design an explicit application-supplied token login, without acquiring or refreshing
     tokens in Oratcl initially.
-  - [ ] Document database identity-provider trust and identity mapping, TLS, client
-    configuration and provider-specific requirements. A third-party token works only when
-    the Oracle client and configured database support it.
-  - [ ] Test configured-provider login, invalid and expired tokens, TLS, and unchanged
-    password login; never log tokens or private keys.
-- [ ] Keycloak test stack (a self-hosted OAuth2 provider, so no AD or Entra ID tenant is
+- [x] Keycloak test stack (a self-hosted OAuth2 provider, so no AD or Entra ID tenant is
   needed). It does not test Entra ID or OCI IAM specifics.
 
   On 2026-12-29, a cloned Oracle Linux 8 VM running Oracle 26ai Free 23.26.4 and
