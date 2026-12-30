@@ -14,6 +14,44 @@
 #include "oratclTypes.h"
 #include "oratclExtern.h"
 
+sword
+Oratcl_AsyncDrain(OratclLogs *log)
+{
+    OratclStms *stm = log->pending_stm;
+    sword rc;
+
+    do {
+        switch (log->pending_op) {
+        case ORATCL_PENDING_PING:
+            rc = OCI_Ping(log->svchp, log->errhp, OCI_DEFAULT);
+            break;
+        case ORATCL_PENDING_PARSE:
+            rc = OCI_StmtExecute(log->svchp, stm->stmhp, log->errhp, stm->iters, 0, NULL, NULL,
+                                 OCI_DESCRIBE_ONLY);
+            break;
+        case ORATCL_PENDING_EXEC:
+            rc = OCI_StmtExecute(log->svchp, stm->stmhp, log->errhp, stm->iters, 0, NULL, NULL,
+                                 log->pending_mode);
+            break;
+        case ORATCL_PENDING_FETCH:
+            rc = OCI_StmtFetch(stm->stmhp, log->errhp, stm->fetchmem, OCI_FETCH_NEXT, OCI_DEFAULT);
+            break;
+        case ORATCL_PENDING_COMMIT:
+            rc = OCI_TransCommit(log->svchp, log->errhp, OCI_DEFAULT);
+            break;
+        case ORATCL_PENDING_ROLLBACK:
+            rc = OCI_TransRollback(log->svchp, log->errhp, OCI_DEFAULT);
+            break;
+        default:
+            return OCI_SUCCESS;
+        }
+        if (rc == OCI_STILL_EXECUTING) {
+            Tcl_Sleep(1);
+        }
+    } while (rc == OCI_STILL_EXECUTING);
+    return rc;
+}
+
 static int
 Oratcl_BreakError(Tcl_Interp *interp, OratclLogs *log, OratclStms *stm, sword rc)
 {
@@ -87,11 +125,13 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
 
     if (LogPtr->async == 1) {
         sword rc;
+        int drainFailed = 0;
+        Tcl_Obj *drainMessage = NULL;
 
         LogPtr->async_active = 1;
         do {
             rc = LogPtr->reset_required ? OCI_SUCCESS
-                                        : OCI_Break((dvoid *) LogPtr->srvhp, LogPtr->errhp);
+                                        : OCI_Break((dvoid *) LogPtr->svchp, LogPtr->errhp);
             if (rc == OCI_STILL_EXECUTING) {
                 Tcl_Sleep(1);
             }
@@ -101,9 +141,36 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
             return Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
         }
 
-        LogPtr->reset_required = 1;
+        if (!LogPtr->reset_required) {
+            LogPtr->reset_required = 1;
+            LogPtr->cancel_drained = 0;
+        }
+        if (!LogPtr->cancel_drained) {
+            sb4 errorCode = 0;
+
+            rc = Oratcl_AsyncDrain(LogPtr);
+            if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NO_DATA &&
+                rc != OCI_ERROR) {
+                LogPtr->async_active = 0;
+                return Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
+            }
+            LogPtr->cancel_drained = 1;
+            if (rc == OCI_ERROR) {
+                text error[ORA_MSG_SIZE];
+
+                (void) OCI_ErrorGet(LogPtr->errhp, 1, NULL, &errorCode, error, sizeof(error),
+                                    OCI_HTYPE_ERROR);
+            }
+            if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NO_DATA &&
+                !(rc == OCI_ERROR && errorCode == 1013)) {
+                (void) Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
+                drainMessage = Tcl_GetObjResult(interp);
+                Tcl_IncrRefCount(drainMessage);
+                drainFailed = 1;
+            }
+        }
         do {
-            rc = OCI_Reset((dvoid *) LogPtr->srvhp, LogPtr->errhp);
+            rc = OCI_Reset((dvoid *) LogPtr->svchp, LogPtr->errhp);
             if (rc == OCI_STILL_EXECUTING) {
                 Tcl_Sleep(1);
             }
@@ -111,18 +178,37 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
         LogPtr->async_active = 0;
 
         if (rc != OCI_SUCCESS) {
-            return Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
+            Tcl_DString *message = StmPtr != NULL ? &StmPtr->ora_err : &LogPtr->ora_err;
+
+            if (drainMessage != NULL) {
+                Tcl_DStringSetLength(message, 0);
+            }
+            (void) Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
+            if (drainMessage != NULL) {
+                Tcl_AppendResult(interp, "; interrupted operation: ", Tcl_GetString(drainMessage),
+                                 NULL);
+                Tcl_DStringSetLength(message, 0);
+                Tcl_DStringAppend(message, Tcl_GetStringResult(interp), -1);
+                Tcl_DecrRefCount(drainMessage);
+            }
+            return TCL_ERROR;
         }
         LogPtr->reset_required = 0;
-        if (LogPtr->pending_stm != NULL) {
+        LogPtr->cancel_drained = 0;
+        if (LogPtr->pending_stm != NULL && (!drainFailed || StmPtr != LogPtr->pending_stm)) {
             LogPtr->pending_stm->ora_rc = OCI_SUCCESS;
         }
-        if (LogPtr->pending_stm == NULL) {
+        if (!drainFailed && LogPtr->pending_stm == NULL) {
             LogPtr->ora_rc = OCI_SUCCESS;
             Tcl_DStringSetLength(&LogPtr->ora_err, 0);
         }
         LogPtr->pending_op = ORATCL_PENDING_NONE;
         LogPtr->pending_stm = NULL;
+        if (drainFailed) {
+            Tcl_SetObjResult(interp, drainMessage);
+            Tcl_DecrRefCount(drainMessage);
+            return TCL_ERROR;
+        }
     }
 
     Tcl_SetObjResult(interp, Tcl_NewIntObj(0));

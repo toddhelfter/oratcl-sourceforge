@@ -183,9 +183,12 @@ the 23.26 SDK):
   Oracle diagnostics. `OCIPing` is optional at load time. Live and simulated tests cover
   success, compatibility, invalid handles and failure reporting. A successful ping only
   confirms liveness at that moment, and the call can block.
-  - [ ] Support `oralogon -async` handles in a follow-up: design a nonblocking polling
-    contract and prevent overlapping OCI operations. The initial `oraping` rejects
-    async handles without calling OCI.
+  - [ ] Finish `oralogon -async` support: polling, overlapping-operation protection and
+    cancellation are implemented, but live cancellation intermittently leaves `OCIReset`
+    returning ORA-01013 even on retries, so the connection cannot be reused. Investigate
+    the client protocol and add a reliable regression test before considering this complete.
+  - [ ] Validate asynchronous operations and cancellation with other OCI client versions
+    and platforms, including Windows; RAC/TAF and the full database suite remain untested.
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
 - [x] `orainfo server` using the version text of `OCIServerRelease2` instead of a separate `OCIServerVersion` call:
   **not done, on purpose (2026-12-01).** The two texts differ: on 26ai `OCIServerVersion` gives `Oracle AI Database 26ai Free Release

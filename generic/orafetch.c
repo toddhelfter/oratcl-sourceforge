@@ -137,10 +137,12 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
 
     if (StmPtr->fetchidx >= StmPtr->fetchmem) {
 
-        for (col = ColPtr; col != NULL; col = col->next) {
-            for (i = 0; i < StmPtr->fetchmem; i++) {
-                col->rcodep[i] = 0;
-                col->rlenp[i] = 0;
+        if (LogPtr->pending_op != ORATCL_PENDING_FETCH) {
+            for (col = ColPtr; col != NULL; col = col->next) {
+                for (i = 0; i < StmPtr->fetchmem; i++) {
+                    col->rcodep[i] = 0;
+                    col->rlenp[i] = 0;
+                }
             }
         }
 
@@ -191,7 +193,13 @@ Oratcl_Fetch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
         StmPtr->fetchidx = 0;
     }
 
+    if (LogPtr->async) {
+        LogPtr->async_active = 1;
+    }
     ca = Oratcl_ColAppend(interp, StmPtr, dvarObjPtr, avarObjPtr, hashType);
+    if (LogPtr->async) {
+        LogPtr->async_active = 0;
+    }
     if (ca < 0) {
         tcl_return = TCL_ERROR;
         goto common_exit;

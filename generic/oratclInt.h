@@ -96,7 +96,11 @@ typedef struct OratclLogs {
 	int		pending_op;
 	int		async_active;
 	int		reset_required;
+	int		cancel_drained;
 	struct OratclStms *pending_stm;
+	ub4		pending_mode;
+	Tcl_Obj		*pending_args;
+	Tcl_ObjCmdProc	*pending_proc;
 	int		logid;		/* login handle id	*/
 	int		ora_rc;		/* oracle return code	*/
 	Tcl_DString	ora_err;	/* oracle error text	*/

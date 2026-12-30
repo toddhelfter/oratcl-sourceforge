@@ -57,14 +57,13 @@ network unavailable, etc.).  If the connect string does not include a
 database specification, a connection will be established with the 
 server specified in the environment variable ORACLE_SID.
 .sp
-The optional \fI-async\fR argument specifies that all commands 
-allowing asynchronous (nonblocking) operation will do so.  The commands
-affected are: \fBoraparse\fR, \fBoraexec\fR, \fBorafetch\fR and those
-that make use of these such as \fBorasql\fR, \fBorabindexec\fR and \fBoraplexec\fR.
-These commands will immediately return a code of OCI_STILL_EXECUTING which
-is equal to the numeric value of -3123.  Repeat calls to these commands
-with the same arguments until a return value of OCI_SUCCESS, a 0, is
-returned.   See the section below on ASYNCHRONOUS TRANSACTION HANDLING.
+The optional \fI-async\fR argument enables nonblocking OCI calls.
+\fBoraping\fR, \fBoracommit\fR, \fBoraroll\fR, \fBoraparse\fR,
+\fBoraexec\fR, \fBorafetch\fR, \fBorasql\fR, \fBorabindexec\fR and
+\fBoraplexec\fR can return OCI_STILL_EXECUTING (-3123). Repeat the same
+command with the same arguments until it completes. Some internal metadata,
+LOB, LONG and logoff calls wait synchronously and can block. See
+ASYNCHRONOUS TRANSACTION PROCESSING for overlap and cancellation rules.
 .sp
 The optional \fI-failovercallback <procname>\fR arguments provide a TAF
 failover functionality to Oratcl.  The given procedure is called on a TAF
@@ -88,6 +87,8 @@ connection associated with \fIlogon\-handle\fR.
 \fBOralogoff\fR closes any open statement handles opened with 
 \fIlogon-handle\fR.
 \fBOralogoff\fR returns the return code from OCISessionEnd().
+On an async connection it may wait synchronously and cannot run while an
+operation is pending.
 .sp
 .TP
 .B oraping \fIlogon\-handle\fR
@@ -99,11 +100,21 @@ the warning in \fBoramsg\fR; OCI failures record their diagnostics there too.
 Argument and compatibility errors leave the previous diagnostics unchanged.
 An Oracle client without OCIPing raises an error with
 \fB\-errorcode {ORATCL UNSUPPORTED OCIPing}\fR; Oratcl can still load.
-Handles opened with \fBoralogon \-async\fR raise
-\fB\-errorcode {ORATCL ASYNC_UNSUPPORTED}\fR.
+On an async connection a pending ping returns -3123 and sets the logon
+handle's \fBoramsg\fR rc to -3123. Repeat the same call until it completes.
 Success confirms liveness only at that moment; it does not guarantee a later
 operation or reconnect a session. The call can block due to network conditions
 or concurrent use, subject to Oracle client configuration.
+.sp
+.TP
+.B orabreak \fIstatement\-handle|logon\-handle\fR
+.br
+Cancel a pending operation on an async connection. A logon handle is
+accepted when an operation is pending. The interrupted call is finished
+and OCI is reset synchronously, which can block without a built-in deadline.
+On success 0 is returned. If cancellation or reset fails, an error is raised and the
+connection remains unavailable; retry \fBorabreak\fR before reusing it.
+Cancellation does not establish whether an interrupted transaction took effect.
 .sp
 .TP
 .B oraopen \fIlogon\-handle\fR
@@ -316,6 +327,7 @@ parsing of the  \fIstatement\-text\fR, and the error code returned by
 Oracle when parsing fails.
 \fBOraparse\fR raises a Tcl error if the \fIstatement\-handle\fR specified is
 not open, or if the \fIstatment-text\fR is syntactically incorrect.
+On an async connection, retry the same command and arguments after -3123.
 .sp
 .TP
 .B orabind \fIstatement\-handle ?-arraydml|-boolean? ?:varname  value ...?\fR
@@ -380,6 +392,7 @@ and \fBoraplexec\fR.
 .sp
 The optional \fI-commit\fR argument specifies that the SQL will be
 committed upon successful execution.
+On an async connection, retry the same command and arguments after -3123.
 .sp
 .TP
 .B orafetch \fIstatement\-handle\fR ?options ...?
@@ -391,6 +404,7 @@ text by default; see \fBoraconfig nativeboolean\fR.
 \fBOrafetch\fR returns the code from the OCIStmtExecute() library
 function.  Likely values include 0 for success, 1403 for no more data,
 and -3123 for asynchronous still executing.
+Retry with the same options and arguments after -3123.
 .RS .5i
 .IP \fI-datavariable\fR 1.6i
 Specifies the variable to be set with a list containing the row of data fetched. 
@@ -422,6 +436,8 @@ Execute the SQL statement \fIsql\-statement\fR on the Oracle server.
 \fBoraopen\fR.
 \fBOrasql\fR will return the numeric return code "0" on successful execution of
 the  \fIsql\-statement\fR.
+On an async connection, repeat the same command and arguments after -3123;
+the pending parse, execution or post-execution commit is resumed.
 .sp
 The optional \fI-parseonly\fR argument causes \fBorasql\fR to parse
 but not execute the SQL statement.  The SQL statement may contain bind
@@ -447,6 +463,7 @@ The 5.0.2 deprecation and planned 5.1 removal have been reversed;
 by \fBoraexec\fR: \fBorabindexec $sth :a 1 :b 2\fR is
 \fBorabind $sth :a 1 :b 2\fR and then \fBoraexec $sth\fR, and \fB\-commit\fR
 is passed to \fBoraexec\fR.
+On an async connection, repeat the same command and arguments after -3123.
 .sp
 Execute a previously parsed SQL statement, optionally binding values 
 to SQL variables.  
@@ -497,6 +514,7 @@ by using orafetch; column information is available by using \fBoracols\fR.
 .sp
 \fBOraplexec\fR will return "0" when executed successfully;  Use the command
 \fBorafetch\fR to retrieve the bind results. 
+On an async connection, repeat the same command and arguments after -3123.
 .sp
 \fBOraplexec\fR raises a Tcl error if the cursor handle specified is not open,
 or if the PL/SQL block is in error.  
@@ -505,6 +523,7 @@ or if the PL/SQL block is in error.
 .B oralob \fIsub\-command handle ?options ...?\fR
 .br
 Perform operations on Oracle Long Objects.
+On an async connection the internal PL/SQL operations wait synchronously.
 .sp
 \fIHandle\fR must be either a valid statement handle previously opened
 with \fBoraopen\fR or a LOB handle created with the
@@ -691,6 +710,7 @@ orabindexec $sth :lob_key "AAAAAAAAAA"
 .br
 Read a CLOB or BLOB directly via \fBOCILobRead2\fR, without going through
 the \fIDBMS_LOB\fR PL/SQL wrapper that \fBoralob\fR uses. Added in Oratcl 5.0.
+On an async connection the internal operations wait synchronously.
 .sp
 \fIStatement\-handle\fR must be a valid handle previously opened with
 \fBoraopen\fR. Unlike \fBoralob\fR, \fIoralob2\fR has no \fBalloc\fR
@@ -745,6 +765,7 @@ oralob2 read $sth -table "my_table" -column "clob_col" -rowid $rowid \\
 .B oralong \fIsub\-command handle ?options ...?\fR
 .br
 Perform operations on Oracle LONG column-types.
+On an async connection the internal operations wait synchronously.
 .sp
 \fIHandle\fR must be either a valid statement handle previously opened
 with \fBoraopen\fR or a LONG handle created with the \fBalloc\fR
@@ -867,6 +888,7 @@ describing a public synonym when the names are the same.  The type of a
 column is a name such as NUMBER, VARCHAR2 or TIMESTAMP; the Oracle 23ai and 26ai
 types are BOOLEAN, VECTOR (its precision is the number of dimensions, or 0 for a
 flexible vector) and JSON.  They are fetched as text.
+On an async connection this command waits synchronously and can block.
 .sp
 .TP 
 .B oracommit \fIlogon\-handle\fR
@@ -878,6 +900,8 @@ through the connection specified by \fIlogon-handle\fR.
 \fBoralogon\fR.
 \fBOracommit\fR raises a Tcl error if the \fIlogon\-handle\fR 
 specified is not open.
+On an async connection it can return -3123; repeat the same call until it
+completes.
 .sp
 .TP 
 .B oraroll \fIlogon-handle\fR
@@ -890,6 +914,8 @@ statement handle opened through the connection specified by
 \fBoralogon\fR.
 \fBOraroll\fR raises a Tcl error if the \fIlogon\-handle\fR specified 
 is not open.
+On an async connection it can return -3123; repeat the same call until it
+completes.
 .sp
 .TP 
 .B oraautocom \fIlogon-handle boolean\fR
@@ -921,6 +947,7 @@ Return a list of all opened statement-handles associated with the
 Retrieves information about oratcl.  \fIOption\fR may be either
 "version", "server", "client", "status", "release", "logonhandle", or "nlsgetinfo".
 Each option takes exactly the arguments described below; an extra argument is an error.
+Server and release information can wait synchronously on an async connection.
 .sp
 "\fBorainfo\fR version" returns the current oratcl version.  
 .sp
@@ -1065,6 +1092,14 @@ oraexec $cur
 .RE
 .sp
 .SH ASYNCHRONOUS TRANSACTION PROCESSING
+While an operation is pending, conflicting operations on that connection
+raise \fB{ORATCL ASYNC_BUSY}\fR. Repeat the same command with the same
+arguments; a changed retry or a different command for the same pending step
+raises \fB{ORATCL ASYNC_RETRY}\fR. \fBoramsg\fR, \fBorastmlist\fR and
+\fBorabreak\fR remain available. Other connections are independent.
+Conflicting operations from variable traces are also rejected while an async
+fetch assigns its output. Cancellation and internal metadata, LOB, LONG and
+logoff work can wait synchronously and have no built-in deadline.
 .nf
 set lda [oralogon scott/tiger -async]
 set sth [oraopen $lda]

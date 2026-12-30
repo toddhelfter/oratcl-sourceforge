@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int break_completed;
+static int operation_drained;
+
 static int
 mock_ping(void *svc, void *err, unsigned int mode)
 {
@@ -13,14 +16,23 @@ mock_ping(void *svc, void *err, unsigned int mode)
     (void) svc;
     (void) err;
     (void) mode;
+    if (break_completed) {
+        operation_drained = 1;
+    }
     if (strcmp(test, "invalid") == 0) {
         return -2;
     }
     if (strcmp(test, "success") == 0) {
         return 0;
     }
+    if (break_completed && (strcmp(test, "pending") == 0 || strcmp(test, "reset_error") == 0 ||
+                            strcmp(test, "drain_error") == 0 ||
+                            strcmp(test, "drain_reset_error") == 0)) {
+        return -1;
+    }
     if (strcmp(test, "pending") == 0 || strcmp(test, "break_error") == 0 ||
-        strcmp(test, "reset_error") == 0) {
+        strcmp(test, "reset_error") == 0 || strcmp(test, "drain_error") == 0 ||
+        strcmp(test, "drain_reset_error") == 0) {
         return -3123;
     }
     return strcmp(test, "info") == 0 ? 1 : -1;
@@ -28,28 +40,75 @@ mock_ping(void *svc, void *err, unsigned int mode)
 
 static int (*real_stmt_execute)(void *, void *, void *, unsigned int, unsigned int, void *, void *,
                                 unsigned int);
+static int track_execute_once;
+static int execute_completed;
 
 static int
 mock_stmt_execute(void *svc, void *stmt, void *err, unsigned int iters, unsigned int rowoff,
                   void *snapin, void *snapout, unsigned int mode)
 {
-    if (strcmp(getenv("ORATCL_PING_MOCK"), "pending_stmt") == 0) {
-        return -3123;
+    int rc;
+
+    if (strcmp(getenv("ORATCL_PING_MOCK"), "pending_stmt") == 0 ||
+        strcmp(getenv("ORATCL_PING_MOCK"), "stmt_drain_error") == 0) {
+        if (break_completed) {
+            operation_drained = 1;
+        }
+        return break_completed ? -1 : -3123;
     }
-    return real_stmt_execute(svc, stmt, err, iters, rowoff, snapin, snapout, mode);
+    if (track_execute_once && execute_completed) {
+        return -2;
+    }
+    rc = real_stmt_execute(svc, stmt, err, iters, rowoff, snapin, snapout, mode);
+    if (track_execute_once && rc != -3123) {
+        execute_completed = 1;
+    }
+    return rc;
+}
+
+static int
+mock_transaction(void *svc, void *err, unsigned int flags)
+{
+    (void) svc;
+    (void) err;
+    (void) flags;
+    return strcmp(getenv("ORATCL_PING_MOCK"), "success") == 0 ? 0 : -3123;
+}
+
+static int
+mock_server_release(void *svc, void *err, unsigned char *buffer, unsigned int size,
+                    unsigned char handle_type, unsigned int *release, unsigned int mode)
+{
+    static int calls;
+    static unsigned char *first_buffer;
+    static unsigned int *first_release;
+
+    (void) svc;
+    (void) err;
+    (void) size;
+    (void) handle_type;
+    (void) mode;
+    if (calls++ == 0) {
+        first_buffer = buffer;
+        first_release = release;
+        return -1;
+    }
+    if (buffer != first_buffer || release != first_release) {
+        return -2;
+    }
+    *release = 0;
+    return 0;
 }
 
 static int
 mock_break(void *handle, void *err)
 {
-    static int completed;
-
     (void) handle;
     (void) err;
-    if (strcmp(getenv("ORATCL_PING_MOCK"), "break_error") == 0 || completed) {
+    if (strcmp(getenv("ORATCL_PING_MOCK"), "break_error") == 0 || break_completed) {
         return -2;
     }
-    completed = 1;
+    break_completed = 1;
     return 0;
 }
 
@@ -58,7 +117,8 @@ mock_reset(void *handle, void *err)
 {
     (void) handle;
     (void) err;
-    return strcmp(getenv("ORATCL_PING_MOCK"), "reset_error") == 0 ? -2 : 0;
+    return !operation_drained || strcmp(getenv("ORATCL_PING_MOCK"), "reset_error") == 0 ||
+                   strcmp(getenv("ORATCL_PING_MOCK"), "drain_reset_error") == 0 ? -2 : 0;
 }
 
 static int
@@ -71,7 +131,13 @@ mock_error_get(void *handle, unsigned int record, unsigned char *state, int *cod
     (void) record;
     (void) state;
     (void) type;
-    *code = strcmp(test, "info") == 0 ? 24344 : 3135;
+    *code = break_completed && strcmp(test, "drain_error") != 0 &&
+                    strcmp(test, "drain_reset_error") != 0 &&
+                    strcmp(test, "stmt_drain_error") != 0    ? 1013
+            : strcmp(test, "info") == 0              ? 24344
+            : strcmp(test, "release_pending") == 0 ? 3123
+            : strcmp(test, "release_error") == 0   ? 1234
+                                                   : 3135;
     snprintf((char *) buffer, size, "%s",
              strcmp(test, "empty") == 0 ? "" : "simulated OCIPing diagnostic");
     return 0;
@@ -89,17 +155,37 @@ dlsym(void *handle, const char *name)
     }
     if (test != NULL && strcmp(name, "OCIErrorGet") == 0 &&
         (strcmp(test, "failure") == 0 || strcmp(test, "info") == 0 || strcmp(test, "empty") == 0 ||
-         strcmp(test, "pending") == 0)) {
+         strcmp(test, "pending") == 0 || strcmp(test, "pending_stmt") == 0 ||
+         strcmp(test, "stmt_drain_error") == 0 ||
+         strcmp(test, "reset_error") == 0 || strcmp(test, "drain_error") == 0 ||
+         strcmp(test, "drain_reset_error") == 0 ||
+         strcmp(test, "release_pending") == 0 || strcmp(test, "release_error") == 0)) {
         return (void *) mock_error_get;
     }
-    if (test != NULL && strcmp(test, "pending_stmt") == 0 && strcmp(name, "OCIStmtExecute") == 0) {
+    if (test != NULL && (strcmp(test, "release_pending") == 0 ||
+                         strcmp(test, "release_error") == 0) &&
+        strcmp(name, "OCIServerRelease2") == 0) {
+        return (void *) mock_server_release;
+    }
+    if (test != NULL &&
+        (strcmp(test, "pending_stmt") == 0 || strcmp(test, "stmt_drain_error") == 0 ||
+         strcmp(test, "commit_once") == 0) &&
+        strcmp(name, "OCIStmtExecute") == 0) {
+        track_execute_once = strcmp(test, "commit_once") == 0;
         real_stmt_execute = (int (*)(void *, void *, void *, unsigned int, unsigned int, void *,
                                      void *, unsigned int)) real_dlsym(handle, name);
         return (void *) mock_stmt_execute;
     }
     if (test != NULL &&
+        ((strcmp(test, "commit_once") == 0 && strcmp(name, "OCITransCommit") == 0) ||
+         (strcmp(test, "pending_rollback") == 0 && strcmp(name, "OCITransRollback") == 0))) {
+        return (void *) mock_transaction;
+    }
+    if (test != NULL &&
         (strcmp(test, "pending") == 0 || strcmp(test, "pending_stmt") == 0 ||
-         strcmp(test, "break_error") == 0 || strcmp(test, "reset_error") == 0)) {
+         strcmp(test, "stmt_drain_error") == 0 ||
+         strcmp(test, "break_error") == 0 || strcmp(test, "reset_error") == 0 ||
+         strcmp(test, "drain_error") == 0 || strcmp(test, "drain_reset_error") == 0)) {
         if (strcmp(name, "OCIBreak") == 0) {
             return (void *) mock_break;
         }

@@ -118,7 +118,11 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     LogPtr->pending_op = ORATCL_PENDING_NONE;
     LogPtr->async_active = 0;
     LogPtr->reset_required = 0;
+    LogPtr->cancel_drained = 0;
     LogPtr->pending_stm = NULL;
+    LogPtr->pending_mode = OCI_DEFAULT;
+    LogPtr->pending_args = NULL;
+    LogPtr->pending_proc = NULL;
     LogPtr->ora_rc = OCI_SUCCESS;
     LogPtr->failovercallback = NULL;
     LogPtr->interp = NULL;

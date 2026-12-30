@@ -152,15 +152,17 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     StmPtr->ora_rc = 0;
     Tcl_DStringSetLength(&StmPtr->ora_err, 0);
 
-    /* errors reported by an earlier array DML execute no longer apply */
-    if (StmPtr->array_dml_errors != NULL) {
-        Tcl_DecrRefCount(StmPtr->array_dml_errors);
-        StmPtr->array_dml_errors = NULL;
+    if (!resuming) {
+        /* errors reported by an earlier array DML execute no longer apply */
+        if (StmPtr->array_dml_errors != NULL) {
+            Tcl_DecrRefCount(StmPtr->array_dml_errors);
+            StmPtr->array_dml_errors = NULL;
+        }
+        StmPtr->fetchidx = StmPtr->fetchmem;
+        StmPtr->fetch_end = 0;  /* try to fetch */
+        StmPtr->fetch_cnt = 0;  /* start fetch cnt at zero */
+        StmPtr->append_cnt = 0; /* start append cnt at zero */
     }
-    StmPtr->fetchidx = StmPtr->fetchmem;
-    StmPtr->fetch_end = 0;  /* try to fetch */
-    StmPtr->fetch_cnt = 0;  /* start fetch cnt at zero */
-    StmPtr->append_cnt = 0; /* start append cnt at zero */
 
     if (StmPtr->sqltype == OCI_STMT_SELECT) {
         StmPtr->iters = 0;
@@ -214,6 +216,7 @@ Oratcl_Exec(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     if (LogPtr->async == 1) {
         LogPtr->pending_op = ORATCL_PENDING_EXEC;
         LogPtr->pending_stm = StmPtr;
+        LogPtr->pending_mode = oci_mode;
         LogPtr->async_active = 1;
     }
     rc = OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) StmPtr->iters, (ub4) 0,

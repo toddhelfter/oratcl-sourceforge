@@ -196,7 +196,8 @@ Oratcl_InfoRelease(Tcl_Interp *interp, OratclLogs *LogPtr)
             /* Some clients report the pending release as OCI_ERROR/ORA-03123. */
             errorCode = 0;
             if (OCI_ErrorGet(LogPtr->errhp, 1, NULL, &errorCode, error, sizeof(error),
-                             OCI_HTYPE_ERROR) == OCI_SUCCESS && errorCode == 3123) {
+                             OCI_HTYPE_ERROR) == OCI_SUCCESS &&
+                errorCode == 3123) {
                 pending = 1;
             }
         }

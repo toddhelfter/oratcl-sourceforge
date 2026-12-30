@@ -58,16 +58,12 @@
           with the server specified in the  environment  variable
           ORACLE_SID.
 
-          The optional -<I>async</I> argument specifies  that  all  com-
-          mands  allowing  asynchronous  (nonblocking)  operation
-          will do  so.   The  commands  affected  are:  <B>oraparse</B>,
-          <B>oraexec</B>, <B>orafetch</B> and those that make use of these such
-          as <B>orasql</B>, <B>orabindexec</B> and <B>oraplexec</B>.   These  commands
-          will  immediately  return a code of OCI_STILL_EXECUTING
-          which is equal to the numeric value of  -3123.   Repeat
-          calls  to these commands with the same arguments until
-          a return value of OCI_SUCCESS, a 0, is  returned.   See
-          the section below on ASYNCHRONOUS TRANSACTION HANDLING.
+          The optional -<I>async</I> argument enables nonblocking OCI calls.
+          <B>oraping</B>, <B>oracommit</B>, <B>oraroll</B>, <B>oraparse</B>, <B>oraexec</B>, <B>orafetch</B>,
+          <B>orasql</B>, <B>orabindexec</B> and <B>oraplexec</B> can return -3123.
+          Repeat the same command with the same arguments until it completes.
+          Internal metadata, LOB, LONG and logoff calls may wait synchronously.
+          See ASYNCHRONOUS TRANSACTION PROCESSING for overlap and cancellation.
 
           The optional -<I>failovercallback procname</I> arguments
           provide  a  TAF  failover functionality to Oratcl.  The
@@ -86,6 +82,8 @@
           database.
 
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
+          On an async connection it may wait synchronously and cannot run
+          while an operation is pending.
           Logoff from the  Oracle  server  connection  associated
           with  <I>logon</I>-<I>handle</I>. <I>Logon</I>-<I>handle</I> must be a valid handle
           previously opened with <B>oralogon</B>.   <B>Oralogoff</B>  raises  a
@@ -104,12 +102,22 @@
           compatibility errors leave previous diagnostics unchanged.
           A client without OCIPing raises -errorcode
           {ORATCL UNSUPPORTED OCIPing}; Oratcl can still load.
-          Handles opened with <B>oralogon -async</B> raise -errorcode
-          {ORATCL ASYNC_UNSUPPORTED}.
+          On an async connection a pending ping returns -3123 and sets the
+          logon handle's <B>oramsg</B> rc to -3123. Repeat until it completes.
           Success confirms liveness only at that moment; it does not
           guarantee a later operation or reconnect a session. The call
           can block due to network conditions or concurrent use,
           subject to Oracle client configuration.
+
+
+     <B>orabreak</B> <I>statement</I>-<I>handle</I>|<I>logon</I>-<I>handle</I>
+          Cancel a pending operation on an async connection. A logon handle
+          is accepted when an operation is pending. The interrupted call is
+          finished and OCI reset synchronously, potentially blocking without
+          a built-in deadline. On success it returns 0. If cancellation or
+          reset fails, retry <B>orabreak</B> before
+          reusing the connection. Cancellation does not establish whether an
+          interrupted transaction took effect.
 
 
      <B>oraopen</B> <I>logon</I>-<I>handle</I>
@@ -320,6 +328,7 @@
 
 
      <B>oraparse</B> <I>statement</I>-<I>handle</I> <I>statement</I>-<I>text</I>
+          On an async connection, retry the same command and arguments after -3123.
           Parse the statement <I>statment</I>-<I>text</I> on the Oracle server.
           <I>Statement</I>-<I>handle</I>  must  be  a  valid  handle previously
           opened with <B>oraopen</B>.  <I>Statement</I>-<I>text</I> can  be  either  a
@@ -381,6 +390,7 @@
 
 
      <B>oraexec</B> <I>statement</I>-<I>handle</I> ?-<I>commit</I>?
+          On an async connection, retry the same command and arguments after -3123.
           Execute a previously parsed and  optionally  bound  SQL
           statement. <I>Statement</I>-<I>handle</I> must be a valid handle pre-
           viously opened with <B>oraopen</B>.   An  SQL  statement  must
@@ -399,6 +409,7 @@
 
 
      <B>orafetch</B> <I>statement</I>-<I>handle</I> ?options ...?
+          On an async connection, retry the same command and arguments after -3123.
           Retrieve data from the database as specified  by  prior
           <B>oraparse</B>, <B>orabind</B>, and <B>oraexec</B> calls. Values are generally
           strings; BLOBs are byte arrays, ref_cursors appear as empty strings,
@@ -441,6 +452,8 @@
 
 
      <B>orasql</B> <I>statement</I>-<I>handle</I> <I>sql</I>-<I>statement</I> ?-<I>parseonly</I>? ?-<I>commit</I>?
+          After -3123 retry the same command and arguments; the pending parse,
+          execution or post-execution commit is resumed.
           Execute the SQL statement <I>sql</I>-<I>statement</I> on  the  Oracle
           server.  <I>Statement</I>-<I>handle</I> must be a valid handle previ-
           ously opened with  <B>oraopen</B>.   <B>Orasql</B>  will  return  the
@@ -468,6 +481,7 @@
 
 
      <B>orabindexec</B> <I>statement</I>-<I>handle</I> ?-<I>commit</I>? ?:<I>varname</I> <I>value</I> ...?
+          On an async connection, retry the same command and arguments after -3123.
           The 5.0.2 deprecation and planned 5.1 removal have been
           reversed; <B>orabindexec</B> remains supported. It is equivalent
           to <B>orabind</B> followed by <B>oraexec</B>: <B>orabindexec $sth :a 1 :b 2</B>
@@ -501,6 +515,7 @@
 
 
      <B>oraplexec</B> <I>statement</I>-<I>handle</I> <I>pl</I>-<I>block</I> ?:<I>varname</I> <I>value</I> ...?
+          On an async connection, retry the same command and arguments after -3123.
           Execute  an  anonymous  PL  block,  optionally  binding
           values to PL/SQL variables.
 
@@ -534,6 +549,7 @@
 
      <B>oralob</B> <I>sub</I>-<I>command</I> <I>handle</I> ?<I>options</I> ...?
           Perform operations on Oracle Long Objects.
+          On an async connection its internal PL/SQL operations wait synchronously.
 
           <I>Handle</I> must be either a valid statement  handle  previ-
           ously  opened with <B>oraopen</B> or a LOB handle created with
@@ -701,6 +717,7 @@
                Read a CLOB or BLOB directly via  <B>OCILobRead2</B>,  with-
                out  going  through  the  <I>DBMS_LOB</I>  PL/SQL  wrapper
                that  <B>oralob</B>  uses.   Added  in  Oratcl  5.0.
+               On an async connection its internal operations wait synchronously.
 
                <I>Statement</I>-<I>handle</I>  must  be  a  valid  handle previously
                opened with <B>oraopen</B>.  Unlike <B>oralob</B>, <B>oralob2</B> has  no
@@ -747,6 +764,7 @@
 
           <B>oralong</B> <I>sub</I>-<I>command</I> <I>handle</I> ?<I>options</I> ...?
                Perform operations on Oracle LONG column-types.
+               On an async connection its internal operations wait synchronously.
 
                <I>Handle</I> must be either  a  valid  statement  handle
                previously  opened  with  <B>oraopen</B> or a LONG handle
@@ -844,6 +862,7 @@
           command raises a Tcl error if the <I>option</I> is not valid.
 
      <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I>
+          On an async connection this command waits synchronously and can block.
           Describes the columns of <I>table</I>-<I>name</I>.   Returns  a  list
           containing  lists  in the format {name size type preci-
           sion scale nullok} for each column of the table.   <B>Ora-</B>
@@ -860,6 +879,7 @@
 
 
      <B>oracommit</B> <I>logon</I>-<I>handle</I>
+          On an async connection it can return -3123; repeat until it completes.
           Commit any pending transactions from prior <B>orasql,</B> <B>ora-</B>
           <B>bindexec,</B>  or  <B>oraplexec</B>  commands that use a statement
           handle  opened  through  the  connection  specified  by
@@ -869,6 +889,7 @@
 
 
      <B>oraroll</B> <I>logon</I>-<I>handle</I>
+          On an async connection it can return -3123; repeat until it completes.
           Rollback any pending transactions  from  prior  <B>orasql,</B>
           <B>orabindexec,</B> or <B>oraplexec</B> commands that use a statement
           handle  opened  through  the  connection  specified  by
@@ -900,6 +921,7 @@
           ated with the <I>logon</I>-<I>handle</I>.
 
      <B>orainfo</B> <I>option</I> ?<I>args</I>?
+          Server and release information can wait synchronously on an async connection.
           Retrieves information  about  oratcl.   <I>Option</I>  may  be
           either "version", "server", "client", "status", "release", "logonhandle", or "nlsgetinfo".
           Each option takes exactly the arguments described below; an extra argument is an error.
@@ -1029,6 +1051,14 @@
 
 </PRE>
 <H2>ASYNCHRONOUS TRANSACTION PROCESSING</H2><PRE>
+     While an operation is pending, conflicting operations on that connection
+     raise {ORATCL ASYNC_BUSY}. Retry the same command and arguments; a changed
+     retry or a different command for the same step raises {ORATCL ASYNC_RETRY}.
+     oramsg, orastmlist and orabreak remain available. Other connections are
+     independent. Conflicting operations from variable traces are also rejected
+     during async fetch output assignment. Cancellation and internal metadata,
+     LOB, LONG and logoff work can wait synchronously without a built-in deadline.
+
      set lda [oralogon scott/tiger -async]
      set sth [oraopen $lda]
      set sql {select empno, ename from emp where job = :job}

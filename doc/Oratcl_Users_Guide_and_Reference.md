@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Async operations must finish before the connection is reused.** Earlier versions could treat an incomplete async commit or rollback as an error, advance a composite command prematurely, or allow another operation onto the same connection. `oracommit`, `oraroll`, `oraping`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return `OCI_STILL_EXECUTING` (-3123). Repeat the same command with the same arguments until it completes, or cancel it with `orabreak`. A conflicting command now raises `{ORATCL ASYNC_BUSY}`, including in a variable trace while async fetch assigns its output; a changed retry raises `{ORATCL ASYNC_RETRY}`. `oramsg` and `orastmlist` remain available while waiting. `orabreak` can now take a logon handle for a pending operation as well as a statement handle. Cancellation and some internal metadata, LOB, LONG and logoff calls wait synchronously, even on an async connection, and can block without a built-in deadline. Scripts that relied on an incomplete commit being an error, changed arguments while polling, or overlapped commands must change accordingly.
+
 **Package version and native BOOLEAN.** This development version provides `Oratcl 5.1` and `Oratcl::utils 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
 
 **Ordinary binds are incremental, and missing binds are checked before execution.** Previously a later `orabind` could only replace names bound by the first call; it can now add names, and values not rebound remain in use on the parsed statement. Bind every placeholder before `oraexec`, `orabindexec` or `oraplexec`. Previously Oracle normally reported ORA-01008, but a freshly described SELECT could execute without reporting an unbound placeholder. Oratcl now raises an error before execution for SELECT, DML and anonymous PL/SQL, sets `oramsg $stm rc` to 1008 itself (this is not an Oracle return code in this case), and sets Tcl's `-errorcode` to `{ORATCL MISSING_BIND}`. Scripts that match Oracle's error text should instead check that error code or `oramsg rc`. After this pre-execution error, bind the missing value and retry `oraexec` or `orabindexec`; `oraplexec` parses again, so supply all bindings when retrying it.
@@ -807,7 +809,7 @@ oratcl1
 
 #### Additional options to oralogon
 
-The optional -async argument specifies that all commands allowing asynchronous (nonblocking) operation will do so. The commands affected by this advanced option are the Oratcl DML primitives: oraparse, oraexec, orafetch and those macro functions that make use of the primitives such as orasql, orabindexec and oraplexec. See the chapter on Asynchronous Transaction Handling for more details as coding in the asynchronous mode requires a variety of script changes.
+The optional -async argument enables nonblocking OCI calls. `oraping`, `oracommit`, `oraroll`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return -3123 while pending; retry with the same arguments. Some internal calls, including metadata and LOB work, wait synchronously and can block. See Asynchronous Transaction Processing for overlap and cancellation rules.
 
 The optional -failovercallback procname arguments provide Transparent Applicaton Failover (TAF) functionality to Oratcl. The given procname is invoked automatically on a TAF failover event. It is often used to re-execute "alter session" statements after the automatic reconnect to another RAC node. The procedure is called with the logon handle, the failover type and the failover event, on the thread that owns the interpreter. ::oratcl::codes holds the events (OCI_FO_BEGIN, OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH, OCI_FO_ERROR) and the types (OCI_FO_NONE, OCI_FO_SESSION, OCI_FO_SELECT, OCI_FO_TXNAL). For an OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to try the failover again; any other result means no retry. The retry has not been verified against a RAC database. Here is an example.
 
@@ -858,7 +860,7 @@ oraping logon-handle
 
 `oraping` checks an open connection using Oracle's `OCIPing`. It returns `0` on success and raises a Tcl error on failure. A normal success clears the logon handle's previous `oramsg` diagnostics. If Oracle returns success with information, the command still returns `0`, and `oramsg $logon-handle rc` and `oramsg $logon-handle error` contain the warning. OCI failures also update these diagnostics; argument and compatibility errors do not.
 
-The command requires a client library that provides `OCIPing`; otherwise it raises an error with `-errorcode {ORATCL UNSUPPORTED OCIPing}` without preventing Oratcl from loading. Handles opened with `oralogon -async` are not supported and raise `-errorcode {ORATCL ASYNC_UNSUPPORTED}`.
+The command requires a client library that provides `OCIPing`; otherwise it raises an error with `-errorcode {ORATCL UNSUPPORTED OCIPing}` without preventing Oratcl from loading. On an async connection it can return `OCI_STILL_EXECUTING` (-3123), also recorded in `oramsg $logon-handle rc`; repeat `oraping` on the same handle until it returns 0 or raises an error.
 
 A successful ping confirms liveness only at that moment; it does not guarantee that a later operation will succeed or reconnect a failed session. It can block because of network conditions or concurrent use, subject to Oracle client configuration.
 
@@ -867,6 +869,18 @@ if {[catch {oraping $lh} message]} {
     puts stderr "Connection check failed: $message"
 }
 ```
+
+For an async handle, poll until the call completes:
+
+```
+while {[oraping $lh] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+    after 1
+}
+```
+
+### orabreak
+
+`orabreak statement-handle` cancels a pending operation on that handle's async connection. For a pending operation, `orabreak logon-handle` also works. It synchronously finishes the interrupted OCI call and resets the connection, returning 0 on success; this can block without a built-in deadline. If cancellation or reset fails, the command raises an error and the connection remains unavailable for other work; retry `orabreak` before reusing it. Cancellation does not establish whether an interrupted transaction took effect.
 
 ### oralogoff
 
@@ -886,7 +900,7 @@ The logon-handle passed to the oralogoff command must have been previously creat
 
 - The logon-handle string is removed from the internal Tcl hash causing all subsequent Oratcl commands to raise an error if the logon-handle string is used as a parameter.
 
-A properly coded application will specifically close any sessions that it has opened when it is through with them, however when exiting the Tcl shell or closing the Tcl interpreter, Oratcl will automatically close all sessions with the same results as if the session were logged off manually.
+A properly coded application will specifically close any sessions that it has opened when it is through with them. On interpreter deletion Oratcl attempts to cancel pending work and close sessions. If cancellation or reset fails, it reports the failure on standard error and retains the affected resources rather than freeing memory that OCI may still use.
 
 The example for oralogoff is quite simple.
 
@@ -924,6 +938,8 @@ Error codes and handling.
 
 An error will be raised if the logon-handle parameter is invalid.
 
+On an async connection, `oracommit` can return -3123 while the commit is pending. Repeat the same call until it returns 0 or raises an error; do not start another operation on that connection in between.
+
 Behind the Scenes: What does oracommit do?
 
 The Oracle API call used by this function is:
@@ -945,6 +961,8 @@ handle was commited. Even DML statements issued with a statement-handle that has
 Error codes and handling.
 
 Again an error is raised if the logon-handle parameter is invalid.
+
+On an async connection, `oraroll` can return -3123 while rollback is pending. Repeat the same call until it returns 0 or raises an error.
 
 Behind the Scenes: What does oraroll do?
 
@@ -2980,6 +2998,8 @@ Oratcl is thread safe under Tcl 9, which is always built with threads. The rules
 Before we get into the coding aspects, let’s make sure our environment is configured properly for threads. I seriously recommend compiling this all from source code, especially if you are not sure of your runtime environment.
 
 ## Asynchronous Transaction Processing
+
+When a command returns -3123, only its identical retry, `oramsg`, `orastmlist`, or `orabreak` may use that connection until it completes. Conflicting operations also cannot run from a variable trace while an async fetch assigns its output. They raise `{ORATCL ASYNC_BUSY}`; changing a retry's arguments or switching to a different command for the same pending step raises `{ORATCL ASYNC_RETRY}`. Other connections remain independent. Cancellation, metadata operations such as `orainfo server`, `orainfo release` and `oradesc`, LOB and LONG helpers, and logoff may wait synchronously; they do not have a Tcl polling contract or a built-in timeout.
 
 ```
    set lda [oralogon scott/tiger -async]
