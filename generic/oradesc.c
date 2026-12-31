@@ -10,6 +10,8 @@
  *
  */
 
+#include <string.h>
+
 #include "oratclInt.h"
 #include "oratclTypes.h"
 #include "oratclExtern.h"
@@ -182,12 +184,49 @@ Oratcl_DescribeObject(Tcl_Interp *interp, OratclLogs *LogPtr, OCIDescribe *dschp
     return OCI_ERROR;
 }
 
+static void
+Oratcl_DescField(Tcl_DString *result, const char *value, int width)
+{
+    Tcl_Size length = Tcl_NumUtfChars(value, -1);
+
+    Tcl_DStringAppend(result, value, -1);
+    while (length++ < width) {
+        Tcl_DStringAppend(result, " ", 1);
+    }
+}
+
+static void
+Oratcl_DescSqlplusColumn(Tcl_DString *result, const OratclDesc *column)
+{
+    const char *type = Tcl_DStringValue(&column->typename);
+    char numbers[2 * TCL_INTEGER_SPACE + 4];
+
+    Tcl_DStringAppend(result, "\n ", -1);
+    Oratcl_DescField(result, (const char *) column->name, 41);
+    Tcl_DStringAppend(result, " ", 1);
+    Oratcl_DescField(result, column->nullok ? "" : "NOT NULL", 8);
+    Tcl_DStringAppend(result, " ", 1);
+    Tcl_DStringAppend(result, type, -1);
+    if (strcmp(type, "CHAR") == 0 || strcmp(type, "NCHAR") == 0 || strcmp(type, "VARCHAR2") == 0 ||
+        strcmp(type, "NVARCHAR2") == 0) {
+        snprintf(numbers, sizeof(numbers), "(%d)", (int) column->size);
+        Tcl_DStringAppend(result, numbers, -1);
+    } else if (strcmp(type, "NUMBER") == 0 && column->prec != 0) {
+        if (column->scale != 0) {
+            snprintf(numbers, sizeof(numbers), "(%d,%d)", column->prec, (int) column->scale);
+        } else {
+            snprintf(numbers, sizeof(numbers), "(%d)", column->prec);
+        }
+        Tcl_DStringAppend(result, numbers, -1);
+    }
+}
+
 /*
  *----------------------------------------------------------------------
  *
  * Oratcl_Describe --
  *    Implements the oradesc command:
- *    usage: oradesc lda_handle table_name
+ *    usage: oradesc lda_handle table_name ?-format sqlplus?
  *
  *    results:
  *    table information
@@ -220,6 +259,10 @@ Oratcl_Describe(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
     OratclDesc column;
 
     int tcl_return = TCL_OK;
+    int sqlplus = 0;
+    int option_index;
+    static const char *const options[] = {"-format", NULL};
+    static const char *const formats[] = {"sqlplus", NULL};
 
     Tcl_DStringInit(&tblStr);
     Tcl_DStringInit(&resStr);
@@ -236,10 +279,21 @@ Oratcl_Describe(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
     column.valuep = NULL;
     column.valuesz = 0;
 
-    if (objc != 3) {
-        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle table_name");
+    if (objc != 3 && objc != 5) {
+        Tcl_WrongNumArgs(interp, 1, objv, "lda_handle table_name ?-format sqlplus?");
         tcl_return = TCL_ERROR;
         goto common_exit;
+    }
+
+    if (objc == 5) {
+        if (Tcl_GetIndexFromObj(interp, objv[3], options, "option", TCL_EXACT, &option_index) !=
+                TCL_OK ||
+            Tcl_GetIndexFromObj(interp, objv[4], formats, "format", TCL_EXACT, &option_index) !=
+                TCL_OK) {
+            tcl_return = TCL_ERROR;
+            goto common_exit;
+        }
+        sqlplus = 1;
     }
 
     logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetString(objv[1]));
@@ -308,6 +362,16 @@ Oratcl_Describe(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
         goto common_exit;
     }
 
+    if (sqlplus) {
+        Tcl_DStringAppend(&resStr, " ", 1);
+        Oratcl_DescField(&resStr, "Name", 41);
+        Tcl_DStringAppend(&resStr, " ", 1);
+        Oratcl_DescField(&resStr, "Null?", 8);
+        Tcl_DStringAppend(&resStr, " Type\n ", -1);
+        Oratcl_DescField(&resStr, "_________________________________________", 41);
+        Tcl_DStringAppend(&resStr, " ________ ____________________________", -1);
+    }
+
     /* now describe each column */
     for (pos = 1; pos <= numcols; pos++) {
 
@@ -332,24 +396,28 @@ Oratcl_Describe(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
             goto common_exit;
         }
 
-        Tcl_DStringStartSublist(&resStr);
-        Tcl_DStringAppendElement(&resStr, (char *) column.name);
+        if (sqlplus) {
+            Oratcl_DescSqlplusColumn(&resStr, &column);
+        } else {
+            Tcl_DStringStartSublist(&resStr);
+            Tcl_DStringAppendElement(&resStr, (char *) column.name);
 
-        snprintf(numbuf, sizeof(numbuf), "%d", (int) column.size);
-        Tcl_DStringAppendElement(&resStr, numbuf);
+            snprintf(numbuf, sizeof(numbuf), "%d", (int) column.size);
+            Tcl_DStringAppendElement(&resStr, numbuf);
 
-        Tcl_DStringAppendElement(&resStr, Tcl_DStringValue(&column.typename));
+            Tcl_DStringAppendElement(&resStr, Tcl_DStringValue(&column.typename));
 
-        snprintf(numbuf, sizeof(numbuf), "%d", (int) column.prec);
-        Tcl_DStringAppendElement(&resStr, numbuf);
+            snprintf(numbuf, sizeof(numbuf), "%d", (int) column.prec);
+            Tcl_DStringAppendElement(&resStr, numbuf);
 
-        snprintf(numbuf, sizeof(numbuf), "%d", (int) column.scale);
-        Tcl_DStringAppendElement(&resStr, numbuf);
+            snprintf(numbuf, sizeof(numbuf), "%d", (int) column.scale);
+            Tcl_DStringAppendElement(&resStr, numbuf);
 
-        snprintf(numbuf, sizeof(numbuf), "%d", (int) column.nullok);
-        Tcl_DStringAppendElement(&resStr, numbuf);
+            snprintf(numbuf, sizeof(numbuf), "%d", (int) column.nullok);
+            Tcl_DStringAppendElement(&resStr, numbuf);
 
-        Tcl_DStringEndSublist(&resStr);
+            Tcl_DStringEndSublist(&resStr);
+        }
 
         ckfree((char *) column.name);
         column.name = NULL;

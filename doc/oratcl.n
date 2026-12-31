@@ -888,7 +888,7 @@ not valid.
 .RE
 .sp
 .TP 
-.B oradesc \fIlogon\-handle table\-name\fR
+.B oradesc \fIlogon\-handle table\-name \fR?\fB\-format sqlplus\fR?
 .br
 Describes the columns of \fItable\-name\fR.  Returns a list containing lists
 in the format {name size type precision scale nullok} for each column of
@@ -899,6 +899,12 @@ describing a public synonym when the names are the same.  The type of a
 column is a name such as NUMBER, VARCHAR2 or TIMESTAMP; the Oracle 23ai and 26ai
 types are BOOLEAN, VECTOR (its precision is the number of dimensions, or 0 for a
 flexible vector) and JSON.  They are fetched as text.
+With \fB\-format sqlplus\fR, returns a SQL*Plus-style formatted description
+instead of the list; it does not print the result. Unsupported formats are errors.
+The former \fBOratcl::utils::prettyDesc\fR printed the description and is removed;
+use \fBputs [oradesc $handle $table \-format sqlplus]\fR instead. The returned
+format omits the old leading blank lines and trailing padding.
+The wrong-argument message now includes the option.
 On an async connection this command waits synchronously and can block.
 .sp
 .TP 

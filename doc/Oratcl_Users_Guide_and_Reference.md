@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a SQL*Plus-style table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table -format sqlplus]`. The new option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
+
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
 
 **Async operations must finish before the connection is reused.** Earlier versions could treat an incomplete async commit or rollback as an error, advance a composite command prematurely, or allow another operation onto the same connection. `oracommit`, `oraroll`, `oraping`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return `OCI_STILL_EXECUTING` (-3123). Repeat the same command with the same arguments until it completes, or cancel it with `orabreak`. A conflicting command now raises `{ORATCL ASYNC_BUSY}`, including in a variable trace while async fetch assigns its output; a changed retry raises `{ORATCL ASYNC_RETRY}`. `oramsg` and `orastmlist` remain available while waiting. `orabreak` can now take a logon handle for a pending operation as well as a statement handle. Cancellation and some internal metadata, LOB, LONG and logoff calls wait synchronously, even on an async connection, and can block without a built-in deadline. Scripts that relied on an incomplete commit being an error, changed arguments while polling, or overlapped commands must change accordingly.
@@ -2495,12 +2497,12 @@ oramsg: handle oratc0.0 not valid
 ### oradesc
 
 ```
-oradesc logon-handle table-name
+oradesc logon-handle table-name ?-format sqlplus?
 ```
 
 Describes the columns of table-name. Returns a list containing lists in the format {name size type precision scale nullok} for each column of the table. Oradesc will also describe the columns of a table refer enced by a private or public synonym when given the name of a synonym as the table-name argument. Oradesc will describe an object in the connecting schema before describing a public synonym when the names are the same.
 
-Oradesc returns a Tcl list of lists. I.E. Each column in the table makes up a list element with five members.
+By default, oradesc returns a Tcl list of lists. Each column in the table makes up a list element with six members.
 
 - name Column name
 
@@ -2534,7 +2536,13 @@ oratcll0
 {DEPTNO 22 NUMBER 2 0 0} {DNAME 14 VARCHAR2 0 0 1} {LOC 13 VARCHAR2 0 0 1}
 ```
 
-It is extremely useful to know what columns make up a table and if NULL values are allowed. Perhaps a more human readable way to look at this information combined with an example showing how to use it would be welcome.
+For a SQL*Plus-style description, `-format sqlplus` returns a formatted string
+with column names, nullability and types. It does not print the string; use
+`puts` to display it. Unsupported formats are errors.
+
+```tcl
+puts [oradesc $lh dept -format sqlplus]
+```
 
 ### oraldalist
 
@@ -3307,25 +3315,6 @@ if {$lda ne {}} {
 } else {
 	puts "connection cancelled: $::Oratcl::utils::OraTcl(error)"
 }
-```
-
-### prettyDesc
-
-`Oratcl::utils::prettyDesc logon-handle table-name` is a thin, formatted
-wrapper around `oradesc` that prints a column name/nullability/type summary
-to stdout, similar in spirit to SQL*Plus's `DESCRIBE`:
-
-```tcl
-Oratcl::utils::prettyDesc $lda EMP
-```
-
-```
- Name                                      Null?    Type
- ________________________________________  ________ ____________________________
- EMPNO                                     NOT NULL NUMBER(4)
- ENAME                                              VARCHAR2(10)
- JOB                                                VARCHAR2(9)
- SAL                                                NUMBER(7,2)
 ```
 
 ### getLogo

@@ -81,6 +81,16 @@ namespace eval ::tcl::test::oradesc {
 	ora_create_objects $desc_stm oratcl_desc_tbl_2 \
 		{create table oratcl_desc_tbl_2 (desc_char char(10))}
 
+	ora_create_objects $desc_stm oratcl_desc_format \
+		{create table oratcl_desc_format (
+			required_col varchar2(10) not null,
+			plain_num number,
+			scaled_num number(5,-2))}
+
+	ora_create_objects $desc_stm oratcl_desc_long_name \
+		{create table oratcl_desc_long_name (
+			"long_column_name_123456789012345678901234567890" char(2))}
+
 	# create a private synonym for tbl_1
 	ora_create_objects $desc_stm oratcl_desc_syn_1 \
 	    {create synonym oratcl_desc_syn_1 for oratcl_desc_tbl_1}
@@ -317,7 +327,7 @@ namespace eval ::tcl::test::oradesc {
 			oradesc $desc_lda
 		}
 		-returnCodes {1}
-		-result {wrong # args: should be "oradesc lda_handle table_name"}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
 	}
 
 	test oradesc-7.1 {oradesc: too many arguments} {
@@ -325,7 +335,7 @@ namespace eval ::tcl::test::oradesc {
 			oradesc $desc_lda oratcl_desc_tbl_1 extra
 		}
 		-returnCodes {1}
-		-result {wrong # args: should be "oradesc lda_handle table_name"}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
 	}
 
 	test oradesc-7.2 {oradesc: lda_handle that is not open} {
@@ -337,6 +347,66 @@ namespace eval ::tcl::test::oradesc {
 		-result {*lda_handle oratcl_no_such_lda not valid*}
 	}
 
+	test oradesc-8.0 {oradesc: SQL*Plus format returns a formatted description} {
+		-constraints oratcl_desc_format
+		-body {
+			set lines [list \
+				[format " %-41s %-8s %s" Name Null? Type] \
+				" [string repeat _ 41] [string repeat _ 8] [string repeat _ 28]" \
+				[format " %-41s %-8s %s" REQUIRED_COL {NOT NULL} VARCHAR2(10)] \
+				[format " %-41s %-8s %s" PLAIN_NUM {} NUMBER] \
+				[format " %-41s %-8s %s" SCALED_NUM {} NUMBER(5,-2)]]
+			expr {[oradesc $desc_lda oratcl_desc_format -format sqlplus] eq [join $lines \n]}
+		}
+		-result 1
+	}
+
+	test oradesc-8.1 {oradesc: unsupported format} {
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 -format json}
+		-returnCodes {1}
+		-match glob
+		-result {bad format "json": must be sqlplus*}
+	}
+
+	test oradesc-8.2 {oradesc: unknown option} {
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 -unknown sqlplus}
+		-returnCodes {1}
+		-match glob
+		-result {bad option "-unknown": must be -format*}
+	}
+
+	test oradesc-8.3 {oradesc: missing format} {
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 -format}
+		-returnCodes {1}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
+	}
+
+	test oradesc-8.4 {oradesc: formatted synonym matches its table} {
+		-constraints {oratcl_desc_tbl_1 oratcl_desc_syn_1}
+		-body {
+			expr {[oradesc $desc_lda oratcl_desc_syn_1 -format sqlplus] eq
+			      [oradesc $desc_lda oratcl_desc_tbl_1 -format sqlplus]}
+		}
+		-result 1
+	}
+
+	test oradesc-8.5 {oradesc: long column names are not truncated} {
+		-constraints oratcl_desc_long_name
+		-body {
+			set lines [split [oradesc $desc_lda oratcl_desc_long_name -format sqlplus] \n]
+			expr {[lindex $lines 2] eq [format " %-41s %-8s %s" \
+				long_column_name_123456789012345678901234567890 {} CHAR(2)]}
+		}
+		-result 1
+	}
+
+	test oradesc-8.6 {oradesc: SQL*Plus format preserves describe errors} {
+		-body {oradesc $desc_lda ORATCL_NOEXIST_TBL_1 -format sqlplus}
+		-returnCodes {1}
+		-match glob
+		-result {ORA-04043: Object ORATCL_NOEXIST_TBL_1 does not exist*}
+	}
+
 	# cleanup.
 	catch {orasql $desc_stm {drop public synonym oratcl_public_syn_1}}
 	catch {orasql $desc_stm {drop synonym oratcl_desc_syn_1}}
@@ -344,6 +414,8 @@ namespace eval ::tcl::test::oradesc {
 	catch {orasql $desc_stm {drop synonym oratcl_desc_syn_2_2}}
 	catch {orasql $desc_stm {drop table oratcl_desc_tbl_1}}
 	catch {orasql $desc_stm {drop table oratcl_desc_tbl_2}}
+	catch {orasql $desc_stm {drop table oratcl_desc_format}}
+	catch {orasql $desc_stm {drop table oratcl_desc_long_name}}
 	catch {orasql $desc_stm {drop view oratcl_desc_view_1}}
 	catch {orasql $desc_stm {drop synonym oratcl_desc_syn_view}}
 	catch {orasql $desc_stm {drop synonym "oratcl_desc_mixed_syn"}}

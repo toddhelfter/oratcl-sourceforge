@@ -918,7 +918,7 @@ Oratcl
           <I>statement</I>-<I>handle</I>  specified  is  not open.  The <B>oracols</B>
           command raises a Tcl error if the <I>option</I> is not valid.
 
-     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I>
+     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I> ?<B>-format sqlplus</B>?
           On an async connection this command waits synchronously and can block.
           Describes the columns of <I>table</I>-<I>name</I>.   Returns  a  list
           containing  lists  in the format {name size type preci-
@@ -933,6 +933,13 @@ Oratcl
           are BOOLEAN, VECTOR (its precision is the number of
           dimensions, or 0 for a flexible vector) and JSON.  They
           are fetched as text.
+          <B>-format sqlplus</B> returns a SQL*Plus-style formatted description
+          instead of the list, without printing it. Unsupported formats are
+          errors. The former <B>Oratcl::utils::prettyDesc</B> printed the
+          description and is removed; use
+          <B>puts [oradesc $handle $table -format sqlplus]</B> instead.
+          The returned format omits the old leading blank lines and trailing
+          padding. The wrong-argument message now includes the option.
 
 
      <B>oracommit</B> <I>logon</I>-<I>handle</I>

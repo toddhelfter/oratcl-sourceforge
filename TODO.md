@@ -240,17 +240,31 @@ feature, and none of this can be verified without a RAC database.
   `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
   `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
 
-## Story 29: `Oratcl::utils` hardening (5.1)
+## Story 29: Oratcl utilities (5.1)
 
-Split out of Story 8, where it did not belong. Optional: nothing has gone wrong with the packaging since 5.0.1.
+Split out of Story 8, where it did not belong. The existing separate-file packaging has worked since 5.0.1, but the
+goal is to make the utilities available with a single `package require Oratcl`.
 
-- [ ] Possible hardening for `Oratcl::utils` (`library/oratcl_utils.tcl`, the Tk helpers `logonBox`, `prettyDesc` and
-  `getLogo`), which has been shipped as a separate file next to `pkgIndex.tcl`; `make package` (5.0.1) now makes sure
-  the release zips include it, so this is optional. Either **embed the Tcl source in the C library** (a C string
-  `Tcl_Eval`ed once at the end of `Oratcl_Init`, as `oralob` and `oralong` already do; the file can then never be left
-  out, but error tracebacks lose file and line numbers and the frozen copy must be kept in sync), or **rewrite it in C**
-  with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
-  so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
+- [ ] Integrate the existing utilities in `library/oratcl_utils.tcl` into the Oratcl package, rather than requiring
+  `Oratcl::utils` separately. Prefer embedding Tcl in the C library, as `oralob` and `oralong` do, over rewriting the
+  GUI in C. If embedding, keep the source and embedded copy in sync and account for the loss of source-file traceback
+  locations. A C rewrite is an alternative, not a requirement.
+- [ ] Expose public utilities under `::Oratcl` (for example, `::Oratcl::logonBox`), with implementation helpers in a
+  separate namespace. Backward compatibility with `::Oratcl::utils` is not a goal. Document observable changes in the
+  CHANGELOG, upgrading guide and command documentation.
+- [x] Replace `prettyDesc` with an `oradesc` format option, for example
+  `oradesc $handle $table -format sqlplus`. Return the SQL*Plus-style description as a string instead of printing it;
+  preserve the existing structured result when no format is requested. Leave room for future formats such as JSON,
+  without requiring their implementation in this story.
+- [ ] Load Tk only when a GUI utility is invoked. `package require Oratcl` must continue to work without Tk; report
+  a normal Tcl error if a GUI command needs Tk and it is unavailable.
+- [ ] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
+  has X available on a Raspberry Pi and an Intel-based Mac for testing. Also verify that loading Oratcl without Tk or
+  a display still works and that GUI commands report Tk initialization failures.
+- [ ] Explore new utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.
+  Candidates include Table Wizard, a metadata-driven Oracle table CRUD utility, and Scan Wizard, a configurable
+  search utility. Design them independently of the old toolbar and review SQL construction, error handling and
+  transaction behavior before implementation.
 
 ## Story 31: Continuous integration on GitHub Actions (not tied to a release)
 

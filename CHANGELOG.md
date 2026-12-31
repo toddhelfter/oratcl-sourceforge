@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Behavior change (Story 29):** `Oratcl::utils::prettyDesc`, which printed a SQL*Plus-style description, is removed. Use `puts [oradesc $handle $table -format sqlplus]` instead; the new option returns the formatted description without printing it. The default `oradesc` result remains a structured list; its wrong-argument message now includes the new option.
 - **Internal refactor:** Moved column allocation, metadata, fetch conversion and `oracols` from `generic/oratcl.c` to `generic/oracols.c`. No intended behavior change.
 - **OAuth2 interoperability (Story 22):** Verified `oralogon /@alias` using an Oracle Net token file and Keycloak on Oracle 26ai Free and Instant Client 23.26.4, without driver changes. SQL*Plus and Oratcl logged in over certificate-verified TLS; identity, role mapping and password login were checked. The Users Guide documents the isolated lab and its limitations. Licensing entitlement remains to be confirmed.
 - **Header static analysis (Story 33):** Renamed four reserved include guards and parenthesized four negative OCI constants. `make lint` now includes Oratcl's own headers in its clang-tidy diagnostics while excluding Oracle and other third-party headers. The cumulative Linux warning total fell from 61,537 to 61,207; the remainder includes repeated third-party diagnostics. Verified the filter, `make lint`, a clean rebuild with identical machine-code disassembly before and after, and isolated constants and ping tests on Linux Instant Client 18.5 and 23.26.4. No runtime behavior changed.
