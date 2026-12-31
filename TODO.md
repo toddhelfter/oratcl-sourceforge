@@ -36,7 +36,7 @@ continuing to add parallel LOB commands.
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
 
 **Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`).
-The unrelated `Oratcl::utils` hardening was split out as Story 29.
+The unrelated `Oratcl::utils` hardening was split out as Story 29 and completed; see the CHANGELOG.
 
 ## Story 13: Decide the fate of legacy Unix platform support (HP-UX, Solaris/SPARC, AIX)
 
@@ -178,7 +178,6 @@ more work is identified or deferred. Follow the
 [Release checklist](#release-checklist). It carries:
 
 - **Story 8** (seamless/inline LOB handling and native LOB writes), deferred from 5.0.2 on 2026-12-01
-- **Story 29** (`Oratcl::utils` hardening), split out of Story 8 on 2026-12-01
 - **Story 34** (Oracle object and collection type support, including the OCI type interface)
 - **Story 35** (OCI locale and character-set utilities)
 - **Story 36** (Oracle XMLType and OCI XML DB handling)
@@ -239,38 +238,6 @@ feature, and none of this can be verified without a RAC database.
   which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
   `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
   `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
-
-## Story 29: Oratcl utilities (5.1)
-
-Split out of Story 8, where it did not belong. The existing separate-file packaging has worked since 5.0.1, but the
-goal is to make the utilities available with a single `package require Oratcl`.
-
-- [x] Integrate the existing utilities in `library/oratcl_utils.tcl` into the Oratcl package, rather than requiring
-  `Oratcl::utils` separately. The build generates the embedded Tcl from the maintained source. Embedded procedures
-  do not retain the original source-file locations in tracebacks.
-- [x] Remove the separate `Oratcl::utils` package and its package-index and runtime-distribution entries.
-- [x] Expose the supported logon dialog under `::Oratcl`, with implementation helpers in a separate namespace.
-  Observable changes are documented in the CHANGELOG, upgrading guide and command documentation.
-- [x] Remove the legacy public `::Oratcl::utils::logonBox` entry point; backward compatibility is not a goal.
-- [x] Add `::Oratcl::logonDialog` to the main package as embedded Tcl; the build generates its embedded source from
-  `library/oratcl_utils.tcl`. The dialog tests pass on
-  WSL with Tk 9.1 and a real Oracle login; the Tk interaction tests also pass on the Raspberry Pi with a mock login.
-- [x] Replace `prettyDesc` with an `oradesc` format option, for example
-  `oradesc $handle $table --format table`. Return the formatted description as a string instead of printing it;
-  preserve the existing structured result when no format is requested. Leave room for future formats such as JSON,
-  without requiring their implementation in this story.
-- [x] Add `--image path` to the logon dialog, with proportional downscaling and the embedded logo as the default.
-- [x] Load Tk only when a GUI utility is invoked. `package require Oratcl` must continue to work without Tk; report
-  a normal Tcl error if a GUI command needs Tk and it is unavailable.
-- [x] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
-  has X available on a Raspberry Pi, an Intel-based Mac and the database instance VM for testing. Also verify that
-  loading Oratcl without Tk or a display still works and that GUI commands report Tk initialization failures.
-- [x] Independently implement `::Oratcl::tableWizard` using the Purdue-era wizard as reference, not copied code.
-  Discover primary keys, bind data, warn about shared transactions and autocommit, and keep unsupported types
-  read-only. Verify Tk, live Oracle CRUD, stale rows, transaction controls and NLS date/number handling.
-- [ ] Explore other utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.
-  A candidate is Scan Wizard, a configurable search utility. Design it independently of the old toolbar and
-  review SQL construction, error handling and transaction behavior before implementation.
 
 ## Story 31: Continuous integration on GitHub Actions (not tied to a release)
 
