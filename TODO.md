@@ -535,21 +535,6 @@ use `OratclCols` linked lists, shared by binding, execution, fetching, closing a
   determine the affected callers and regression tests. Recommend a change only if its benefits justify the blast
   radius and maintenance cost.
 
-## Story 33: Clean up clang-tidy warnings in Oratcl headers (future branch/PR)
-
-`make lint` suppresses diagnostics from headers by default. Checking the linted source files with a header filter found
-eight distinct warnings in Oratcl headers; the much larger cumulative warning totals also include repeated diagnostics
-from system and Tcl headers. No resulting runtime bug has been established.
-
-- [ ] Replace the reserved leading-underscore include guards in `generic/oradefs.h`, `generic/oratcl.h`,
-  `generic/oratclExtern.h` and `generic/oratclInt.h` with non-reserved names.
-- [ ] Parenthesize the negative `OCI_ERROR`, `OCI_INVALID_HANDLE`, `OCI_STILL_EXECUTING` and `OCI_CONTINUE`
-  definitions in `generic/oradefs.h`, preserving their values and behavior.
-- [ ] Re-run clang-tidy with a filter for Oratcl headers, `make lint`, a clean rebuild
-  (`make clean && make binaries libraries` because header dependencies are not tracked), and relevant tests.
-  Consider whether header diagnostics should be included in the regular lint gate without treating third-party
-  headers as project code.
-
 ## Story 34: Oracle object and collection types (5.1)
 
 Add support for Oracle types, including object types and collections, while preserving

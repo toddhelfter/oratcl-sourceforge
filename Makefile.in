@@ -262,7 +262,8 @@ lint:
 	done
 	cd $(srcdir) && cppcheck --enable=warning,style,performance,portability --error-exitcode=1 \
 	  --inline-suppr --suppress=missingIncludeSystem -q -I generic $(DEFS) $(LINT_FILES)
-	cd $(srcdir) && clang-tidy -quiet --warnings-as-errors='*' $(LINT_FILES) -- \
+	cd $(srcdir) && clang-tidy -quiet --header-filter='(^|[/\\])generic[/\\](oradefs|oratcl[^/\\]*)\.h$$' \
+	  --warnings-as-errors='*' $(LINT_FILES) -- \
 	  $(DEFS) $(INCLUDES)
 
 shell: binaries libraries
