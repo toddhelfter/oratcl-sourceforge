@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Table Wizard.** `::Oratcl::tableWizard` was previously unavailable and is now included in `package require Oratcl`. Existing scripts need no changes unless they define their own command by that name. It uses a caller-owned connection and can commit or roll back all work on it; see the GUI utilities section before using it.
+
 **Logon dialog.** `::Oratcl::utils::logonBox` is removed. Replace calls, including imported `logonBox` calls, with `::Oratcl::logonDialog`, which is supplied by `package require Oratcl` without requiring `Oratcl::utils`. The new dialog rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it does not attempt an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
 
 **Utility package.** The separate `Oratcl::utils` package is removed; `package require Oratcl::utils` no longer works with the 5.1 distribution. Replace it with `package require Oratcl`, which includes the logon dialog. Its Tcl source remains in the source distribution for building, not as a separate runtime package.
@@ -217,7 +219,7 @@ applications:
 |---|---|
 | `ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER` | Test username, password and remote connect identifier. The suite prompts for any that are unset; an empty server selects a local connection. Supply credentials through the environment, not a file. |
 | `ORA_TEST_THREADS` | Integer number of worker threads for the threaded logon test; the default is 16. The test needs the Thread package. |
-| `ORATCL_TEST_TK`, `ORATCL_TEST_TK_LIVE` | Set the first to `1` for interactive-display dialog tests; also set the second to `1` for a real login using the `ORA_TEST_*` credentials. |
+| `ORATCL_TEST_TK`, `ORATCL_TEST_TK_LIVE` | Set the first to `1` for display-based dialog and table wizard tests; also set the second to `1` for live login and table wizard tests using the `ORA_TEST_*` credentials. The normal `make test` harness also requires those credentials. The live wizard tests create and drop uniquely named tables, including one with an explicit index, and require permission to create them. |
 | `ORA_TEST_TAF_CONNECT` | Connect string, including credentials and a TAF-enabled descriptor or alias, for the failover tests. Without it those tests skip; the main test user also needs `ALTER SYSTEM`. |
 | `ORA_TEST_TAF_COMPLETE` | When set along with `ORA_TEST_TAF_CONNECT`, enables the test expecting failover to complete, for example on RAC. Use `1` when that outcome is expected. |
 
@@ -3276,8 +3278,8 @@ package require Oratcl
 
 ## Oratcl GUI utilities
 
-The logon dialog is embedded in the Oratcl extension. Its maintained Tcl source
-is included in the source distribution, but no separate utility package is needed.
+The logon dialog and table wizard are embedded in the Oratcl extension. Their maintained
+Tcl sources are included in the source distribution, but no separate utility package is needed.
 
 ```tcl
 package require Oratcl
@@ -3334,6 +3336,45 @@ if {$lda ne {}} {
 	puts "connection cancelled"
 }
 ```
+
+### tableWizard
+
+`::Oratcl::tableWizard logon-handle table ?owner?` opens a nonmodal Tk window and
+returns its window path. Supply the table and optional schema exactly as stored in
+Oracle's dictionary (ordinary unquoted names are uppercase). The owner defaults to
+the current schema. Tk is loaded only when the command is invoked. It requires an
+accessible table on Oracle 12c or newer; synonyms and views are not supported.
+
+```tcl
+package require Oratcl
+set window [::Oratcl::tableWizard $lda EMPLOYEES HR]
+```
+
+The browser shows 30 rows per page and refreshes on request. Click a supported column
+heading to sort ascending or descending on the server. Concurrent inserts and
+deletes can shift pages. It discovers an enabled, validated, nondeferrable primary
+key; without a usable key the table is read-only. CHAR, VARCHAR2, NCHAR, NVARCHAR2,
+NUMBER, FLOAT, DATE and TIMESTAMP without time zone are editable; virtual and identity
+columns are read-only, and other types are shown as unsupported rather than fetched.
+Inserts distinguish omitted defaults from SQL NULL; Oracle treats an empty string as
+NULL. Input and original values used in conditions are limited to 3999 UTF-8 bytes
+and cannot contain NUL; exceeding a limit is an error, not truncation.
+
+Dates use `YYYY-MM-DD HH24:MI:SS AD` or `BC`, and timestamps add `.fraction` before
+the era. The format uses the session calendar and English era names, independently of
+`NLS_DATE_FORMAT`. Numbers use the session's numeric characters. If its calendar or
+numeric characters change, refresh before editing. The wizard never changes session
+NLS settings. It uses quoted identifiers and bound values. Updates compare the key
+and edited original values; deletes compare the key and all supported original values.
+These checks do not detect changes to unsupported columns or changes that are later
+reversed. Refresh and retry if a row has changed or disappeared.
+
+**Transactions are shared.** Commit and Rollback ask for confirmation and apply to
+all pending work on the logon handle, including work outside the wizard. Autocommit
+may commit edits immediately; the wizard does not change or inspect it. Closing the
+window neither commits nor rolls back nor closes the caller's connection. The wizard
+uses its own statement handles. Operations, including retries on an async connection,
+run synchronously and may block the GUI.
 
 ## Biography
 

@@ -265,10 +265,12 @@ goal is to make the utilities available with a single `package require Oratcl`.
 - [x] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
   has X available on a Raspberry Pi, an Intel-based Mac and the database instance VM for testing. Also verify that
   loading Oratcl without Tk or a display still works and that GUI commands report Tk initialization failures.
-- [ ] Explore new utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.
-  Candidates include Table Wizard, a metadata-driven Oracle table CRUD utility, and Scan Wizard, a configurable
-  search utility. Design them independently of the old toolbar and review SQL construction, error handling and
-  transaction behavior before implementation.
+- [x] Independently implement `::Oratcl::tableWizard` using the Purdue-era wizard as reference, not copied code.
+  Discover primary keys, bind data, warn about shared transactions and autocommit, and keep unsupported types
+  read-only. Verify Tk, live Oracle CRUD, stale rows, transaction controls and NLS date/number handling.
+- [ ] Explore other utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.
+  A candidate is Scan Wizard, a configurable search utility. Design it independently of the old toolbar and
+  review SQL construction, error handling and transaction behavior before implementation.
 
 ## Story 31: Continuous integration on GitHub Actions (not tied to a release)
 
@@ -351,6 +353,11 @@ See Oracle's [OCI locale functions](https://docs.oracle.com/en/database/oracle/o
 - [ ] Review whether existing `orainfo nlsgetinfo` exposes the needed text and numeric locale
   information and whether a session-handle variant adds value. Specify environment versus
   session semantics, initialization timing and compatibility without changing existing results.
+- [ ] Design `oraconfig` support for `NLS_DATE_FORMAT`, including reading the actual session
+  setting, changing it explicitly, and the effects on all statements sharing the connection.
+- [ ] Investigate date-to-string and string-to-date conversions with `NLS_TERRITORY`,
+  `NLS_DATE_LANGUAGE`, client settings and explicit SQL format models. Cover round trips,
+  session changes, errors, and compatibility without silently changing existing behavior.
 - [ ] Implement the agreed utilities with explicit error handling and client compatibility;
   test valid and invalid conversions, unset and configured environment variables, actual OCI
   environment values, relevant Unicode cases and unchanged `orainfo nlsgetinfo` behavior.

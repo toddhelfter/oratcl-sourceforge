@@ -49,6 +49,7 @@ oralogoff $lda
 |---|---|
 | `oralogon` | Connect to an Oracle server |
 | `::Oratcl::logonDialog` | Open a Tk dialog to connect (Tk loaded on demand) |
+| `::Oratcl::tableWizard` | Browse and edit a table using an existing connection (Tk loaded on demand) |
 | `oralogoff` | Disconnect |
 | `oraping` | Check whether a connection is live |
 | `oraopen` / `oraclose` | Open/close a statement handle |

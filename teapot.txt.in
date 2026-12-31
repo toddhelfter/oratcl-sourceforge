@@ -6,7 +6,7 @@ Meta as::origin      http://sourceforge.net/projects/oratcl
 Meta category        Database interface
 Meta description     Tcl interface to Oracle database, versions 8i, 9i, 10g, 11g
 Meta entryload       @PKG_LIB_FILE@
-Meta excluded        *.a *.tap *.lib oratcl_utils.tcl
+Meta excluded        *.a *.tap *.lib oratcl_utils.tcl table_wizard.tcl
 Meta license         BSD
 Meta require         {Tcl @TCL_VERSION@}
 Meta subject         oracle sql database

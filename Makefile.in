@@ -323,8 +323,8 @@ VPATH = $(srcdir):$(srcdir)/generic:$(srcdir)/unix:$(srcdir)/win:$(srcdir)/macos
 
 oratcl.$(OBJEXT): $(CURDIR)/oratcl_utils_embedded.h
 
-$(CURDIR)/oratcl_utils_embedded.h: $(srcdir)/library/oratcl_utils.tcl $(srcdir)/library/embed_utils.tcl
-	$(TCLSH) "$(srcdir)/library/embed_utils.tcl" "$(srcdir)/library/oratcl_utils.tcl" > "$@.tmp"
+$(CURDIR)/oratcl_utils_embedded.h: $(srcdir)/library/oratcl_utils.tcl $(srcdir)/library/table_wizard.tcl $(srcdir)/library/embed_utils.tcl
+	$(TCLSH) "$(srcdir)/library/embed_utils.tcl" "$(srcdir)/library/oratcl_utils.tcl" "$(srcdir)/library/table_wizard.tcl" > "$@.tmp"
 	mv "$@.tmp" "$@"
 
 .c.@OBJEXT@:

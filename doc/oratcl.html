@@ -110,6 +110,40 @@
           The internal limitEntry helper is removed and the logo image now
           has a namespaced name.
 
+     <B>::Oratcl::tableWizard</B> <I>logon-handle table ?owner?</I>
+          Open a nonmodal Tk table browser and return its window path. Table
+          and optional owner are exact Oracle dictionary names (normally
+          uppercase); owner defaults to the current schema. Tk loads on
+          invocation. Requires an accessible table on Oracle 12c or newer;
+          views and synonyms are not supported. Pages contain 30 rows and
+          can shift as other sessions modify the table. Click a supported
+          column heading to sort ascending or descending on the server.
+
+          Editing requires an enabled, validated, nondeferrable primary key
+          with supported columns; otherwise the table is read-only. CHAR,
+          VARCHAR2, NCHAR, NVARCHAR2, NUMBER, FLOAT, DATE and TIMESTAMP
+          without time zone are editable. Virtual and identity columns are
+          read-only; unsupported types are not fetched. Insert fields can
+          be omitted for defaults or set to NULL. Oracle treats empty strings
+          as NULL. Input and original values used in conditions cannot
+          contain NUL or exceed 3999 UTF-8 bytes.
+
+          Dates use YYYY-MM-DD HH24:MI:SS AD or BC, timestamps add
+          .fraction before the era, using the session calendar and English
+          era names independently of NLS_DATE_FORMAT. Numbers use the
+          session numeric characters. Refresh after changing NLS_CALENDAR
+          or NLS_NUMERIC_CHARACTERS; the wizard does not change NLS settings.
+          Identifiers are quoted and values bound. Updates check the original
+          key and edited values; deletes check the key and all supported
+          original values. Changes to unsupported columns or changes later
+          reversed are not detected.
+
+          Commit and Rollback confirm and affect all pending work on the
+          shared connection. Autocommit can commit edits immediately; it is
+          not changed or inspected. Closing does not commit, roll back or
+          close the connection. The wizard closes its own statements. Calls,
+          including async retries, run synchronously and may block the GUI.
+
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
           On an async connection it may wait synchronously and cannot run
           while an operation is pending.
