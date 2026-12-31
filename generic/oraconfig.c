@@ -47,6 +47,121 @@ static const ConfigOpt configOpts[] = {
 
 #define CONFIG_OPT_COUNT ((int) (sizeof(configOpts) / sizeof(configOpts[0])) - 1)
 
+typedef struct {
+    const char *name;
+    ub4 attribute;
+    Tcl_Size maxBytes;
+} TraceOpt;
+
+static const TraceOpt traceOpts[] = {{"module", OCI_ATTR_MODULE, 48},
+                                     {"action", OCI_ATTR_ACTION, 32},
+                                     {"clientidentifier", OCI_ATTR_CLIENT_IDENTIFIER, 64},
+                                     {NULL, 0, 0}};
+
+#define TRACE_OPT_COUNT ((int) (sizeof(traceOpts) / sizeof(traceOpts[0])) - 1)
+
+static int
+Oratcl_ConfigTrace(Tcl_Interp *interp, OratclLogs *log, int objc, Tcl_Obj *const objv[])
+{
+    int index;
+    int i;
+
+    if (objc == 2) {
+        Tcl_Obj *items[2 * TRACE_OPT_COUNT];
+        int count = 0;
+
+        for (i = 0; i < TRACE_OPT_COUNT; i++) {
+            items[count++] = Tcl_NewStringObj(traceOpts[i].name, -1);
+            items[count++] = log->trace_labels[i] != NULL ? log->trace_labels[i] : Tcl_NewObj();
+        }
+        Tcl_SetObjResult(interp, Tcl_NewListObj(count, items));
+        return TCL_OK;
+    }
+    if (objc == 3) {
+        if (Tcl_GetIndexFromObjStruct(interp, objv[2], traceOpts, sizeof(TraceOpt), "optionName",
+                                      TCL_EXACT, &index) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        Tcl_SetObjResult(interp, log->trace_labels[index] != NULL ? log->trace_labels[index]
+                                                                  : Tcl_NewObj());
+        return TCL_OK;
+    }
+
+    for (i = 3; i < objc; i += 2) {
+        Tcl_Size length, chars, j;
+        const char *value;
+        const Tcl_UniChar *unicode;
+
+        if (Tcl_GetIndexFromObjStruct(interp, objv[i - 1], traceOpts, sizeof(TraceOpt),
+                                      "optionName", TCL_EXACT, &index) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        unicode = Tcl_GetUnicodeFromObj(objv[i], &chars);
+        for (j = 0; j < chars; j++) {
+            if (unicode[j] == 0) {
+                Tcl_SetObjResult(interp,
+                                 Tcl_ObjPrintf("%s: option %s: value contains a NUL character",
+                                               Tcl_GetString(objv[0]), traceOpts[index].name));
+                return TCL_ERROR;
+            }
+        }
+        value = Tcl_GetStringFromObj(objv[i], &length);
+        if (length > traceOpts[index].maxBytes) {
+            Tcl_SetObjResult(interp, Tcl_ObjPrintf("%s: option %s: value exceeds %d UTF-8 bytes",
+                                                   Tcl_GetString(objv[0]), traceOpts[index].name,
+                                                   (int) traceOpts[index].maxBytes));
+            return TCL_ERROR;
+        }
+        if (traceOpts[index].attribute == OCI_ATTR_CLIENT_IDENTIFIER && length > 0 &&
+            value[0] == ':') {
+            Tcl_SetObjResult(interp, Tcl_ObjPrintf("%s: option %s: value must not begin with ':'",
+                                                   Tcl_GetString(objv[0]), traceOpts[index].name));
+            return TCL_ERROR;
+        }
+    }
+
+    log->ora_rc = 0;
+    Tcl_DStringSetLength(&log->ora_err, 0);
+    for (i = 3; i < objc; i += 2) {
+        Tcl_Size length;
+        const char *value;
+        sword rc;
+
+        (void) Tcl_GetIndexFromObjStruct(interp, objv[i - 1], traceOpts, sizeof(TraceOpt),
+                                         "optionName", TCL_EXACT, &index);
+        value = Tcl_GetStringFromObj(objv[i], &length);
+        ORATCL_OCI_WAIT(log, rc,
+                        OCI_AttrSet(log->usrhp, OCI_HTYPE_SESSION,
+                                    length == 0 ? NULL : (dvoid *) value, (ub4) length,
+                                    traceOpts[index].attribute, log->errhp));
+        if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+            Tcl_DStringSetLength(&log->ora_err, 0);
+            if (rc == OCI_ERROR) {
+                Oratcl_Checkerr(interp, log->errhp, rc, 1, &log->ora_rc, &log->ora_err);
+            }
+            if (rc != OCI_ERROR || Tcl_DStringLength(&log->ora_err) == 0) {
+                if (rc != OCI_ERROR || log->ora_rc == 0) {
+                    log->ora_rc = (int) rc;
+                }
+                Tcl_SetObjResult(interp, Tcl_ObjPrintf("%s: option %s: OCI status %d",
+                                                       Tcl_GetString(objv[0]),
+                                                       traceOpts[index].name, (int) rc));
+                Tcl_DStringAppend(&log->ora_err, Tcl_GetStringResult(interp), -1);
+            }
+            return TCL_ERROR;
+        }
+        if (rc == OCI_SUCCESS_WITH_INFO) {
+            Oratcl_Checkerr(interp, log->errhp, rc, 0, &log->ora_rc, &log->ora_err);
+        }
+        Tcl_IncrRefCount(objv[i]);
+        if (log->trace_labels[index] != NULL) {
+            Tcl_DecrRefCount(log->trace_labels[index]);
+        }
+        log->trace_labels[index] = objv[i];
+    }
+    return TCL_OK;
+}
+
 static int *
 Oratcl_ConfigField(OratclStms *StmPtr, const ConfigOpt *opt)
 {
@@ -135,13 +250,13 @@ Oratcl_ConfigApply(OratclStms *StmPtr, const ConfigOpt *opt, Tcl_Obj *valueObj, 
  *
  * Oratcl_Config --
  *    Implements the oraconfig command:
- *    usage: oraconfig stm_handle ?optionName? ?value ?optionName value? ...?
+ *    usage: oraconfig stm_handle|logon_handle ?optionName? ?value ?optionName value? ...?
  *
  *    results:
  *    no options:    list of alternating option names and values
  *    one option:    the current value of that option
  *    option/value:  sets the options; every value is validated before any
- *                   is applied, so a bad value leaves the statement unchanged
+ *                   is applied, so a bad value leaves the handle unchanged
  *      TCL_OK -
  *      TCL_ERROR -
  *----------------------------------------------------------------------
@@ -152,6 +267,7 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
 {
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
+    Tcl_HashEntry *logHashPtr;
     OratclStms *StmPtr;
     int index;
     int value;
@@ -160,6 +276,11 @@ Oratcl_Config(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
     if ((objc < 2) || (((objc % 2) == 1) && (objc != 3))) {
         Tcl_WrongNumArgs(interp, 1, objv, "stm_handle optionName value ?optionName value? ...");
         return TCL_ERROR;
+    }
+
+    logHashPtr = Tcl_FindHashEntry(OratclStatePtr->logHash, Tcl_GetString(objv[1]));
+    if (logHashPtr != NULL) {
+        return Oratcl_ConfigTrace(interp, (OratclLogs *) Tcl_GetHashValue(logHashPtr), objc, objv);
     }
 
     stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));

@@ -24,6 +24,7 @@
 extern Tcl_ObjCmdProc  Oratcl_Logon;
 extern Tcl_ObjCmdProc  Oratcl_Logoff;
 extern Tcl_ObjCmdProc  Oratcl_Commit;
+extern Tcl_ObjCmdProc  Oratcl_Ping;
 extern Tcl_ObjCmdProc  Oratcl_Roll;
 extern Tcl_ObjCmdProc  Oratcl_Autocom;
 extern Tcl_ObjCmdProc  Oratcl_Lda_List;

@@ -1,0 +1,1065 @@
+# oraping.test
+#
+# Copyright (c) 2026 by Todd M. Helfter
+# All rights reserved.
+#
+
+package require tcltest 2.2
+
+if {![info exists ora_lda]} {
+    source [file join [pwd] [file dirname [info script]] defs.tcl]
+}
+
+namespace eval ::tcl::test::oraping {
+    namespace import ::tcltest::*
+
+    variable mockSource [file join [file dirname [info script]] oraping_mock.c]
+    variable mockLibrary {}
+    set mockAvailable [expr {$::tcl_platform(os) eq "Linux"
+        && $::tcl_platform(machine) eq "x86_64"
+        && [auto_execok cc] ne {}
+        && [auto_execok getconf] ne {}}]
+    if {$mockAvailable && ([catch {exec getconf GNU_LIBC_VERSION} libc]
+                           || ![string match {glibc *} $libc])} {
+        set mockAvailable 0
+    }
+    testConstraint ping_mock $mockAvailable
+
+    set probe [oralogon $::ora_constr]
+    try {
+        set status [catch {oraping $probe} message options]
+        if {$status && [dict get $options -errorcode] ne {ORATCL UNSUPPORTED OCIPing}} {
+            return -options $options $message
+        }
+        testConstraint ping_supported [expr {!$status}]
+    } finally {
+        oralogoff $probe
+    }
+
+    proc mockRun {mode body} {
+        variable mockSource
+        variable mockLibrary
+        if {$mockLibrary eq {}} {
+            set channel [file tempfile path]
+            close $channel
+            if {[catch {exec cc -shared -fPIC -o $path $mockSource -ldl} message options]} {
+                file delete $path
+                return -options $options $message
+            }
+            set mockLibrary $path
+        }
+
+        set saved {}
+        foreach name {LD_PRELOAD ORATCL_PING_MOCK} {
+            if {[info exists ::env($name)]} {
+                dict set saved $name $::env($name)
+            }
+        }
+        try {
+            set ::env(LD_PRELOAD) $mockLibrary
+            if {[dict exists $saved LD_PRELOAD]} {
+                append ::env(LD_PRELOAD) :[dict get $saved LD_PRELOAD]
+            }
+            set ::env(ORATCL_PING_MOCK) [expr {$mode eq "clear" ? "info" : $mode}]
+            set script "[package ifneeded Oratcl [package provide Oratcl]]\n"
+            append script [list set connection $::ora_constr] "\n" \
+                [list set testMode $mode] "\n" $body
+            return [exec [info nameofexecutable] << $script]
+        } finally {
+            foreach name {LD_PRELOAD ORATCL_PING_MOCK} {
+                if {[dict exists $saved $name]} {
+                    set ::env($name) [dict get $saved $name]
+                } else {
+                    unset -nocomplain ::env($name)
+                }
+            }
+        }
+    }
+
+    proc mockPing {mode} {
+        return [mockRun $mode {
+                set lda [oralogon $connection]
+                set status [catch {oraping $lda} message options]
+                set unsupported 0
+                if {$status} {
+                    set unsupported [expr {[dict get $options -errorcode] eq
+                                            {ORATCL UNSUPPORTED OCIPing}}]
+                }
+                set result [list $status $message $unsupported [oramsg $lda rc] [oramsg $lda error]]
+                if {$testMode eq "clear"} {
+                    set ::env(ORATCL_PING_MOCK) success
+                    lappend result [oraping $lda] [oramsg $lda rc] [oramsg $lda error]
+                }
+                puts $result
+                oralogoff $lda
+            }]
+    }
+
+    proc finishAsync {command} {
+        for {set i 0} {$i < 1000} {incr i} {
+            set result [uplevel 1 $command]
+            if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} {return $result}
+            after 1
+        }
+        error "asynchronous operation did not complete"
+    }
+
+    test oraping-1.0 {ping an open connection and leave it usable} {
+        -constraints ping_supported
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            set result [oraping $lda]
+            set message [list [oramsg $lda rc] [oramsg $lda error]]
+            oraparse $stm {select 1 from dual}
+            oraexec $stm
+            orafetch $stm -datavariable row
+            list $result $message $row
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {0 {0 {}} 1}
+    }
+
+    test oraping-1.1 {usage requires exactly one argument} {
+        -body {
+            list [catch {oraping} missing] $missing \
+                 [catch {oraping one two} extra] $extra
+        }
+        -result {1 {wrong # args: should be "oraping logon-handle"} 1 {wrong # args: should be "oraping logon-handle"}}
+    }
+
+    test oraping-1.2 {reject invalid and closed handles} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            oralogoff $lda
+        }
+        -body {
+            list [catch {oraping not_a_handle} bad] $bad \
+                 [catch {oraping $lda} closed] [string match {*not valid} $closed]
+        }
+        -result {1 {oraping: logon handle not_a_handle not valid} 1 1}
+    }
+
+    test oraping-1.3 {reject statement handles} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            list [catch {oraping $stm} message] [string match {*not valid} $message]
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {1 1}
+    }
+
+    test oraping-1.4 {poll an async ping until it completes} {
+        -constraints ping_supported
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [oraping $lda]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            list $result [oramsg $lda rc] [oramsg $lda error]
+        }
+        -cleanup {
+            if {[oramsg $lda rc] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                orabreak $lda
+            }
+            oralogoff $lda
+        }
+        -result {0 0 {}}
+    }
+
+    test oraping-1.5 {ping preserves an active query} {
+        -constraints ping_supported
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            oraparse $stm {select level from dual connect by level <= 2}
+            oraexec $stm
+            orafetch $stm -datavariable first
+            set ping [oraping $lda]
+            orafetch $stm -datavariable second
+            list $first $ping $second
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {1 0 2}
+    }
+
+    test oraping-1.6 {metadata calls finish on an async connection} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+        }
+        -body {
+            set release [orainfo release $lda]
+            set server [orainfo server $lda]
+            set columns [oradesc $lda SYS.DUAL]
+            list [regexp {^\d+\.\d+\.\d+\.\d+\.\d+$} $release] \
+                 [expr {[string length $server] > 0}] [expr {[llength $columns] > 0}]
+        }
+        -cleanup {
+            catch {oralogoff $lda}
+        }
+        -result {1 1 1}
+    }
+
+    test oraping-1.7 {commit and rollback poll on an async connection} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+        }
+        -body {
+            set results {}
+            foreach command {oracommit oraroll} {
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [$command $lda]
+                    if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                    after 1
+                }
+                lappend results $result
+            }
+            set results
+        }
+        -cleanup {
+            if {[oramsg $lda rc] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                catch {orabreak $lda}
+            }
+            catch {oralogoff $lda}
+        }
+        -result {0 0}
+    }
+
+    test oraping-1.8 {orasql resumes parsing and execution on an async connection} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set stm [oraopen $lda]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orasql $stm {select 1 from dual}]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            if {$result != 0} {error "orasql did not complete: $result"}
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orafetch $stm -datavariable row]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            list $result $row
+        }
+        -cleanup {
+            if {[oramsg $stm rc] == $::oratcl::codes(OCI_STILL_EXECUTING) ||
+                [oramsg $lda rc] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                catch {orabreak $stm}
+            }
+            catch {oraclose $stm}
+            catch {oralogoff $lda}
+        }
+        -result {0 1}
+    }
+
+    test oraping-1.9 {orasql resumes its post-execution commit} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set stm [oraopen $lda]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orasql $stm {begin null; end;} -commit]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            set result
+        }
+        -cleanup {
+            if {[oramsg $stm rc] == $::oratcl::codes(OCI_STILL_EXECUTING) ||
+                [oramsg $lda rc] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                catch {orabreak $stm}
+            }
+            catch {oraclose $stm}
+            catch {oralogoff $lda}
+        }
+        -result 0
+    }
+
+    test oraping-1.10 {a fetch callback can close its connection} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            oraparse $stm {select 1 from dual}
+            oraexec $stm
+            set result [orafetch $stm -command [list oralogoff $lda]]
+            list $result [catch {orainfo status $lda}]
+        }
+        -cleanup {
+            catch {oralogoff $lda}
+        }
+        -result {0 1}
+    }
+
+    test oraping-1.11 {a CLOB can be fetched on an async connection} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set stm [oraopen $lda]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orasql $stm {select to_clob('async') from dual}]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            if {$result != 0} {error "query did not complete: $result"}
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orafetch $stm -datavariable row]
+                if {$result != $::oratcl::codes(OCI_STILL_EXECUTING)} break
+                after 1
+            }
+            list $result $row
+        }
+        -cleanup {
+            if {[oramsg $stm rc] == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                catch {orabreak $stm}
+            }
+            catch {oraclose $stm}
+            catch {oralogoff $lda}
+        }
+        -result {0 async}
+    }
+
+    test oraping-1.12 {orabindexec resumes with its original bind values} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set stm [oraopen $lda]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [oraparse $stm {select :x from dual}]
+                if {$result != -3123} break
+                after 1
+            }
+            if {$result != 0} {error "parse did not complete: $result"}
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orabindexec $stm :x 42]
+                if {$result != -3123} break
+                after 1
+            }
+            if {$result != 0} {error "execution did not complete: $result"}
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [orafetch $stm -datavariable row]
+                if {$result != -3123} break
+                after 1
+            }
+            list $result $row
+        }
+        -cleanup {
+            if {[oramsg $stm rc] == -3123} {catch {orabreak $stm}}
+            catch {oraclose $stm}
+            catch {oralogoff $lda}
+        }
+        -result {0 42}
+    }
+
+    test oraping-1.13 {oraplexec resumes before returning output binds} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set stm [oraopen $lda]
+        }
+        -body {
+            for {set i 0} {$i < 1000} {incr i} {
+                set result [oraplexec $stm {begin :out := :x + 1; end;} :out {} :x 41]
+                if {$result != -3123} break
+                after 1
+            }
+            if {$result != 0} {error "execution did not complete: $result"}
+            set result [orafetch $stm -datavariable row]
+            list $result [lindex $row 0]
+        }
+        -cleanup {
+            if {[oramsg $stm rc] == -3123} {catch {orabreak $stm}}
+            catch {oraclose $stm}
+            catch {oralogoff $lda}
+        }
+        -result {0 42}
+    }
+
+    test oraping-1.14 {cancel pending OCI operations and reuse their connections} {
+        -constraints ping_supported
+        -body {
+            set results {}
+            foreach operation {ping parse exec fetch commit rollback} {
+                set lda [oralogon $::ora_constr -async]
+                set stm [oraopen $lda]
+                try {
+                    if {$operation in {exec fetch}} {
+                        finishAsync [list oraparse $stm {select 1 from dual}]
+                    }
+                    if {$operation eq "fetch"} {
+                        finishAsync [list oraexec $stm]
+                    }
+                    switch $operation {
+                        ping {set result [oraping $lda]}
+                        parse {set result [oraparse $stm {select 1 from dual}]}
+                        exec {set result [oraexec $stm]}
+                        fetch {set result [orafetch $stm -datavariable row]}
+                        commit {set result [oracommit $lda]}
+                        rollback {set result [oraroll $lda]}
+                    }
+                    if {$result == $::oratcl::codes(OCI_STILL_EXECUTING)} {
+                        orabreak $lda
+                    }
+                    finishAsync [list oraparse $stm {select :x from dual}]
+                    finishAsync [list orabindexec $stm :x 42]
+                    finishAsync [list orafetch $stm -datavariable row]
+                    lappend results $row
+                } finally {
+                    catch {oraclose $stm}
+                    catch {oralogoff $lda}
+                }
+            }
+            set results
+        }
+        -result {42 42 42 42 42 42}
+    }
+
+    test oraping-2.0 {an optional missing OCIPing does not prevent package loading} {
+        -constraints ping_mock
+        -body {mockPing missing}
+        -result {1 {oraping: the Oracle client does not provide OCIPing} 1 0 {}}
+    }
+
+    test oraping-2.1 {an OCI error reports and records the Oracle diagnostic} {
+        -constraints ping_mock
+        -body {mockPing failure}
+        -result {1 {simulated OCIPing diagnostic} 0 3135 {simulated OCIPing diagnostic}}
+    }
+
+    test oraping-2.2 {an invalid OCI handle reports a nonempty error} {
+        -constraints ping_mock
+        -body {mockPing invalid}
+        -result {1 {oraping: OCIPing failed (OCI status -2)} 0 -2 {oraping: OCIPing failed (OCI status -2)}}
+    }
+
+    test oraping-2.3 {success with information retains the diagnostic} {
+        -constraints ping_mock
+        -body {mockPing info}
+        -result {0 0 0 24344 {simulated OCIPing diagnostic}}
+    }
+
+    test oraping-2.4 {normal success clears a previous warning} {
+        -constraints ping_mock
+        -body {mockPing clear}
+        -result {0 0 0 24344 {simulated OCIPing diagnostic} 0 0 {}}
+    }
+
+    test oraping-2.5 {an OCI error without a message reports a fallback} {
+        -constraints ping_mock
+        -body {mockPing empty}
+        -result {1 {oraping: OCIPing failed (OCI status -1)} 0 -1 {oraping: OCIPing failed (OCI status -1)}}
+    }
+
+    test oraping-3.0 {pending ping blocks other operations only on that connection} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                set other [oralogon $connection]
+                set result [oraping $lda]
+                set status [oramsg $lda rc]
+                set blocked {}
+                foreach command [list [list oraopen $lda] [list oracommit $lda] \
+                        [list orainfo status $lda] [list oraparse $stm {select 1 from dual}] \
+                        [list oraclose $stm] [list oralogoff $lda] \
+                        [list oralob2 read $stm] [list oraclient suppresserrorurl 0]] {
+                    if {[catch $command message options]} {
+                        lappend blocked [dict get $options -errorcode]
+                    } else {
+                        lappend blocked unexpected-success
+                    }
+                }
+                set otherStm [oraopen $other]
+                oraclose $otherStm
+                set stillPending [oramsg $lda rc]
+                set ::env(ORATCL_PING_MOCK) success
+                set done [oraping $lda]
+                set cleared [oramsg $lda rc]
+                oraclose $stm
+                oralogoff $lda
+                oralogoff $other
+                puts [list $result $status $blocked $stillPending $done $cleared]
+            }
+        }
+        -result {-3123 -3123 {{ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY} {ORATCL ASYNC_BUSY}} -3123 0 0}
+    }
+
+    test oraping-3.1 {cancel a pending ping using its logon handle} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set cancel [orabreak $lda]
+                set message [list [oramsg $lda rc] [oramsg $lda error]]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oralogoff $lda
+                puts [list $first $cancel $message $next]
+            }
+        }
+        -result {-3123 0 {0 {}} 0}
+    }
+
+    test oraping-3.2 {a failed break leaves the ping pending} {
+        -constraints ping_mock
+        -body {
+            mockRun break_error {
+                set lda [oralogon $connection -async]
+                oraping $lda
+                set failed [catch {orabreak $lda} message]
+                set blocked [catch {oralogoff $lda} ignored options]
+                set ::env(ORATCL_PING_MOCK) success
+                set cancel [orabreak $lda]
+                oralogoff $lda
+                puts [list $failed $message $blocked [dict get $options -errorcode] $cancel]
+            }
+        }
+        -result {1 {orabreak: OCI cancellation failed (status -2)} 1 {ORATCL ASYNC_BUSY} 0}
+    }
+
+    test oraping-3.3 {a failed reset must be retried before any other operation} {
+        -constraints ping_mock
+        -body {
+            mockRun reset_error {
+                set lda [oralogon $connection -async]
+                oraping $lda
+                set failed [catch {orabreak $lda} message]
+                set blocked [catch {oraping $lda} ignored options]
+                set ::env(ORATCL_PING_MOCK) success
+                set cancel [orabreak $lda]
+                set next [oraping $lda]
+                oralogoff $lda
+                puts [list $failed $message $blocked [dict get $options -errorcode] $cancel $next]
+            }
+        }
+        -result {1 {orabreak: OCI cancellation failed (status -2)} 1 {ORATCL ASYNC_BUSY} 0 0}
+    }
+
+    test oraping-3.4 {ping is rejected while a statement operation is pending} {
+        -constraints ping_mock
+        -body {
+            mockRun pending_stmt {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                set execution [oraexec $stm]
+                set blocked [catch {oraping $lda} ignored options]
+                set cancel [orabreak $stm]
+                set ::env(ORATCL_PING_MOCK) success
+                set ping [oraping $lda]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $execution $blocked [dict get $options -errorcode] $cancel $ping]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_BUSY} 0 0}
+    }
+
+    test oraping-3.5 {deleting an interpreter cancels its pending ping} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set child [interp create]
+                interp eval $child [list set connection $connection]
+                set first [interp eval $child {
+                    package require Oratcl
+                    set lda [oralogon $connection -async]
+                    oraopen $lda
+                    oraping $lda
+                }]
+                interp delete $child
+                puts $first
+            }
+        }
+        -result -3123
+    }
+
+    test oraping-3.6 {a warning completes a pending ping} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set ::env(ORATCL_PING_MOCK) info
+                set result [oraping $lda]
+                set diagnostics [list [oramsg $lda rc] [oramsg $lda error]]
+                oralogoff $lda
+                puts [list $first $result $diagnostics]
+            }
+        }
+        -result {-3123 0 {24344 {simulated OCIPing diagnostic}}}
+    }
+
+    test oraping-3.7 {an OCI error completes a pending ping} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set ::env(ORATCL_PING_MOCK) failure
+                set status [catch {oraping $lda} message]
+                set diagnostics [list [oramsg $lda rc] [oramsg $lda error]]
+                oralogoff $lda
+                puts [list $first $status $message $diagnostics]
+            }
+        }
+        -result {-3123 1 {simulated OCIPing diagnostic} {3135 {simulated OCIPing diagnostic}}}
+    }
+
+    test oraping-3.8 {a pending parse cannot be resumed with different SQL} {
+        -constraints ping_mock
+        -body {
+            mockRun pending_stmt {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                set first [oraparse $stm {select 1 from dual}]
+                set changed [catch {oraparse $stm {select 2 from dual}} message options]
+                set code [dict get $options -errorcode]
+                set retry [oraparse $stm {select 1 from dual}]
+                orabreak $stm
+                oraclose $stm
+                oralogoff $lda
+                puts [list $first $changed $code $retry]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_RETRY} -3123}
+    }
+
+    test oraping-3.9 {a composite retry cannot change binds or switch commands} {
+        -constraints ping_mock
+        -body {
+            mockRun pending_stmt {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                set first [oraplexec $stm {begin :x := :x + 1; end;} :x 1]
+                set changed [catch {oraplexec $stm {begin :x := :x + 1; end;} :x 2} message options]
+                set changedCode [dict get $options -errorcode]
+                set switched [catch {oraexec $stm} message options]
+                set switchedCode [dict get $options -errorcode]
+                set retry [oraplexec $stm {begin :x := :x + 1; end;} :x 1]
+                orabreak $stm
+                oraclose $stm
+                oralogoff $lda
+                puts [list $first $changed $changedCode $switched $switchedCode $retry]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_RETRY} 1 {ORATCL ASYNC_RETRY} -3123}
+    }
+
+    test oraping-3.10 {pending rollback blocks ping until the rollback completes} {
+        -constraints ping_mock
+        -body {
+            mockRun pending_rollback {
+                set lda [oralogon $connection -async]
+                set first [oraroll $lda]
+                set blocked [catch {oraping $lda} message options]
+                set code [dict get $options -errorcode]
+                set retry [oraroll $lda]
+                set ::env(ORATCL_PING_MOCK) success
+                set done [oraroll $lda]
+                set ping [oraping $lda]
+                oralogoff $lda
+                puts [list $first $blocked $code $retry $done $ping]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_BUSY} -3123 0 0}
+    }
+
+    test oraping-3.11 {a pending orasql commit never reexecutes its statement} {
+        -constraints ping_mock
+        -body {
+            mockRun commit_once {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [orasql $stm {begin null; end;} -commit]
+                    if {[oramsg $lda rc] == -3123} break
+                    if {$result != -3123} {error "commit did not become pending"}
+                    after 1
+                }
+                if {[oramsg $lda rc] != -3123} {error "commit did not become pending"}
+                set blocked [catch {oraping $lda} message options]
+                set code [dict get $options -errorcode]
+                set ::env(ORATCL_PING_MOCK) success
+                set done [orasql $stm {begin null; end;} -commit]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $result $blocked $code $done]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_BUSY} 0}
+    }
+
+    test oraping-3.12 {oralob waits for its internal PL/SQL operation} {
+        -constraints ping_mock
+        -body {
+            mockRun success {
+                rename ::oraplexec ::real_oraplexec
+                rename ::oratcl::orafetch ::oratcl::real_orafetch
+                set calls 0
+                proc ::oraplexec {args} {
+                    incr ::calls
+                    if {$::calls == 1} {return -3123}
+                    return 0
+                }
+                proc ::oratcl::orafetch {stm option variable} {
+                    upvar 1 $variable result
+                    set result {unused 7}
+                    return 0
+                }
+                set ::oratcl::loblst(fake) [list stmt tab col row clob]
+                puts [list [oralob length fake] $calls]
+            }
+        }
+        -result {7 2}
+    }
+
+    test oraping-3.13 {a fetch callback can delete its interpreter} {
+        -constraints ping_mock
+        -body {
+            mockRun success {
+                set child [interp create]
+                interp alias $child delete_me {} interp delete $child
+                interp eval $child [list set connection $connection]
+                catch {interp eval $child {
+                    package require Oratcl
+                    set lda [oralogon $connection]
+                    set stm [oraopen $lda]
+                    oraparse $stm {select 1 from dual}
+                    oraexec $stm
+                    orafetch $stm -command delete_me
+                }}
+                puts [interp exists $child]
+            }
+        }
+        -result 0
+    }
+
+    test oraping-3.14 {a fetch callback can start a new asynchronous operation} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [orasql $stm {select 1 from dual}]
+                    if {$result != -3123} break
+                    after 1
+                }
+                if {$result != 0} {error "query did not complete"}
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [orafetch $stm -command {set ::pingresult [oraping $::lda]}]
+                    if {$result != -3123} break
+                    after 1
+                }
+                set first $::pingresult
+                orabreak $lda
+                oraclose $stm
+                oralogoff $lda
+                puts [list $result $first]
+            }
+        }
+        -result {0 -3123}
+    }
+
+    test oraping-3.15 {release retries ORA-03123 without changing output buffers} {
+        -constraints ping_mock
+        -body {
+            mockRun release_pending {
+                set lda [oralogon $connection -async]
+                set release [orainfo release $lda]
+                oralogoff $lda
+                puts [regexp {^\d+\.\d+\.\d+\.\d+\.\d+$} $release]
+            }
+        }
+        -result 1
+    }
+
+    test oraping-3.16 {release does not retry unrelated OCI errors} {
+        -constraints ping_mock
+        -body {
+            mockRun release_error {
+                set lda [oralogon $connection -async]
+                set failed [catch {orainfo release $lda} message]
+                set code [oramsg $lda rc]
+                oralogoff $lda
+                puts [list $failed $code]
+            }
+        }
+        -result {1 1234}
+    }
+
+    test oraping-3.17 {variable traces cannot close an async connection during fetch} {
+        -constraints ping_mock
+        -body {
+            mockRun success {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [orasql $stm {select 1 from dual}]
+                    if {$result != -3123} break
+                    after 1
+                }
+                if {$result != 0} {error "query did not complete"}
+                proc close_trace {lda args} {
+                    set ::blocked [catch {oralogoff $lda} message options]
+                    set ::errorCode [dict get $options -errorcode]
+                }
+                trace add variable row write [list close_trace $lda]
+                for {set i 0} {$i < 1000} {incr i} {
+                    set result [orafetch $stm -datavariable row]
+                    if {$result != -3123} break
+                    after 1
+                }
+                trace remove variable row write [list close_trace $lda]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $result $row $::blocked $::errorCode]
+            }
+        }
+        -result {0 1 1 {ORATCL ASYNC_BUSY}}
+    }
+
+    test oraping-3.18 {failed interpreter-deletion cancellation is reported} {
+        -constraints ping_mock
+        -body {
+            set status [catch {
+                mockRun break_error {
+                    set child [interp create]
+                    interp eval $child [list set connection $connection]
+                    interp eval $child {
+                        package require Oratcl
+                        set lda [oralogon $connection -async]
+                        oraping $lda
+                    }
+                    interp delete $child
+                    puts survived
+                }
+            } message]
+            list $status [string match {*retaining the connection*} $message] \
+                 [string match {*survived*} $message]
+        }
+        -result {1 1 1}
+    }
+
+    test oraping-3.19 {an unexpected cancellation completion error is reported} {
+        -constraints ping_mock
+        -body {
+            mockRun drain_error {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set failed [catch {orabreak $lda} message]
+                set diagnostics [list [oramsg $lda rc] [oramsg $lda error]]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oralogoff $lda
+                puts [list $first $failed $message $diagnostics $next]
+            }
+        }
+        -result {-3123 1 {simulated OCIPing diagnostic} {3135 {simulated OCIPing diagnostic}} 0}
+    }
+
+    test oraping-3.20 {a logon-handle cancellation error clears the statement pending status} {
+        -constraints ping_mock
+        -body {
+            mockRun stmt_drain_error {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                set first [oraexec $stm]
+                set failed [catch {orabreak $lda} message]
+                set codes [list [oramsg $lda rc] [oramsg $stm rc]]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $first $failed $codes $next]
+            }
+        }
+        -result {-3123 1 {3135 0} 0}
+    }
+
+    test oraping-3.21 {a reset failure also reports an unexpected interrupted operation error} {
+        -constraints ping_mock
+        -body {
+            mockRun drain_reset_error {
+                set lda [oralogon $connection -async]
+                oraping $lda
+                set failed [catch {orabreak $lda} message]
+                set diagnostic [oramsg $lda error]
+                set blocked [catch {oraping $lda} ignored options]
+                set ::env(ORATCL_PING_MOCK) pending
+                set retried [orabreak $lda]
+                oralogoff $lda
+                puts [list $failed $message [expr {$message eq $diagnostic}] \
+                           $blocked [dict get $options -errorcode] $retried]
+            }
+        }
+        -result {1 {orabreak: OCI cancellation failed (status -2); interrupted operation: simulated OCIPing diagnostic} 1 1 {ORATCL ASYNC_BUSY} 0}
+    }
+
+    test oraping-3.22 {connection labels cannot overlap a pending async operation} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set blocked [catch {oraconfig $lda module test} message options]
+                set errorCode [dict get $options -errorcode]
+                orabreak $lda
+                oraconfig $lda module test
+                set configured [oraconfig $lda module]
+                oralogoff $lda
+                puts [list $first $blocked $errorCode $configured]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_BUSY} test}
+    }
+
+    test oraping-3.23 {connection label errors report the partial update and OCI diagnostic} {
+        -constraints ping_mock
+        -body {
+            mockRun trace_error {
+                set lda [oralogon $connection]
+                set failed [catch {
+                    oraconfig $lda module first action fail clientidentifier never
+                } message]
+                set result [list $failed $message [oramsg $lda rc] [oraconfig $lda]]
+                oralogoff $lda
+                puts $result
+            }
+        }
+        -result {1 {simulated OCIPing diagnostic} 3135 {module first action {} clientidentifier {}}}
+    }
+
+    test oraping-3.24 {ORA-01013 drain and reset trigger one recovery round trip} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_success {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set cancel [orabreak $lda]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oralogoff $lda
+                puts [list $first $cancel $next]
+            }
+        }
+        -result {-3123 0 0}
+    }
+
+    foreach {id mode expected} {
+        3.25 recovery_ping_fail {orabreak: recovery ping failed: simulated OCIPing diagnostic}
+        3.26 recovery_reset_fail {simulated OCIPing diagnostic}
+        3.27 recovery_other_reset {simulated OCIPing diagnostic}
+        3.28 recovery_other_drain {simulated OCIPing diagnostic; interrupted operation: simulated OCIPing diagnostic}
+    } {
+        test oraping-$id {recovery errors retain the connection and report diagnostics} \
+            -constraints ping_mock -body [list apply {{mode} {
+                ::tcl::test::oraping::mockRun $mode {
+                    set lda [oralogon $connection -async]
+                    oraping $lda
+                    set failed [catch {orabreak $lda} message]
+                    set diagnostic [oramsg $lda error]
+                    set blocked [catch {oraping $lda} ignored options]
+                    set ::env(ORATCL_PING_MOCK) success
+                    set retried [orabreak $lda]
+                    set next [oraping $lda]
+                    oralogoff $lda
+                    puts [list $failed $message [expr {$message eq $diagnostic}] \
+                               $blocked [dict get $options -errorcode] $retried $next]
+                }
+            }} $mode] -result [list 1 $expected 1 1 {ORATCL ASYNC_BUSY} 0 0]
+    }
+
+    test oraping-3.29 {interpreter deletion uses cancellation recovery} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_success {
+                set child [interp create]
+                interp eval $child [list set connection $connection]
+                interp eval $child {
+                    package require Oratcl
+                    set lda [oralogon $connection -async]
+                    oraping $lda
+                }
+                interp delete $child
+                puts survived
+            }
+        }
+        -result survived
+    }
+
+    test oraping-3.30 {a statement operation can be cancelled and recovered} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_stmt {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                set first [oraexec $stm]
+                set cancel [orabreak $stm]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $first $cancel $next]
+            }
+        }
+        -result {-3123 0 0}
+    }
+
+    test oraping-3.31 {a missing optional ping preserves the reset error} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_missing {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                oraexec $stm
+                set failed [catch {orabreak $stm} message]
+                set blocked [catch {oraclose $stm} ignored options]
+                set ::env(ORATCL_PING_MOCK) success
+                set retried [orabreak $stm]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $failed $message $blocked [dict get $options -errorcode] $retried]
+            }
+        }
+        -result {1 {simulated OCIPing diagnostic} 1 {ORATCL ASYNC_BUSY} 0}
+    }
+
+    if {$mockLibrary ne {}} {
+        file delete $mockLibrary
+    }
+    cleanupTests
+}
+namespace delete ::tcl::test::oraping

@@ -62,10 +62,15 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
     LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
 
+    if (Oratcl_AsyncReady(interp, objv[0], LogPtr, StmPtr, ORATCL_PENDING_PARSE) != TCL_OK) {
+        tcl_return = TCL_ERROR;
+        goto common_exit;
+    }
+
     stmt = Tcl_GetStringFromObj(objv[2], &stln);
     Tcl_DStringAppend(&stmStr, stmt, stln);
 
-    if (LogPtr->async == 1 && StmPtr->ora_rc == OCI_STILL_EXECUTING) {
+    if (LogPtr->pending_op == ORATCL_PENDING_PARSE && LogPtr->pending_stm == StmPtr) {
         /* NULL Statement */
     } else {
 
@@ -91,9 +96,11 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
         }
 
         /* prepare the new statement */
-        rc = OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp,
-                             (text *) Tcl_DStringValue(&stmStr), (ub4) Tcl_DStringLength(&stmStr),
-                             (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_StmtPrepare((dvoid *) StmPtr->stmhp, LogPtr->errhp,
+                                        (text *) Tcl_DStringValue(&stmStr),
+                                        (ub4) Tcl_DStringLength(&stmStr), (ub4) OCI_NTV_SYNTAX,
+                                        (ub4) OCI_DEFAULT));
 
         if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
@@ -103,16 +110,24 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     }
 
     /* get sql type */
-    OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub2 *) &StmPtr->sqltype, NULL,
-                OCI_ATTR_STMT_TYPE, LogPtr->errhp);
+    if (LogPtr->pending_op != ORATCL_PENDING_PARSE || LogPtr->pending_stm != StmPtr) {
+        OCI_AttrGet((dvoid *) StmPtr->stmhp, (ub4) OCI_HTYPE_STMT, (ub2 *) &StmPtr->sqltype, NULL,
+                    OCI_ATTR_STMT_TYPE, LogPtr->errhp);
+    }
 
     if (StmPtr->sqltype == OCI_STMT_SELECT) {
         StmPtr->iters = 0;
         StmPtr->ora_peo = 0;
         /* need to describe the sql to get the select columns */
+        if (LogPtr->async == 1) {
+            LogPtr->pending_op = ORATCL_PENDING_PARSE;
+            LogPtr->pending_stm = StmPtr;
+            LogPtr->async_active = 1;
+        }
         rc =
             OCI_StmtExecute(LogPtr->svchp, StmPtr->stmhp, LogPtr->errhp, (ub4) StmPtr->iters,
                             (ub4) 0, (OCISnapshot *) NULL, (OCISnapshot *) NULL, OCI_DESCRIBE_ONLY);
+        LogPtr->async_active = 0;
 
         if (rc == OCI_STILL_EXECUTING) {
             Tcl_SetObjResult(interp, Tcl_NewIntObj(rc));
@@ -123,6 +138,11 @@ Oratcl_Parse(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
                 tcl_return = TCL_ERROR;
             }
             goto common_exit;
+        }
+
+        if (LogPtr->pending_op == ORATCL_PENDING_PARSE && LogPtr->pending_stm == StmPtr) {
+            LogPtr->pending_op = ORATCL_PENDING_NONE;
+            LogPtr->pending_stm = NULL;
         }
 
         if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {

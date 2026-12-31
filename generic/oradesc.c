@@ -46,8 +46,10 @@ Oratcl_DescribeAs(Tcl_Interp *interp, OratclLogs *LogPtr, OCIDescribe *dschp,
 {
     sword rc;
 
-    rc = OCI_DescribeAny(LogPtr->svchp, LogPtr->errhp, (dvoid *) Tcl_DStringValue(name),
-                         (ub4) Tcl_DStringLength(name), OCI_OTYPE_NAME, (ub1) 0, ptype, dschp);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_DescribeAny(LogPtr->svchp, LogPtr->errhp, (dvoid *) Tcl_DStringValue(name),
+                                    (ub4) Tcl_DStringLength(name), OCI_OTYPE_NAME, (ub1) 0, ptype,
+                                    dschp));
     Oratcl_DescCheck(interp, LogPtr, rc, 1);
     return rc;
 }

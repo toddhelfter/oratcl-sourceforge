@@ -34,6 +34,7 @@
 
 #include <ctype.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #ifdef __WIN32__
@@ -123,6 +124,7 @@ OCISESSIONBEGIN OCI_SessionBegin;
 OCISESSIONEND OCI_SessionEnd;
 OCIERRORGET OCI_ErrorGet;
 OCITRANSCOMMIT OCI_TransCommit;
+OCIPING OCI_Ping;
 OCITRANSROLLBACK OCI_TransRollback;
 OCITERMINATE OCI_Terminate;
 OCISERVERVERSION OCI_ServerVersion;
@@ -208,10 +210,70 @@ Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
         return;
     }
 
+    if (OratclStatePtr->logHash != NULL) {
+        for (entryPtr = Tcl_FirstHashEntry(OratclStatePtr->logHash, &srch); entryPtr != NULL;
+             entryPtr = Tcl_NextHashEntry(&srch)) {
+            OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(entryPtr);
+            sword rc;
+            int cancelled = 0;
+            int pingFailed = 0;
+
+            if (LogPtr->pending_op == ORATCL_PENDING_NONE && !LogPtr->reset_required &&
+                !LogPtr->async_active) {
+                continue;
+            }
+            if (LogPtr->async_active) {
+                fprintf(stderr, "Oratcl: retaining an active connection during interpreter "
+                                "deletion\n");
+                LogPtr->pending_op = ORATCL_PENDING_ABANDONED;
+                continue;
+            }
+            do {
+                rc = LogPtr->reset_required ? OCI_SUCCESS : OCI_Break(LogPtr->svchp, LogPtr->errhp);
+                if (rc == OCI_STILL_EXECUTING) {
+                    Tcl_Sleep(1);
+                }
+            } while (rc == OCI_STILL_EXECUTING);
+            if (rc == OCI_SUCCESS) {
+                if (!LogPtr->reset_required) {
+                    LogPtr->reset_required = 1;
+                    LogPtr->cancel_drained = 0;
+                }
+                if (!LogPtr->cancel_drained) {
+                    rc = Oratcl_AsyncDrain(LogPtr);
+                    cancelled = Oratcl_AsyncErrorCode(LogPtr, rc) == 1013;
+                    if (rc == OCI_SUCCESS || rc == OCI_SUCCESS_WITH_INFO || rc == OCI_NO_DATA ||
+                        rc == OCI_ERROR) {
+                        LogPtr->cancel_drained = 1;
+                        rc = OCI_SUCCESS;
+                    }
+                }
+            }
+            if (rc == OCI_SUCCESS) {
+                rc = Oratcl_AsyncReset(LogPtr, cancelled, &pingFailed);
+            }
+            if (rc != OCI_SUCCESS) {
+                fprintf(stderr,
+                        "Oratcl: cannot cancel an asynchronous operation%s during "
+                        "interpreter deletion (OCI status %d); retaining the connection\n",
+                        pingFailed ? " (recovery ping failed)" : "", (int) rc);
+                LogPtr->pending_op = ORATCL_PENDING_ABANDONED;
+            } else {
+                LogPtr->pending_op = ORATCL_PENDING_NONE;
+                LogPtr->pending_stm = NULL;
+            }
+        }
+    }
+
     /* Close all open statement handles. */
     if (OratclStatePtr->stmHash != NULL) {
         while ((entryPtr = Tcl_FirstHashEntry(OratclStatePtr->stmHash, &srch)) != NULL) {
-            Oratcl_StmFree((OratclStms *) Tcl_GetHashValue(entryPtr));
+            OratclStms *StmPtr = (OratclStms *) Tcl_GetHashValue(entryPtr);
+            OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+
+            if (LogPtr->pending_op != ORATCL_PENDING_ABANDONED) {
+                Oratcl_StmFree(StmPtr);
+            }
             Tcl_DeleteHashEntry(entryPtr);
         }
 
@@ -225,9 +287,28 @@ Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
         while ((entryPtr = Tcl_FirstHashEntry(OratclStatePtr->logHash, &srch)) != NULL) {
             OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(entryPtr);
 
-            OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT);
-            OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT);
-            Oratcl_LogFree(LogPtr);
+            if (LogPtr->pending_op != ORATCL_PENDING_ABANDONED) {
+                sword rc;
+
+                ORATCL_OCI_WAIT(
+                    LogPtr, rc,
+                    OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT));
+                if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+                    fprintf(stderr,
+                            "Oratcl: session end failed during interpreter deletion "
+                            "(OCI status %d)\n",
+                            (int) rc);
+                }
+                ORATCL_OCI_WAIT(LogPtr, rc,
+                                OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT));
+                if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+                    fprintf(stderr,
+                            "Oratcl: server detach failed during interpreter deletion "
+                            "(OCI status %d)\n",
+                            (int) rc);
+                }
+                Oratcl_LogFree(LogPtr);
+            }
             Tcl_DeleteHashEntry(entryPtr);
         }
 
@@ -350,6 +431,7 @@ Oratcl_LoadSymbols(HMODULE handle)
     DLSYM(handle, "OCISessionEnd", OCI_SessionEnd, OCISESSIONEND);
     DLSYM(handle, "OCIErrorGet", OCI_ErrorGet, OCIERRORGET);
     DLSYM(handle, "OCITransCommit", OCI_TransCommit, OCITRANSCOMMIT);
+    DLSYM(handle, "OCIPing", OCI_Ping, OCIPING);
     DLSYM(handle, "OCITransRollback", OCI_TransRollback, OCITRANSROLLBACK);
     DLSYM(handle, "OCIServerVersion", OCI_ServerVersion, OCISERVERVERSION);
     DLSYM(handle, "OCIServerRelease", OCI_ServerRelease, OCISERVERRELEASE);
@@ -384,7 +466,7 @@ Oratcl_LoadSymbols(HMODULE handle)
  * Oratcl_MissingSymbol --
  *    The name of the first OCI function that Oratcl calls without checking it
  *    and that the client library did not provide, or NULL if there is none.
- *    OCIServerRelease2, OCIClientVersion, OCINlsGetInfo and OCINlsNumericInfoGet
+ *    OCIServerRelease2, OCIClientVersion, OCIPing, OCINlsGetInfo and OCINlsNumericInfoGet
  *    are optional (their callers check), and OCIInitialize, OCIEnvInit,
  *    OCITerminate and OCIParamSet are not used.
  */
@@ -441,6 +523,190 @@ Oratcl_MissingSymbol(void)
     return NULL;
 }
 
+int
+Oratcl_AsyncReady(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *log, const OratclStms *stm,
+                  int operation)
+{
+    if (!log->reset_required && !log->async_active &&
+        (log->pending_op == ORATCL_PENDING_NONE ||
+         (log->pending_op == operation && log->pending_stm == stm))) {
+        return TCL_OK;
+    }
+
+    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%s: another asynchronous operation is pending on this "
+                                           "connection",
+                                           Tcl_GetString(cmdObj)));
+    Tcl_SetErrorCode(interp, "ORATCL", "ASYNC_BUSY", NULL);
+    return TCL_ERROR;
+}
+
+typedef struct {
+    OratclState *state;
+    Tcl_ObjCmdProc *proc;
+    int handleIndex;
+} OratclCommandBinding;
+
+static int
+Oratcl_AsyncRetryMatches(Tcl_Interp *interp, const OratclLogs *log,
+                         const OratclCommandBinding *binding, int objc, Tcl_Obj *const objv[])
+{
+    Tcl_Size savedc;
+    Tcl_Obj **savedv;
+
+    if (log->pending_args == NULL) {
+        return TCL_OK;
+    }
+    if (log->pending_proc == binding->proc &&
+        Tcl_ListObjGetElements(interp, log->pending_args, &savedc, &savedv) == TCL_OK &&
+        savedc == objc - 1) {
+        int i;
+
+        for (i = 1; i < objc; i++) {
+            Tcl_Size savedLength, length;
+            const char *saved = Tcl_GetStringFromObj(savedv[i - 1], &savedLength);
+            const char *current = Tcl_GetStringFromObj(objv[i], &length);
+
+            if (savedLength != length || memcmp(saved, current, (size_t) length) != 0) {
+                break;
+            }
+        }
+        if (i == objc) {
+            return TCL_OK;
+        }
+    }
+
+    Tcl_SetObjResult(interp,
+                     Tcl_ObjPrintf("%s: retry the pending asynchronous command with the same "
+                                   "arguments",
+                                   Tcl_GetString(objv[0])));
+    Tcl_SetErrorCode(interp, "ORATCL", "ASYNC_RETRY", NULL);
+    return TCL_ERROR;
+}
+
+static int
+Oratcl_Dispatch(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    OratclCommandBinding *binding = (OratclCommandBinding *) clientData;
+    OratclState *state = binding->state;
+    OratclLogs *log = NULL;
+    OratclStms *stm = NULL;
+    Tcl_HashEntry *entry;
+    Tcl_HashEntry *logEntry = NULL;
+    Tcl_Obj *logKey = NULL;
+    Tcl_ObjCmdProc *proc = binding->proc;
+    int operation = ORATCL_PENDING_NONE;
+    int trackPending = 0;
+    int result;
+
+    if (binding->proc == Oratcl_Client && objc >= 3) {
+        Tcl_HashSearch search;
+
+        for (entry = Tcl_FirstHashEntry(state->logHash, &search); entry != NULL;
+             entry = Tcl_NextHashEntry(&search)) {
+            log = (OratclLogs *) Tcl_GetHashValue(entry);
+            if (Oratcl_AsyncReady(interp, objv[0], log, NULL, operation) != TCL_OK) {
+                return TCL_ERROR;
+            }
+        }
+    } else if (binding->handleIndex > 0 && objc > binding->handleIndex) {
+        const char *handle = Tcl_GetString(objv[binding->handleIndex]);
+
+        entry = Tcl_FindHashEntry(state->logHash, handle);
+        if (entry != NULL) {
+            logEntry = entry;
+            log = (OratclLogs *) Tcl_GetHashValue(entry);
+        } else {
+            entry = Tcl_FindHashEntry(state->stmHash, handle);
+            if (entry != NULL) {
+                stm = (OratclStms *) Tcl_GetHashValue(entry);
+                logEntry = stm->logHashPtr;
+                log = (OratclLogs *) Tcl_GetHashValue(logEntry);
+            }
+        }
+
+        if (binding->proc == Oratcl_Ping) {
+            operation = ORATCL_PENDING_PING;
+        } else if (binding->proc == Oratcl_Parse) {
+            operation = ORATCL_PENDING_PARSE;
+        } else if (binding->proc == Oratcl_Exec ||
+                   (log != NULL && stm != NULL && log->pending_stm == stm &&
+                    binding->proc == Oratcl_Bindexec && log->pending_op == ORATCL_PENDING_EXEC)) {
+            operation = ORATCL_PENDING_EXEC;
+        } else if (binding->proc == Oratcl_Fetch) {
+            operation = ORATCL_PENDING_FETCH;
+        } else if (binding->proc == Oratcl_Commit ||
+                   (log != NULL && stm != NULL && log->pending_stm == stm &&
+                    binding->proc == Oratcl_Sql && log->pending_op == ORATCL_PENDING_COMMIT)) {
+            operation = ORATCL_PENDING_COMMIT;
+        } else if (binding->proc == Oratcl_Roll) {
+            operation = ORATCL_PENDING_ROLLBACK;
+        } else if (log != NULL && stm != NULL && log->pending_stm == stm &&
+                   (binding->proc == Oratcl_Sql || binding->proc == Oratcl_PLexec) &&
+                   (log->pending_op == ORATCL_PENDING_PARSE ||
+                    log->pending_op == ORATCL_PENDING_EXEC)) {
+            operation = log->pending_op;
+        }
+        if (log != NULL && binding->proc != Oratcl_Message && binding->proc != Oratcl_Stm_List &&
+            !(binding->proc == Oratcl_Break && !log->async_active) &&
+            Oratcl_AsyncReady(interp, objv[0], log, stm, operation) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        trackPending = binding->proc == Oratcl_Ping || binding->proc == Oratcl_Parse ||
+                       binding->proc == Oratcl_Exec || binding->proc == Oratcl_Fetch ||
+                       binding->proc == Oratcl_Commit || binding->proc == Oratcl_Roll ||
+                       binding->proc == Oratcl_Sql || binding->proc == Oratcl_PLexec ||
+                       binding->proc == Oratcl_Bindexec;
+        if (log != NULL && log->pending_args != NULL && log->pending_op == ORATCL_PENDING_NONE &&
+            !log->async_active && !log->reset_required) {
+            Tcl_DecrRefCount(log->pending_args);
+            log->pending_args = NULL;
+            log->pending_proc = NULL;
+        }
+        if (log != NULL && trackPending &&
+            Oratcl_AsyncRetryMatches(interp, log, binding, objc, objv) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
+
+    if (logEntry != NULL && (trackPending || proc == Oratcl_Break)) {
+        logKey = Tcl_NewStringObj(Tcl_GetHashKey(state->logHash, logEntry), -1);
+        Tcl_IncrRefCount(logKey);
+    }
+    Tcl_Preserve(interp);
+    result = proc((ClientData) state, interp, objc, objv);
+    log = NULL;
+    if (logKey != NULL && !Tcl_InterpDeleted(interp)) {
+        entry = Tcl_FindHashEntry(state->logHash, Tcl_GetString(logKey));
+        if (entry != NULL) {
+            log = (OratclLogs *) Tcl_GetHashValue(entry);
+        }
+    }
+    if (log != NULL) {
+        if (log->pending_op == ORATCL_PENDING_NONE && !log->reset_required) {
+            if (log->pending_args != NULL) {
+                Tcl_DecrRefCount(log->pending_args);
+                log->pending_args = NULL;
+                log->pending_proc = NULL;
+            }
+        } else if (trackPending && log->pending_args == NULL) {
+            log->pending_args = Tcl_NewListObj(objc - 1, objv + 1);
+            Tcl_IncrRefCount(log->pending_args);
+            log->pending_proc = proc;
+        }
+    }
+    if (logKey != NULL) {
+        Tcl_DecrRefCount(logKey);
+    }
+    Tcl_Release(interp);
+    return result;
+}
+
+static void
+Oratcl_DeleteBinding(ClientData clientData)
+{
+    ckfree((char *) clientData);
+}
+
 /* The Tcl commands, each created with the interpreter's OratclState as its clientData. */
 static const struct {
     const char *name;
@@ -448,6 +714,7 @@ static const struct {
 } oratclCommands[] = {{"oralogon", Oratcl_Logon},
                       {"oralogoff", Oratcl_Logoff},
                       {"oracommit", Oratcl_Commit},
+                      {"oraping", Oratcl_Ping},
                       {"oraroll", Oratcl_Roll},
                       {"oraautocom", Oratcl_Autocom},
                       {"orainfo", Oratcl_Info},
@@ -586,8 +853,17 @@ Oratcl_Init(Tcl_Interp *interp)
                         (ClientData) OratclStatePtr);
 
     for (i = 0; i < sizeof(oratclCommands) / sizeof(oratclCommands[0]); i++) {
-        Tcl_CreateObjCommand(interp, oratclCommands[i].name, oratclCommands[i].proc,
-                             (ClientData) OratclStatePtr, (Tcl_CmdDeleteProc *) NULL);
+        OratclCommandBinding *binding = (OratclCommandBinding *) ckalloc(sizeof(*binding));
+
+        binding->state = OratclStatePtr;
+        binding->proc = oratclCommands[i].proc;
+        binding->handleIndex = binding->proc == Oratcl_Logon || binding->proc == Oratcl_Client ||
+                                       binding->proc == Oratcl_Lda_List
+                                   ? 0
+                               : binding->proc == Oratcl_Info || binding->proc == Oratcl_Lob2 ? 2
+                                                                                              : 1;
+        Tcl_CreateObjCommand(interp, oratclCommands[i].name, Oratcl_Dispatch, (ClientData) binding,
+                             Oratcl_DeleteBinding);
     }
 
     /* set some OCI constants for ease of use */
@@ -832,6 +1108,18 @@ Oratcl_LogFree(OratclLogs *LogPtr)
             ckfree(LogPtr->failovercallback);
             LogPtr->failovercallback = NULL;
         }
+        if (LogPtr->pending_args != NULL) {
+            Tcl_DecrRefCount(LogPtr->pending_args);
+        }
+        {
+            size_t i;
+
+            for (i = 0; i < sizeof(LogPtr->trace_labels) / sizeof(LogPtr->trace_labels[0]); i++) {
+                if (LogPtr->trace_labels[i] != NULL) {
+                    Tcl_DecrRefCount(LogPtr->trace_labels[i]);
+                }
+            }
+        }
 
         Tcl_DStringFree(&LogPtr->ora_err);
         ckfree((char *) LogPtr);
@@ -846,15 +1134,15 @@ Oratcl_LogFree(OratclLogs *LogPtr)
  */
 
 static int
-Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
-               const OratclCols *col, int rn, char *buf, Tcl_DString *lobStr)
+Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, const OratclCols *col,
+               int rn, char *buf, Tcl_DString *lobStr)
 {
     OCILobLocator *locator = ((OCILobLocator **) col->column.valuep)[rn];
     ub4 nLength = 0;
     ub4 nAMTP;
     sword rc;
 
-    rc = OCI_LobGetLength(LogPtr->svchp, LogPtr->errhp, locator, &nLength);
+    ORATCL_OCI_WAIT(LogPtr, rc, OCI_LobGetLength(LogPtr->svchp, LogPtr->errhp, locator, &nLength));
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         return TCL_ERROR;
@@ -865,10 +1153,11 @@ Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
 
     nAMTP = nLength;
     do {
-        rc = OCI_LobRead(LogPtr->svchp, LogPtr->errhp, locator, &nAMTP, (ub4) 1, (dvoid *) buf,
-                         (ub4) StmPtr->lobpsize, (dvoid *) 0,
-                         (sb4(*)(dvoid *, const dvoid *, ub4, ub1)) 0, (ub2) 0,
-                         (ub1) SQLCS_IMPLICIT);
+        ORATCL_OCI_WAIT(LogPtr, rc,
+                        OCI_LobRead(LogPtr->svchp, LogPtr->errhp, locator, &nAMTP, (ub4) 1,
+                                    (dvoid *) buf, (ub4) StmPtr->lobpsize, (dvoid *) 0,
+                                    (sb4(*)(dvoid *, const dvoid *, ub4, ub1)) 0, (ub2) 0,
+                                    (ub1) SQLCS_IMPLICIT));
         if (rc != OCI_SUCCESS && rc != OCI_NEED_DATA) {
             Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
             return TCL_ERROR;
@@ -892,8 +1181,8 @@ Oratcl_ReadLob(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
  */
 
 static Tcl_Obj *
-Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, const OratclLogs *LogPtr,
-                const OratclCols *col, int rn, const char *null_str, char *buf)
+Oratcl_ColValue(Tcl_Interp *interp, OratclStms *StmPtr, OratclLogs *LogPtr, const OratclCols *col,
+                int rn, const char *null_str, char *buf)
 {
     const char *data;
     size_t stride;
@@ -994,7 +1283,7 @@ Oratcl_ColAppend(Tcl_Interp *interp, OratclStms *StmPtr, Tcl_Obj *listvar, Tcl_O
     int rn = StmPtr->fetchidx;
     const OratclCols *ColPtr;
     const OratclCols *col;
-    const OratclLogs *LogPtr;
+    OratclLogs *LogPtr;
     const char *null_str;
     char *lobBuf = NULL;
     Tcl_Obj *lst_obj = NULL;

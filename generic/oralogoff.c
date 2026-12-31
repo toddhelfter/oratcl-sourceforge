@@ -68,11 +68,12 @@ Oratcl_Logoff(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *cons
         }
     }
 
-    rc = OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_SessionEnd(LogPtr->svchp, LogPtr->errhp, LogPtr->usrhp, OCI_DEFAULT));
 
     Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &LogPtr->ora_rc, &LogPtr->ora_err);
 
-    rc = OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc, OCI_ServerDetach(LogPtr->srvhp, LogPtr->errhp, (ub4) OCI_DEFAULT));
 
     Oratcl_Checkerr(interp, LogPtr->errhp, rc, 0, &LogPtr->ora_rc, &LogPtr->ora_err);
 

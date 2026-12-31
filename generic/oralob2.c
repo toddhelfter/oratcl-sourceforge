@@ -245,8 +245,9 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     }
 
     /* prepare the statement */
-    rc = OCI_StmtPrepare(selStmhp, LogPtr->errhp, (text *) sqlbuf, (ub4) strlen(sqlbuf),
-                         (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtPrepare(selStmhp, LogPtr->errhp, (text *) sqlbuf, (ub4) strlen(sqlbuf),
+                                    (ub4) OCI_NTV_SYNTAX, (ub4) OCI_DEFAULT));
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         tcl_return = TCL_ERROR;
@@ -283,9 +284,10 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     }
 
     /* execute the SELECT */
-    rc = OCI_StmtExecute(LogPtr->svchp, selStmhp, LogPtr->errhp, (ub4) 0, /* iters=0 for SELECT */
-                         (ub4) 0, (const OCISnapshot *) NULL, (OCISnapshot *) NULL,
-                         (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(LogPtr, rc,
+                    OCI_StmtExecute(LogPtr->svchp, selStmhp, LogPtr->errhp, (ub4) 0, (ub4) 0,
+                                    (const OCISnapshot *) NULL, (OCISnapshot *) NULL,
+                                    (ub4) OCI_DEFAULT));
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         tcl_return = TCL_ERROR;
@@ -293,7 +295,9 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     }
 
     /* fetch the row */
-    rc = OCI_StmtFetch(selStmhp, LogPtr->errhp, (ub4) 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT);
+    ORATCL_OCI_WAIT(
+        LogPtr, rc,
+        OCI_StmtFetch(selStmhp, LogPtr->errhp, (ub4) 1, (ub2) OCI_FETCH_NEXT, (ub4) OCI_DEFAULT));
     if (rc == OCI_NO_DATA) {
         Oratcl_ErrorMsg(interp, objv[0], ": no row found for that rowid", (Tcl_Obj *) NULL,
                         (char *) NULL);
@@ -317,7 +321,7 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
     }
 
     /* get LOB length */
-    rc = OCI_LobGetLength2(LogPtr->svchp, LogPtr->errhp, lobp, &lobLen);
+    ORATCL_OCI_WAIT(LogPtr, rc, OCI_LobGetLength2(LogPtr->svchp, LogPtr->errhp, lobp, &lobLen));
     if (rc != OCI_SUCCESS) {
         Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);
         tcl_return = TCL_ERROR;
@@ -359,10 +363,12 @@ Oratcl_Lob2(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const 
                 char_amt = bufsz / 4;
             }
 
-            rc = OCI_LobRead2(LogPtr->svchp, LogPtr->errhp, lobp, &byte_amt, &char_amt, offset,
-                              (dvoid *) buf, (oraub8) bufsz, (ub1) OCI_ONE_PIECE, (dvoid *) 0,
-                              (sb4(*)(dvoid *, const dvoid *, oraub8, ub1, dvoid **, oraub8 *)) 0,
-                              (ub2) 0, (ub1) SQLCS_IMPLICIT);
+            ORATCL_OCI_WAIT(
+                LogPtr, rc,
+                OCI_LobRead2(LogPtr->svchp, LogPtr->errhp, lobp, &byte_amt, &char_amt, offset,
+                             (dvoid *) buf, (oraub8) bufsz, (ub1) OCI_ONE_PIECE, (dvoid *) 0,
+                             (sb4(*)(dvoid *, const dvoid *, oraub8, ub1, dvoid **, oraub8 *)) 0,
+                             (ub2) 0, (ub1) SQLCS_IMPLICIT));
 
             if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NEED_DATA) {
                 Oratcl_Checkerr(interp, LogPtr->errhp, rc, 1, &StmPtr->ora_rc, &StmPtr->ora_err);

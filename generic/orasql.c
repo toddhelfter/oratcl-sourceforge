@@ -39,6 +39,7 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const o
     OratclState *OratclStatePtr = (OratclState *) clientData;
     Tcl_HashEntry *stmHashPtr;
     OratclStms *StmPtr;
+    OratclLogs *LogPtr = NULL;
     int postcommit = 0;
     Tcl_Obj *commitObjv[2];
     char *logHashKey;
@@ -65,9 +66,24 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const o
         }
     }
 
-    tcl_return = Oratcl_Parse(clientData, interp, objc, objv);
-    if (tcl_return != TCL_OK || parseonly) {
-        return tcl_return;
+    stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetString(objv[1]));
+    if (stmHashPtr != NULL) {
+        StmPtr = (OratclStms *) Tcl_GetHashValue(stmHashPtr);
+        LogPtr = (OratclLogs *) Tcl_GetHashValue(StmPtr->logHashPtr);
+    }
+
+    if (LogPtr != NULL && LogPtr->pending_op == ORATCL_PENDING_COMMIT &&
+        LogPtr->pending_stm == StmPtr) {
+        goto postcommit_call;
+    }
+
+    if (LogPtr == NULL || LogPtr->pending_op != ORATCL_PENDING_EXEC ||
+        LogPtr->pending_stm != StmPtr) {
+        tcl_return = Oratcl_Parse(clientData, interp, objc, objv);
+        if (tcl_return != TCL_OK || parseonly ||
+            (LogPtr != NULL && LogPtr->pending_op == ORATCL_PENDING_PARSE)) {
+            return tcl_return;
+        }
     }
 
     tcl_return = Oratcl_Exec(clientData, interp, objc, objv);
@@ -76,10 +92,12 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const o
      * Commit only a statement that executed. Committing after a failure would
      * replace the Oracle error message in the result with the commit's "0".
      */
-    if (!postcommit || tcl_return != TCL_OK) {
+    if (!postcommit || tcl_return != TCL_OK ||
+        (LogPtr != NULL && LogPtr->pending_op == ORATCL_PENDING_EXEC)) {
         return tcl_return;
     }
 
+postcommit_call:
     stmHashPtr = Tcl_FindHashEntry(OratclStatePtr->stmHash, Tcl_GetStringFromObj(objv[1], NULL));
     if (stmHashPtr == NULL) {
         Oratcl_ErrorMsg(interp, objv[0], ": stm_handle ", objv[1], " not open");
@@ -95,6 +113,9 @@ Oratcl_Sql(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const o
     commitObjv[1] = res_obj;
     tcl_return = Oratcl_Commit(clientData, interp, 2, commitObjv);
     Tcl_DecrRefCount(res_obj);
+    if (LogPtr != NULL && LogPtr->pending_op == ORATCL_PENDING_COMMIT) {
+        LogPtr->pending_stm = StmPtr;
+    }
 
     return tcl_return;
 }

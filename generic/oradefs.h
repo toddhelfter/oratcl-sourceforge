@@ -532,6 +532,7 @@ typedef struct OCIServerDNs     	OCIServerDNs;
 
 #define OCI_ATTR_CLIENT_IDENTIFIER          278  /* value of client id to set*/
 #define OCI_ATTR_MODULE                     366        /* module for tracing */
+#define OCI_ATTR_ACTION                     367        /* action for tracing */
 #define OCI_ATTR_CLIENT_INFO                368               /* client info */
 #define OCI_ATTR_DRIVER_NAME                424               /* Driver Name */
 
