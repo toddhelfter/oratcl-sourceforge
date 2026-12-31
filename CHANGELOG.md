@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Behavior change (Story 29):** Table Wizard now skips window names already used by application windows or Tcl commands. Earlier 5.1 development builds could return an error and destroy an existing window, or replace a Tcl command. Use the returned window path rather than assuming a name; scripts that retried after a collision may no longer need to.
 - **Behavior change (Story 29):** Table Wizard DATE and TIMESTAMP values now display and accept the session's `NLS_DATE_FORMAT` and `NLS_TIMESTAMP_FORMAT` instead of fixed formats with an era. Editing can lose components omitted by those formats; choose formats with the required precision before editing. Original values remain full-precision for row matching.
 - **Behavior change (Story 29):** `package require Oratcl` now supplies `::Oratcl::tableWizard`, previously an unknown command. The embedded Tk table browser uses an existing logon, discovers primary keys, binds data, and offers explicit shared-connection Commit and Rollback controls. Tk loads on invocation; the wizard does not change autocommit. See the command reference for supported types, NLS handling and safety limits.
 - **Behavior change (Story 29):** The separate `Oratcl::utils` package is removed. Replace `package require Oratcl::utils` with `package require Oratcl`; the logon dialog is embedded in Oratcl. The runtime package index and binary distributions no longer need a separate Tcl utility file.

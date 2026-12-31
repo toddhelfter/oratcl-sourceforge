@@ -345,8 +345,13 @@ proc ::Oratcl::tableWizardImpl::open {logon table owner} {
     variable state
     set meta [metadata $logon $owner $table]
     set locale [sessionLocale $logon]
-    set id [incr serial]
-    set window .oratclTableWizard$id
+    while 1 {
+        set id [incr serial]
+        set window .oratclTableWizard$id
+        if {![winfo exists $window] && ![llength [info commands ::$window]]} {
+            break
+        }
+    }
     set state($id,logon) $logon
     set state($id,meta) $meta
     set state($id,locale) $locale
@@ -354,8 +359,10 @@ proc ::Oratcl::tableWizardImpl::open {logon table owner} {
     set state($id,sort) -1
     set state($id,direction) ASC
     set state($id,rows) {}
+    set created 0
     try {
         toplevel $window
+        set created 1
         wm title $window "Table Wizard: [dict get $meta owner].[dict get $meta table]"
         bind $window <Destroy> [list ::Oratcl::tableWizardImpl::destroyed $id %W]
         ttk::label $window.warning -wraplength 900 -justify left -text \
@@ -424,15 +431,14 @@ proc ::Oratcl::tableWizardImpl::open {logon table owner} {
         grid columnconfigure $window 0 -weight 1
         refresh $id
         update idletasks
-        if {![winfo exists $window]} {
+        if {![info exists state($id,logon)] || ![winfo exists $window]} {
             error {the table wizard was closed while opening}
         }
     } on error {message options} {
-        if {[winfo exists $window]} {
+        if {$created && [info exists state($id,logon)] && [winfo exists $window]} {
             destroy $window
-        } else {
-            destroyed $id $window
         }
+        destroyed $id $window
         return -options $options $message
     }
     return $window

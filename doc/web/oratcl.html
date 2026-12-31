@@ -73,6 +73,13 @@ Oratcl
                package require Oratcl
                package require -exact Oratcl 5.1
 
+     Tcl namespace names are case-sensitive: ::Oratcl:: and ::oratcl::
+     are distinct. New utilities use ::Oratcl::. The lowercase ::oratcl::
+     is a legacy namespace; documented interfaces such as ::oratcl::codes,
+     ::oratcl::longread and ::oratcl::longwrite retain their names and remain
+     supported. Existing global commands such as oralogon also remain
+     supported. Other implementation variables and helpers are internal.
+
 
 </PRE>
 <H2>ORATCL COMMANDS</H2><PRE>
@@ -167,6 +174,8 @@ Oratcl
           views and synonyms are not supported. Pages contain 30 rows and
           can shift as other sessions modify the table. Click a supported
           column heading to sort ascending or descending on the server.
+          The wizard skips names already used by Tk windows or Tcl commands;
+          use the returned window path instead of assuming its name.
 
           Editing requires an enabled, validated, nondeferrable primary key
           with supported columns; otherwise the table is read-only. CHAR,

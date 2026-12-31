@@ -105,6 +105,193 @@ namespace eval ::tcl::test::tablewizard {
         -result {1 1 0}
     }
 
+    test tablewizard-1.5 {the wizard skips application windows and commands} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set first .oratclTableWizard$id
+            set second .oratclTableWizard[expr {$id + 1}]
+            set command .oratclTableWizard[expr {$id + 2}]
+            set expected .oratclTableWizard[expr {$id + 3}]
+            set madeWindows {}
+            set madeCommand 0
+            foreach name [list $first $second $command $expected] {
+                if {[winfo exists $name] || [llength [info commands ::$name]]} {
+                    error "test name $name already exists"
+                }
+            }
+            toplevel $first
+            lappend madeWindows $first
+            wm title $first {Application window}
+            toplevel $second
+            lappend madeWindows $second
+            proc ::$command {} {return application-command}
+            set madeCommand 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            proc ::Oratcl::tableWizardImpl::selectRows args {return {}}
+        }
+        -body {
+            set opened [::Oratcl::tableWizard connection T]
+            set result [list [expr {$opened eq $expected}] [winfo viewable $opened] \
+                [winfo exists $first] [wm title $first] [winfo exists $second] [::$command]]
+            destroy $opened
+            lappend result [array names ::Oratcl::tableWizardImpl::state "[expr {$id + 3}],*"]
+        }
+        -cleanup {
+            if {[info exists opened] && [winfo exists $opened]} {destroy $opened}
+            foreach name $madeWindows {
+                if {[winfo exists $name]} {destroy $name}
+            }
+            if {$madeCommand} {rename ::$command {}}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 1 1 {Application window} 1 application-command {}}
+    }
+
+    test tablewizard-1.6 {a failed opening cleans up its own window and state} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            proc ::Oratcl::tableWizardImpl::metadata args {return {}}
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            list $failed [string match {key "owner" not known in dictionary} $message] \
+                [winfo exists $window] [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 1 0 {}}
+    }
+
+    test tablewizard-1.7 {a window appearing during failed creation is not destroyed} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            proc ::Oratcl::tableWizardImpl::metadata args {return {}}
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            rename ::toplevel ::tcl::test::tablewizard::savedToplevel
+            proc ::toplevel {path} {
+                ::tcl::test::tablewizard::savedToplevel $path
+                wm title $path {Application window}
+                error {injected creation failure}
+            }
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            set exists [winfo exists $window]
+            set title {}
+            if {$exists} {set title [wm title $window]}
+            list $failed $message $exists $title \
+                [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {[llength [info commands ::tcl::test::tablewizard::savedToplevel]]} {
+                rename ::toplevel {}
+                rename ::tcl::test::tablewizard::savedToplevel ::toplevel
+            }
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 {injected creation failure} 1 {Application window} {}}
+    }
+
+    test tablewizard-1.8 {a replacement window survives closure during opening} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            proc ::tcl::test::tablewizard::replaceWindow {path} {
+                destroy $path
+                toplevel $path
+                wm title $path {Replacement window}
+            }
+            proc ::Oratcl::tableWizardImpl::selectRows args {
+                set path .oratclTableWizard$::Oratcl::tableWizardImpl::serial
+                set ::tcl::test::tablewizard::replacementTimer \
+                    [after idle [list ::tcl::test::tablewizard::replaceWindow $path]]
+                return {}
+            }
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            set exists [winfo exists $window]
+            set title {}
+            if {$exists} {set title [wm title $window]}
+            list $failed $message $exists $title \
+                [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {[info exists replacementTimer]} {
+                after cancel $replacementTimer
+                unset replacementTimer
+            }
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            if {[llength [info commands ::tcl::test::tablewizard::replaceWindow]]} {
+                rename ::tcl::test::tablewizard::replaceWindow {}
+            }
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 {the table wizard was closed while opening} 1 {Replacement window} {}}
+    }
+
     proc startTable {} {
         variable logon
         variable table

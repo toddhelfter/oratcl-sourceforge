@@ -43,6 +43,11 @@ oraclose $stm
 oralogoff $lda
 ```
 
+Tcl namespace names are case-sensitive. `::Oratcl::` is used for new utilities;
+`::oratcl::` is a distinct legacy namespace. Documented lowercase interfaces such as
+`::oratcl::codes`, `::oratcl::longread` and `::oratcl::longwrite` retain their names and
+remain supported. Existing global commands such as `oralogon` also remain supported.
+
 ### Command reference (core)
 
 | Command | Purpose |

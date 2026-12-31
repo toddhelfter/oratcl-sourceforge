@@ -24,6 +24,14 @@ the tcl \fBpackage\fR command.
 package require Oratcl
 package require -exact Oratcl 5.1
 .sp
+Tcl namespace names are case-sensitive: \fB::Oratcl::\fR and
+\fB::oratcl::\fR are distinct. New utilities use \fB::Oratcl::\fR.
+The lowercase \fB::oratcl::\fR is a legacy namespace; documented interfaces
+such as \fB::oratcl::codes\fR, \fB::oratcl::longread\fR and
+\fB::oratcl::longwrite\fR retain their names and remain supported.
+Existing global commands such as \fBoralogon\fR also remain supported.
+Other implementation variables and helpers are internal.
+.sp
 .SH "ORATCL COMMANDS"
 .TP
 .B oralogon \fIconnect-str ?-async? ?-failovercallback <procname>?\fR
@@ -116,6 +124,8 @@ current schema. Tk loads on invocation. Requires an accessible table on Oracle
 12c or newer; views and synonyms are not supported. Pages contain 30 rows and may
 shift as other sessions modify the table. Click a supported column heading to sort
 ascending or descending on the server.
+The wizard skips names already used by Tk windows or Tcl commands; use the returned
+window path instead of assuming its name.
 .sp
 An enabled, validated, nondeferrable primary key with supported columns is required
 for editing; otherwise the table is read-only. CHAR, VARCHAR2, NCHAR, NVARCHAR2,

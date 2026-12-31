@@ -84,6 +84,11 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 **Table Wizard.** `::Oratcl::tableWizard` was previously unavailable and is now included in `package require Oratcl`. Existing scripts need no changes unless they define their own command by that name. It uses a caller-owned connection and can commit or roll back all work on it; see the GUI utilities section before using it.
 
+Earlier 5.1 development builds could destroy an existing application window and return
+an error if its name conflicted with the wizard, or replace an existing Tcl command.
+The wizard now skips occupied names. Use its returned window path rather than assuming
+a name; scripts that retried after a collision may no longer need to.
+
 Earlier 5.1 development builds displayed and edited DATE and TIMESTAMP values with
 fixed formats including an era. The wizard now uses the session's `NLS_DATE_FORMAT`
 and `NLS_TIMESTAMP_FORMAT` for both display and input. Before editing, choose formats
@@ -236,6 +241,15 @@ The test harness also prompts for `ORACLE_HOME` if it is unset, and sets `NLS_LA
 ## Tcl / Tk
 
 First a Tcl shell is created, typically with the `tclsh` (`tclsh9.0.exe` on Windows, `tclsh9.0` on Unix/macOS) command. After Tcl is running we instruct Tcl to load the Oratcl package via the `package require Oratcl` command. When the environment is properly initialized, the Oratcl library will dynamically link to the Oracle client library at this time; when successful, `package require` returns the version number of the package loaded. When the environment is not correct, the Oratcl package will fail to load at which time an error will be displayed.
+
+### Namespaces
+
+Tcl namespace names are case-sensitive: `::Oratcl::` and `::oratcl::` are distinct.
+New utilities use `::Oratcl::`. The lowercase `::oratcl::` is a legacy namespace;
+documented interfaces such as `::oratcl::codes`, `::oratcl::longread` and
+`::oratcl::longwrite` retain their names and remain supported. Existing global
+commands such as `oralogon` also remain supported. Other implementation variables
+and helpers are internal.
 
 ## MS Windows
 
@@ -3351,6 +3365,8 @@ returns its window path. Supply the table and optional schema exactly as stored 
 Oracle's dictionary (ordinary unquoted names are uppercase). The owner defaults to
 the current schema. Tk is loaded only when the command is invoked. It requires an
 accessible table on Oracle 12c or newer; synonyms and views are not supported.
+The wizard chooses a window path not already used by a Tk window or Tcl command;
+use the returned path instead of assuming its name.
 
 ```tcl
 package require Oratcl
