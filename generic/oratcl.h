@@ -10,8 +10,8 @@
  *
  */
 
-#ifndef _ORATCL_H
-#define _ORATCL_H
+#ifndef ORATCL_PUBLIC_H
+#define ORATCL_PUBLIC_H
 
 #include <tcl.h>
 
@@ -56,4 +56,4 @@ extern Tcl_ObjCmdProc  Oratcl_Lob2;
 
 extern Tcl_ObjCmdProc  Oratcl_Message;
 
-#endif /* _ORATCL_H */
+#endif /* ORATCL_PUBLIC_H */

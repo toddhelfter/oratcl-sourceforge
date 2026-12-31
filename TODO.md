@@ -183,14 +183,16 @@ the 23.26 SDK):
   Oracle diagnostics. `OCIPing` is optional at load time. Live and simulated tests cover
   success, compatibility, invalid handles and failure reporting. A successful ping only
   confirms liveness at that moment, and the call can block.
-  - [ ] Finish validating `oralogon -async` cancellation. A standalone OCI probe reproduced
-    ORA-01013 on both drain and reset with Linux clients 18.5 and 23.26.4. Oratcl now attempts
-    one recovery ping and reset for that specific case, with simulated failure coverage.
-    Recovery is best-effort: a subsequent round trip after a failed reset is not established
-    as safe on every client, and it may flush queued OCI work. Investigate other errors and
-    configurations; do not treat an interrupted transaction's outcome as known.
-  - [ ] Validate asynchronous operations and cancellation with other OCI client versions
-    and platforms, including Windows; RAC/TAF and the full database suite remain untested.
+  - [ ] Investigate other cancellation failure modes, including the observed ORA-00604,
+    and add regression coverage where reproducible; do not suppress unrelated errors.
+    A standalone OCI probe reproduced ORA-01013 on both drain and reset with Linux clients
+    18.5 and 23.26.4. Oratcl attempts one recovery ping and reset for that case; simulated
+    failures and live recovery followed by a query were tested. Recovery remains best-effort:
+    a round trip after a failed reset is not established as safe on every client, may flush
+    queued OCI work, and cannot determine the outcome of an interrupted transaction.
+  - [ ] Expand compatibility testing of asynchronous operations and cancellation beyond
+    Linux Instant Client 18.5 and 23.26.4: test other client versions and platforms,
+    including Windows, and RAC/TAF. Run the full database suite where suitable.
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
 - [x] `orainfo server` using the version text of `OCIServerRelease2` instead of a separate `OCIServerVersion` call:
   **not done, on purpose (2026-12-01).** The two texts differ: on 26ai `OCIServerVersion` gives `Oracle AI Database 26ai Free Release
@@ -532,21 +534,6 @@ use `OratclCols` linked lists, shared by binding, execution, fetching, closing a
   existing bind-name behavior, array DML, REF CURSORs, OCI-held pointers, partial failures, reparse and cleanup;
   determine the affected callers and regression tests. Recommend a change only if its benefits justify the blast
   radius and maintenance cost.
-
-## Story 33: Clean up clang-tidy warnings in Oratcl headers (future branch/PR)
-
-`make lint` suppresses diagnostics from headers by default. Checking the linted source files with a header filter found
-eight distinct warnings in Oratcl headers; the much larger cumulative warning totals also include repeated diagnostics
-from system and Tcl headers. No resulting runtime bug has been established.
-
-- [ ] Replace the reserved leading-underscore include guards in `generic/oradefs.h`, `generic/oratcl.h`,
-  `generic/oratclExtern.h` and `generic/oratclInt.h` with non-reserved names.
-- [ ] Parenthesize the negative `OCI_ERROR`, `OCI_INVALID_HANDLE`, `OCI_STILL_EXECUTING` and `OCI_CONTINUE`
-  definitions in `generic/oradefs.h`, preserving their values and behavior.
-- [ ] Re-run clang-tidy with a filter for Oratcl headers, `make lint`, a clean rebuild
-  (`make clean && make binaries libraries` because header dependencies are not tracked), and relevant tests.
-  Consider whether header diagnostics should be included in the regular lint gate without treating third-party
-  headers as project code.
 
 ## Story 34: Oracle object and collection types (5.1)
 

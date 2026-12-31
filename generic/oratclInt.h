@@ -8,8 +8,8 @@
  *
  */
 
-#ifndef _ORATCLINT_H
-#define _ORATCLINT_H
+#ifndef ORATCL_INT_H
+#define ORATCL_INT_H
 
 #include <stdarg.h>
 #include "oratypes.h"

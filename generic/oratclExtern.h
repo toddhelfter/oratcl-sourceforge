@@ -10,8 +10,8 @@
  *
  */
 
-#ifndef _ORATCL_EXTERN_H
-#define _ORATCL_EXTERN_H
+#ifndef ORATCL_EXTERN_H
+#define ORATCL_EXTERN_H
 
 /* Finish internal operations that do not expose a Tcl-level polling contract. */
 #define ORATCL_OCI_WAIT(log, result, call) do { \
@@ -70,4 +70,4 @@ extern int	  Oratcl_ColDescribe(Tcl_Interp *interp,
 extern OratclCols *Oratcl_ColAlloc(int fetchrows);
 
 
-#endif /* _ORATCL_EXTERN_H */
+#endif /* ORATCL_EXTERN_H */

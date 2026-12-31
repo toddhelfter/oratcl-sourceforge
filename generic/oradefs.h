@@ -10,19 +10,19 @@
  *
  */
 
-#ifndef _ORADEFS_H
-#define _ORADEFS_H
+#ifndef ORATCL_DEFS_H
+#define ORATCL_DEFS_H
 
 
 /* OCI Error Codes */
 #define OCI_SUCCESS		0
 #define OCI_SUCCESS_WITH_INFO	1
 #define OCI_NO_DATA		100
-#define OCI_ERROR		-1
-#define OCI_INVALID_HANDLE	-2
+#define OCI_ERROR		(-1)
+#define OCI_INVALID_HANDLE	(-2)
 #define OCI_NEED_DATA		99
-#define OCI_STILL_EXECUTING	-3123
-#define OCI_CONTINUE		-24200
+#define OCI_STILL_EXECUTING	(-3123)
+#define OCI_CONTINUE		(-24200)
 
 /* OCI Error Codes Strings */
 #define STR_OCI_SUCCESS			"0"
@@ -872,4 +872,4 @@ OCIFocbkStruct;
 #define OCI_UTF16ID           1000                       /* UTF16 charset ID */
 #define OCI_AL32UTF8ID        873                        /* AL32UTF8 charset ID */
 #define OCI_UCS2ID            1000                       /* UTF16 charset ID */
-#endif  /* _ORADEFS_H */
+#endif  /* ORATCL_DEFS_H */
