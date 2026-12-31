@@ -1,68 +1,87 @@
-package require Oratcl
-package provide Oratcl::utils 5.1
-
 #
 # create a namespace
 #
 namespace eval ::Oratcl::utils {
-	namespace export logonBox
 	variable OraTcl 
 }
 
 
 #
+# logon dialog : display a GUI database connection window
 #
-#
-proc ::Oratcl::utils::limitEntry {args} {
-	if {[llength $args] == 4} {
-		set wid [lindex $args 0]
-		set var [lindex $args 1]
-		set idx [lindex $args 2]
-		global [set var]
-		if {[string length $idx] > 0} {
-			set str [lindex [array get [set var] $idx] 1]
-			if {[string length $str] > $wid} {
-				set str [string range $str 0 [expr {$wid - 1}]]
-				array set [set var] [list $idx $str]
-			}
-		} else {
-			set str [set [set var]]
-			if {[string length $str] > $wid} {
-				set str [string range $str 0 [expr {$wid - 1}]]
-				set [set var] $str
-			}
-		}
-	}
+proc ::Oratcl::logonDialog args {
+	tailcall ::Oratcl::utils::runLogonDialog {*}$args
 }
 
-
-#
-# logonBox : display a GUI database connection window
-#
-proc ::Oratcl::utils::logonBox args {
+proc ::Oratcl::utils::runLogonDialog args {
 	variable OraTcl
 
 	package require Tk
 
-	if {! [info exists OraTcl(image)]} {
-		Oratcl::utils::makeImage
-	} 
-
-	Oratcl::utils::parseArgs $args
-
-	catch {destroy .oralogon}
-	set OraTcl(top) [eval toplevel .oralogon]
-	wm title $OraTcl(top) {Database Connect Information}
-
-	if {$OraTcl(usetile)} {
-		Oratcl::utils::ttk_display
-	} else {
-		Oratcl::utils::tk_display
+	if {[winfo exists .oralogon]} {
+		return -code error {an Oratcl logon dialog is already open}
 	}
 
-	if {[winfo exists $OraTcl(top)]} {
+	unset -nocomplain OraTcl(button)
+	set OraTcl(lhandle) {}
+	set OraTcl(error) {}
+	set window {}
+	set temporaryImages {}
 
-		# center the window
+	try {
+		Oratcl::utils::parseArgs $args
+		if {[info exists OraTcl(imageFile)]} {
+			if {$OraTcl(imageFile) eq {}} {
+				return -code error {--image requires a nonempty file path}
+			}
+			set displayImage [image create photo -file $OraTcl(imageFile)]
+			lappend temporaryImages $displayImage
+			set width [image width $displayImage]
+			set height [image height $displayImage]
+			if {$width > 90 || $height > 87} {
+				if {$width * 87 >= $height * 90} {
+					set zoom 90
+					set subsample $width
+				} else {
+					set zoom 87
+					set subsample $height
+				}
+				set scaledWidth [expr {($width * $zoom + $subsample - 1) / $subsample}]
+				set scaledHeight [expr {($height * $zoom + $subsample - 1) / $subsample}]
+				set scaledImage [image create photo -width $scaledWidth -height $scaledHeight]
+				lappend temporaryImages $scaledImage
+				# Tk subsamples before zooming, so sample each destination pixel directly.
+				for {set y 0} {$y < $scaledHeight} {incr y} {
+					set sourceY [expr {(2 * $y + 1) * $height / (2 * $scaledHeight)}]
+					for {set x 0} {$x < $scaledWidth} {incr x} {
+						set sourceX [expr {(2 * $x + 1) * $width / (2 * $scaledWidth)}]
+						$scaledImage copy $displayImage \
+							-from $sourceX $sourceY [expr {$sourceX + 1}] [expr {$sourceY + 1}] \
+							-to $x $y
+					}
+				}
+				set displayImage $scaledImage
+			}
+		} else {
+			if {! [info exists OraTcl(image)] || $OraTcl(image) ni [image names]} {
+				Oratcl::utils::makeImage
+			}
+			set displayImage $OraTcl(image)
+		}
+		set OraTcl(displayImage) $displayImage
+
+		set window [toplevel .oralogon]
+		set OraTcl(top) $window
+		wm title $OraTcl(top) {Database Connect Information}
+		wm protocol $OraTcl(top) WM_DELETE_WINDOW [namespace code do_close]
+		bind $OraTcl(top) <Destroy> [namespace code {on_destroy %W}]
+
+		if {$OraTcl(usetile)} {
+			Oratcl::utils::ttk_display
+		} else {
+			Oratcl::utils::tk_display
+		}
+
 		wm withdraw $OraTcl(top)
 		update idletasks
 
@@ -75,18 +94,28 @@ proc ::Oratcl::utils::logonBox args {
 		wm geom $OraTcl(top) +$x+$y
 		wm deiconify $OraTcl(top)
 		wm resizable $OraTcl(top) 0 0
-		catch {topmost $OraTcl(top) 1} res
+
+		grab $OraTcl(top)
+		bind $OraTcl(top) <Key-Return> [namespace code do_login]
+
+		tkwait variable [namespace current]::OraTcl(button)
+		return $OraTcl(lhandle)
+	} finally {
+		if {$window ne {} && [winfo exists $window]} {
+			destroy $window
+		}
+		foreach img $temporaryImages {
+			if {$img in [image names]} {
+				image delete $img
+			}
+		}
+		unset -nocomplain OraTcl(displayImage) OraTcl(imageFile)
+		set OraTcl(pswd) {}
 	}
-
-        grab $OraTcl(top)
-	bind $OraTcl(top) <Key-Return> [namespace code do_login]
-
-	tkwait variable [namespace current]::OraTcl(button)
-	return $OraTcl(lhandle)
 }
 
 #
-# create logonBox using tile (ttk) widgets
+# create the dialog using tile (ttk) widgets
 #
 proc ::Oratcl::utils::ttk_display {} {
 
@@ -125,7 +154,7 @@ proc ::Oratcl::utils::ttk_display {} {
 
 	set OraTcl(win.pict_c) [
 		ttk::label $OraTcl(win).pict_c \
-			-image $OraTcl(image) \
+			-image $OraTcl(displayImage) \
 	]
 	set OraTcl(win.user_l) [ \
 		ttk::label $OraTcl(win).user_l \
@@ -231,6 +260,13 @@ proc ::Oratcl::utils::ttk_display {} {
 	grid $OraTcl(win.cnas_l) -row 3 -column 1 -sticky e -padx [list 20 0]
 	grid $OraTcl(win.cnas_e) -row 3 -column 2 -sticky w -padx 0
 
+	set OraTcl(win.async_c) [ \
+		ttk::checkbutton $OraTcl(win).async_c \
+			-text {Asynchronous connection} \
+			-variable [namespace current]::OraTcl(async) \
+	]
+	grid $OraTcl(win.async_c) -row 4 -column 2 -sticky w -pady 6
+
 	set OraTcl(btn.login) [ \
 		ttk::button $OraTcl(btn).login \
 			-text Login \
@@ -246,15 +282,12 @@ proc ::Oratcl::utils::ttk_display {} {
 	grid $OraTcl(btn.login) -row 0 -column 0
 	grid $OraTcl(btn.close) -row 0 -column 1
 
-	trace variable [namespace current]::OraTcl(user) w {::Oratcl::utils::limitEntry 30}
-	trace variable [namespace current]::OraTcl(pswd) w {::Oratcl::utils::limitEntry 30}
-
 	focus $OraTcl(win.user_e)
 }
 
 
 #
-# create logonBox using normal (tk) widgets
+# create the dialog using normal (tk) widgets
 #
 proc ::Oratcl::utils::tk_display {} {
 	variable OraTcl
@@ -286,7 +319,7 @@ proc ::Oratcl::utils::tk_display {} {
 
 	set OraTcl(win.pict_c) [
 		label $OraTcl(win).pict_c \
-			-image $OraTcl(image) \
+			-image $OraTcl(displayImage) \
 	]
 	set OraTcl(win.user_l) [ \
 		label $OraTcl(win).user_l \
@@ -393,6 +426,13 @@ proc ::Oratcl::utils::tk_display {} {
 	grid $OraTcl(win.cnas_f).r3 -row 3 -column 1 -sticky w
 	grid $OraTcl(win.cnas_f).r4 -row 4 -column 1 -sticky w
 
+	set OraTcl(win.async_c) [ \
+		checkbutton $OraTcl(win).async_c \
+			-text {Asynchronous connection} \
+			-variable [namespace current]::OraTcl(async) \
+	]
+	grid $OraTcl(win.async_c) -row 4 -column 2 -sticky w -padx 5 -pady 6
+
 
 	# create command buttons
 	set OraTcl(btn.login) [ \
@@ -412,9 +452,6 @@ proc ::Oratcl::utils::tk_display {} {
 	grid $OraTcl(btn.login) -row 0 -column 0 -padx 20 -pady 5 -sticky ew
 	grid $OraTcl(btn.close) -row 0 -column 1 -padx 20 -pady 5 -sticky ew
  
-	trace variable [namespace current]::OraTcl(user) w {::Oratcl::utils::limitEntry 30}
-	trace variable [namespace current]::OraTcl(pswd) w {::Oratcl::utils::limitEntry 30}
-
 	focus $OraTcl(win.user_e)
 }
 
@@ -447,21 +484,23 @@ proc ::Oratcl::utils::signon {} {
 				    $OraTcl(srvc)]
 	}
 
-	set logonCmd "oralogon $connect "
+	set logonCmd [list oralogon $connect]
 	switch -- $OraTcl(cnas) {
-		SYSDBA  {set logonCmd [append logonCmd {-sysdba}]}
-		SYSOPER  {set logonCmd [append logonCmd {-sysoper}]}
-		SYSASM  {set logonCmd [append logonCmd {-sysasm}]}
+		SYSDBA  {lappend logonCmd -sysdba}
+		SYSOPER  {lappend logonCmd -sysoper}
+		SYSASM  {lappend logonCmd -sysasm}
+	}
+	if {$OraTcl(async)} {
+		lappend logonCmd -async
 	}
 
-	set tcl_rc [catch {set lda [eval $logonCmd]} tcl_res ]
+	set tcl_rc [catch {set lda [{*}$logonCmd]} tcl_res]
 
 	if {$tcl_rc} {
 		set [namespace current]::OraTcl(error) "$tcl_res" 
 	} else {
 		set rval 1
 		set OraTcl(lhandle) $lda
-		destroy $OraTcl(top)
 	}
 	return $rval
 }
@@ -470,8 +509,8 @@ proc ::Oratcl::utils::signon {} {
 proc ::Oratcl::utils::do_login {} {
 	variable OraTcl
 	if {[::Oratcl::utils::signon]} {
-		destroy $OraTcl(top)
 		set OraTcl(button) 1
+		destroy $OraTcl(top)
 	}
 }
 
@@ -480,8 +519,16 @@ proc ::Oratcl::utils::do_close {} {
 
 	set OraTcl(lhandle) {} 
 	set OraTcl(error) {}
-	destroy $OraTcl(top)
 	set OraTcl(button) 0
+	destroy $OraTcl(top)
+}
+
+proc ::Oratcl::utils::on_destroy {window} {
+	variable OraTcl
+	if {$window eq $OraTcl(top) && ![info exists OraTcl(button)]} {
+		set OraTcl(lhandle) {}
+		set OraTcl(button) 0
+	}
 }
 
 proc ::Oratcl::utils::parseArgs args {
@@ -494,11 +541,16 @@ proc ::Oratcl::utils::parseArgs args {
 	set OraTcl(port) 1521
 	set OraTcl(srvc) service
 	set OraTcl(cnas) Normal
+	set OraTcl(async) 0
 	set OraTcl(usetile) false
 	set OraTcl(theme) default
 	set OraTcl(option,url) false
 	set OraTcl(option,tns) true
+	unset -nocomplain OraTcl(imageFile)
 
+	if {[llength [lindex $args 0]] % 2 != 0} {
+		return -code error {options must be supplied as option-value pairs}
+	}
 	foreach {opt arg} [lindex $args 0] {
 		switch -- $opt {
 			-tw -
@@ -507,13 +559,14 @@ proc ::Oratcl::utils::parseArgs args {
 				set OraTcl(theme) $arg
 			}
 			-type {
-				if {[string equal $arg url]} {
+				if {$arg eq "url"} {
 					set OraTcl(option,url) true
 					set OraTcl(option,tns) false
-				}
-				if {[string equal $arg tns]} {
+				} elseif {$arg eq "tns"} {
 					set OraTcl(option,url) false
 					set OraTcl(option,tns) true
+				} else {
+					return -code error {bad -type: must be tns or url}
 				}
 			}
 			-u -
@@ -535,9 +588,18 @@ proc ::Oratcl::utils::parseArgs args {
 			-port {
 				set OraTcl(port) $arg
 			}
+			-async {
+				if {![string is boolean -strict $arg]} {
+					return -code error {bad -async: must be a boolean}
+				}
+				set OraTcl(async) [expr {!!$arg}]
+			}
+			--image {
+				set OraTcl(imageFile) $arg
+			}
 			-ft -
 			-frametitle { }
-			default { puts "$arg unknown" }
+			default { return -code error "unknown logon dialog option \"$opt\"" }
 		}
 	}
 
@@ -729,55 +791,5 @@ proc ::Oratcl::utils::makeImage {} {
 	           45bd10756b9075b7046e1b896b74296c2210d5149955ea096e318206e594d \
 	           70399578d0568da20577199366c907dcb815010100003b
 
-        image create photo picture -data [binary format H* $img]
-	set OraTcl(image) picture
-}
-
-
-proc ::Oratcl::utils::prettyDesc {lh tb} {
-	puts {}
-	set l [oradesc $lh $tb]
-	set namelen 41
-	set nulllen 8
-	set typelen 28
-	set namesep [string repeat {_} $namelen]
-	set nullsep [string repeat {_} $nulllen]
-	set typesep [string repeat {_} $typelen]
-	puts {}
-	puts [format " %-${namelen}s %-${nulllen}s %-${typelen}s" Name Null? Type]
-	puts [format " %-${namelen}s %-${nulllen}s %-${typelen}s" $namesep $nullsep $typesep]
-	foreach e $l {
-		set colname [lindex $e 0]
-		set colnull {}
-		if {! [lindex $e 5]} {
-			set colnull {NOT NULL}
-		}
-		set coltype {}
-		set t [lindex $e 2]
-		switch -exact $t {
-			CHAR -
-			NCHAR -
-			VARCHAR2 -
-			NVARCHAR2 {
-				set coltype ${t}([lindex $e 1])
-			}
-			NUMBER {
-				set coltype $t
-				set pr [lindex $e 3]
-				if {$pr != 0} {
-					set sc [lindex $e 4]
-					if {$sc} {
-						set coltype ${t}(${pr},${sc})
-					} else {
-						set coltype ${t}(${pr})
-					}
-				}
-			}
-			default	{
-				set coltype $t
-			}
-		}
-	
-		puts [format " %-${namelen}s %-${nulllen}s %-${typelen}s" $colname $colnull $coltype]
-	}
+	set OraTcl(image) [image create photo ::Oratcl::utils::logo -data [binary format H* $img]]
 }

@@ -73,6 +73,13 @@ Oratcl
                package require Oratcl
                package require -exact Oratcl 5.1
 
+     Tcl namespace names are case-sensitive: ::Oratcl:: and ::oratcl::
+     are distinct. New utilities use ::Oratcl::. The lowercase ::oratcl::
+     is a legacy namespace; documented interfaces such as ::oratcl::codes,
+     ::oratcl::longread and ::oratcl::longwrite retain their names and remain
+     supported. Existing global commands such as oralogon also remain
+     supported. Other implementation variables and helpers are internal.
+
 
 </PRE>
 <H2>ORATCL COMMANDS</H2><PRE>
@@ -129,6 +136,75 @@ Oratcl
           to try the failover again; any other result means no
           retry.  The retry has not been verified against a RAC
           database.
+
+     <B>::Oratcl::logonDialog</B> ?<I>option value ...</I>?
+          Displays a modal Tk logon dialog. Returns the oralogon handle on
+          success, or an empty string on cancel or window close. Login errors
+          are displayed for retry. Options: -user (-u), -password (-p),
+          -service (-s), -host, -port, -async boolean, -type tns|url, -tilewidgets (-tw)
+          with a theme and --image with a file path. The image replaces the
+          default logo and is scaled down proportionally to fit 90 by 87
+          pixels; smaller images are not enlarged. The installed Tk must
+          support the format (for example PNG); JPEG requires a suitable
+          installed image handler. Unreadable or unsupported images raise
+          Tcl errors. Previously --image was rejected.
+          The asynchronous connection toggle defaults to off; -async sets its
+          initial state and was previously rejected. When enabled, the dialog
+          passes -async to oralogon. Some operations return
+          OCI_STILL_EXECUTING (-3123) and must be retried; others can still
+          block. See ASYNCHRONOUS TRANSACTION PROCESSING. Invalid options,
+          incomplete pairs and concurrent
+          dialogs are errors.
+          Tk loads only when invoked; missing Tk or display raises a Tcl error.
+          The separate Oratcl::utils package is removed; replace
+          package require Oratcl::utils with package require Oratcl.
+          The legacy ::Oratcl::utils::logonBox is removed; replace calls with
+          ::Oratcl::logonDialog. The new dialog rejects invalid options,
+          handles window closure, does not truncate edited usernames or
+          passwords to 30 characters, clears its password variable on exit
+          and does not attempt optional topmost.
+          The internal limitEntry helper is removed and the logo image now
+          has a namespaced name.
+
+     <B>::Oratcl::tableWizard</B> <I>logon-handle table ?owner?</I>
+          Open a nonmodal Tk table browser and return its window path. Table
+          and optional owner are exact Oracle dictionary names (normally
+          uppercase); owner defaults to the current schema. Tk loads on
+          invocation. Requires an accessible table on Oracle 12c or newer;
+          views and synonyms are not supported. Pages contain 30 rows and
+          can shift as other sessions modify the table. Click a supported
+          column heading to sort ascending or descending on the server.
+          The wizard skips names already used by Tk windows or Tcl commands;
+          use the returned window path instead of assuming its name.
+
+          Editing requires an enabled, validated, nondeferrable primary key
+          with supported columns; otherwise the table is read-only. CHAR,
+          VARCHAR2, NCHAR, NVARCHAR2, NUMBER, FLOAT, DATE and TIMESTAMP
+          without time zone are editable. Virtual and identity columns are
+          read-only; unsupported types are not fetched. Insert fields can
+          be omitted for defaults or set to NULL. Oracle treats empty strings
+          as NULL. Input and original values used in conditions cannot
+          contain NUL or exceed 3999 UTF-8 bytes.
+
+          Dates now use the session's NLS_DATE_FORMAT and timestamps use
+          NLS_TIMESTAMP_FORMAT for display and input; earlier 5.1 development
+          builds used fixed formats with an era. Editing can lose components
+          omitted by those formats, including time, fractional seconds,
+          century or era. Set formats containing all needed components before
+          editing. Unchanged values and row-matching snapshots retain full
+          precision. Numbers use the session numeric characters. Refresh after
+          changing the date or timestamp format, date language, territory,
+          calendar or numeric characters; the wizard does not change NLS.
+          Identifiers are quoted and values bound. Updates check the original
+          key and edited values; deletes check the key and all supported
+          original values. Changes to unsupported columns or changes later
+          reversed are not detected.
+
+          Commit and Rollback confirm and affect all pending work on the
+          shared connection. Autocommit can commit edits immediately; it is
+          not changed or inspected. Closing does not commit, roll back or
+          close the connection. The wizard closes its own statements. Calls,
+          including async retries, run synchronously and may block the GUI.
 
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
           On an async connection it may wait synchronously and cannot run
@@ -918,7 +994,7 @@ Oratcl
           <I>statement</I>-<I>handle</I>  specified  is  not open.  The <B>oracols</B>
           command raises a Tcl error if the <I>option</I> is not valid.
 
-     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I>
+     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I> ?<B>--format table</B>?
           On an async connection this command waits synchronously and can block.
           Describes the columns of <I>table</I>-<I>name</I>.   Returns  a  list
           containing  lists  in the format {name size type preci-
@@ -933,6 +1009,15 @@ Oratcl
           are BOOLEAN, VECTOR (its precision is the number of
           dimensions, or 0 for a flexible vector) and JSON.  They
           are fetched as text.
+          <B>--format table</B> (or <B>-format table</B>) returns a tabular
+          description instead of the list, without printing it. Unsupported
+          formats are errors. Earlier 5.1 development builds used
+          <B>-format sqlplus</B>; replace it with <B>--format table</B>.
+          The former <B>Oratcl::utils::prettyDesc</B> printed the
+          description and is removed; use
+          <B>puts [oradesc $handle $table --format table]</B> instead.
+          The returned format omits the old leading blank lines and trailing
+          padding. The wrong-argument message now includes the option.
 
 
      <B>oracommit</B> <I>logon</I>-<I>handle</I>

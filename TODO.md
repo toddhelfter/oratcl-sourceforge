@@ -36,7 +36,7 @@ continuing to add parallel LOB commands.
   `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
 
 **Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`).
-The unrelated `Oratcl::utils` hardening was split out as Story 29.
+The unrelated `Oratcl::utils` hardening was split out as Story 29 and completed; see the CHANGELOG.
 
 ## Story 13: Decide the fate of legacy Unix platform support (HP-UX, Solaris/SPARC, AIX)
 
@@ -178,7 +178,6 @@ more work is identified or deferred. Follow the
 [Release checklist](#release-checklist). It carries:
 
 - **Story 8** (seamless/inline LOB handling and native LOB writes), deferred from 5.0.2 on 2026-12-01
-- **Story 29** (`Oratcl::utils` hardening), split out of Story 8 on 2026-12-01
 - **Story 34** (Oracle object and collection type support, including the OCI type interface)
 - **Story 35** (OCI locale and character-set utilities)
 - **Story 36** (Oracle XMLType and OCI XML DB handling)
@@ -239,18 +238,6 @@ feature, and none of this can be verified without a RAC database.
   which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
   `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
   `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
-
-## Story 29: `Oratcl::utils` hardening (5.1)
-
-Split out of Story 8, where it did not belong. Optional: nothing has gone wrong with the packaging since 5.0.1.
-
-- [ ] Possible hardening for `Oratcl::utils` (`library/oratcl_utils.tcl`, the Tk helpers `logonBox`, `prettyDesc` and
-  `getLogo`), which has been shipped as a separate file next to `pkgIndex.tcl`; `make package` (5.0.1) now makes sure
-  the release zips include it, so this is optional. Either **embed the Tcl source in the C library** (a C string
-  `Tcl_Eval`ed once at the end of `Oratcl_Init`, as `oralob` and `oralong` already do; the file can then never be left
-  out, but error tracebacks lose file and line numbers and the frozen copy must be kept in sync), or **rewrite it in C**
-  with Tk's stubs (`Tk_InitStubs` called only when a GUI command runs and its failure turned into a normal Tcl error,
-  so a missing Tk does not break `package require Oratcl`). Embedding is far smaller; the rewrite is the most work
 
 ## Story 31: Continuous integration on GitHub Actions (not tied to a release)
 
@@ -333,6 +320,11 @@ See Oracle's [OCI locale functions](https://docs.oracle.com/en/database/oracle/o
 - [ ] Review whether existing `orainfo nlsgetinfo` exposes the needed text and numeric locale
   information and whether a session-handle variant adds value. Specify environment versus
   session semantics, initialization timing and compatibility without changing existing results.
+- [ ] Design `oraconfig` support for `NLS_DATE_FORMAT`, including reading the actual session
+  setting, changing it explicitly, and the effects on all statements sharing the connection.
+- [ ] Investigate date-to-string and string-to-date conversions with `NLS_TERRITORY`,
+  `NLS_DATE_LANGUAGE`, client settings and explicit SQL format models. Cover round trips,
+  session changes, errors, and compatibility without silently changing existing behavior.
 - [ ] Implement the agreed utilities with explicit error handling and client compatibility;
   test valid and invalid conversions, unset and configured environment variables, actual OCI
   environment values, relevant Unicode cases and unchanged `orainfo nlsgetinfo` behavior.
@@ -495,7 +487,7 @@ change which file SourceForge serves as "Download Latest Version".
 
 1. **Version.** The version string lives in more places than `configure.in`; the 5.0.1 and 5.0.2 bumps
    (`9eebad1`, `c6ba89a`) touched `configure.in` (then regenerate `configure`), `COPYRIGHT`, `README.md`,
-   `doc/oratcl.n`, `doc/oratcl.html`, `doc/guide2pdf.py`, `library/oratcl_utils.tcl` (`package provide`),
+   `doc/oratcl.n`, `doc/oratcl.html`, `doc/guide2pdf.py`,
    `tests/defs.tcl`, `tests/fullrun.test`, `tests/orainfo.test`, `tests/oraclient.test` and `tests/slaveinterps.test`;
    `grep -rn 'OLD_VERSION'` before committing. Add the `CHANGELOG.md` entry, the Users Guide version list and its
    "Upgrading to ..." section (CLAUDE.md), and bump the copyright end-year in `license.terms` and `LICENSE` to the

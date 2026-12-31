@@ -43,11 +43,18 @@ oraclose $stm
 oralogoff $lda
 ```
 
+Tcl namespace names are case-sensitive. `::Oratcl::` is used for new utilities;
+`::oratcl::` is a distinct legacy namespace. Documented lowercase interfaces such as
+`::oratcl::codes`, `::oratcl::longread` and `::oratcl::longwrite` retain their names and
+remain supported. Existing global commands such as `oralogon` also remain supported.
+
 ### Command reference (core)
 
 | Command | Purpose |
 |---|---|
 | `oralogon` | Connect to an Oracle server |
+| `::Oratcl::logonDialog` | Open a Tk dialog to connect (Tk loaded on demand) |
+| `::Oratcl::tableWizard` | Browse and edit a table using an existing connection (Tk loaded on demand) |
 | `oralogoff` | Disconnect |
 | `oraping` | Check whether a connection is live |
 | `oraopen` / `oraclose` | Open/close a statement handle |

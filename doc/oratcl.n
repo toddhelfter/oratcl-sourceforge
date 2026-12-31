@@ -24,6 +24,14 @@ the tcl \fBpackage\fR command.
 package require Oratcl
 package require -exact Oratcl 5.1
 .sp
+Tcl namespace names are case-sensitive: \fB::Oratcl::\fR and
+\fB::oratcl::\fR are distinct. New utilities use \fB::Oratcl::\fR.
+The lowercase \fB::oratcl::\fR is a legacy namespace; documented interfaces
+such as \fB::oratcl::codes\fR, \fB::oratcl::longread\fR and
+\fB::oratcl::longwrite\fR retain their names and remain supported.
+Existing global commands such as \fBoralogon\fR also remain supported.
+Other implementation variables and helpers are internal.
+.sp
 .SH "ORATCL COMMANDS"
 .TP
 .B oralogon \fIconnect-str ?-async? ?-failovercallback <procname>?\fR
@@ -76,6 +84,74 @@ OCI_FO_END, OCI_FO_ABORT, OCI_FO_REAUTH, OCI_FO_ERROR) and the types
 OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to
 try the failover again; any other result means no retry.  The retry has not
 been verified against a RAC database.
+.TP
+.B ::Oratcl::logonDialog \fI?option value ...?\fR
+.br
+Display a modal Tk logon dialog and return the \fBoralogon\fR handle, or an
+empty string on cancellation or window close. Login errors are displayed for
+retry. Options are \fB\-user\fR (\fB\-u\fR), \fB\-password\fR (\fB\-p\fR),
+\fB\-service\fR (\fB\-s\fR), \fB\-host\fR, \fB\-port\fR,
+\fB\-async\fR followed by a boolean,
+\fB\-type tns|url\fR, \fB\-tilewidgets\fR (\fB\-tw\fR) followed by a theme,
+and \fB\-\-image\fR followed by an image file path. The image replaces the
+default logo and is scaled down proportionally to fit 90 by 87 pixels; smaller
+images are not enlarged. Tk must support the image format (for example PNG);
+JPEG requires a suitable installed image handler. An unreadable or unsupported
+image raises a Tcl error. Previously \fB\-\-image\fR was rejected.
+The asynchronous connection toggle defaults to off; \fB\-async\fR sets its
+initial state and was previously rejected. When enabled, the dialog passes
+\fB\-async\fR to \fBoralogon\fR. Some operations then return
+OCI_STILL_EXECUTING (-3123) and must be retried; others can still block. See
+ASYNCHRONOUS TRANSACTION PROCESSING.
+Invalid options, incomplete pairs and a second concurrent dialog are errors.
+Tk is loaded when the dialog
+is invoked, not by \fBpackage require Oratcl\fR; unavailable Tk or display
+raises a Tcl error. The separate \fBOratcl::utils\fR package is removed;
+replace \fBpackage require Oratcl::utils\fR with \fBpackage require Oratcl\fR.
+The legacy \fB::Oratcl::utils::logonBox\fR is removed;
+replace calls to it with \fB::Oratcl::logonDialog\fR. The new dialog rejects
+invalid options, handles window closure, does not truncate edited usernames
+or passwords to 30 characters, clears its password variable on exit, and
+does not attempt the optional
+\fBtopmost\fR command. The internal \fBlimitEntry\fR helper is removed and
+the logo image now has a namespaced name.
+.TP
+.B ::Oratcl::tableWizard \fIlogon\-handle table ?owner?\fR
+.br
+Open a nonmodal Tk table browser and return its window path. Table and optional
+owner are exact Oracle dictionary names (normally uppercase); owner defaults to the
+current schema. Tk loads on invocation. Requires an accessible table on Oracle
+12c or newer; views and synonyms are not supported. Pages contain 30 rows and may
+shift as other sessions modify the table. Click a supported column heading to sort
+ascending or descending on the server.
+The wizard skips names already used by Tk windows or Tcl commands; use the returned
+window path instead of assuming its name.
+.sp
+An enabled, validated, nondeferrable primary key with supported columns is required
+for editing; otherwise the table is read-only. CHAR, VARCHAR2, NCHAR, NVARCHAR2,
+NUMBER, FLOAT, DATE and TIMESTAMP without time zone are editable. Virtual and
+identity columns are read-only; unsupported types are not fetched. Insert fields
+can be omitted for defaults or set to NULL. Oracle treats empty strings as NULL.
+Input and original values used in conditions may not contain NUL or exceed 3999
+UTF-8 bytes.
+.sp
+Dates now use the session's NLS_DATE_FORMAT and timestamps NLS_TIMESTAMP_FORMAT
+for display and input; earlier 5.1 development builds used fixed formats with an
+era. Editing can lose components omitted by the session format, including time,
+fractional seconds, century or era. Set formats containing all needed components
+before editing. Unchanged values and original row-matching snapshots retain full
+precision. Numbers use the session numeric characters. Refresh after changing the
+date or timestamp format, date language, territory, calendar or numeric characters.
+The wizard does not change NLS settings. Identifiers are quoted and values bound.
+Updates check the original key and edited values; deletes check the key and all
+supported original values. Changes to unsupported columns or changes later
+reversed are not detected.
+.sp
+Commit and Rollback confirm and affect all pending work on the shared connection.
+Autocommit can commit edits immediately; it is not changed or inspected. Closing
+the window does not commit, roll back or close the connection. The wizard closes
+its own statements. Calls, including async retries, run synchronously and may
+block the GUI.
 .TP
 .B oralogoff \fIlogon\-handle\fR
 .br
@@ -888,7 +964,7 @@ not valid.
 .RE
 .sp
 .TP 
-.B oradesc \fIlogon\-handle table\-name\fR
+.B oradesc \fIlogon\-handle table\-name \fR?\fB\-\-format table\fR?
 .br
 Describes the columns of \fItable\-name\fR.  Returns a list containing lists
 in the format {name size type precision scale nullok} for each column of
@@ -899,6 +975,14 @@ describing a public synonym when the names are the same.  The type of a
 column is a name such as NUMBER, VARCHAR2 or TIMESTAMP; the Oracle 23ai and 26ai
 types are BOOLEAN, VECTOR (its precision is the number of dimensions, or 0 for a
 flexible vector) and JSON.  They are fetched as text.
+With \fB\-\-format table\fR (or \fB\-format table\fR), returns a tabular
+description instead of the list; it does not print the result. Unsupported
+formats are errors. Earlier 5.1 development builds used \fB\-format sqlplus\fR;
+replace it with \fB\-\-format table\fR.
+The former \fBOratcl::utils::prettyDesc\fR printed the description and is removed;
+use \fBputs [oradesc $handle $table \-\-format table]\fR instead. The returned
+format omits the old leading blank lines and trailing padding.
+The wrong-argument message now includes the option.
 On an async connection this command waits synchronously and can block.
 .sp
 .TP 

@@ -1,0 +1,790 @@
+# tablewizard.test -- embedded table wizard and opt-in Oracle/Tk integration.
+
+package require tcltest 2
+package require Oratcl 5.1
+
+namespace eval ::tcl::test::tablewizard {
+    namespace import ::tcltest::*
+    namespace import ::Oratcl::tableWizardImpl::*
+
+    test tablewizard-1.0 {the wizard is embedded without loading Tk} {
+        set child [interp create]
+        try {
+            $child eval {
+                package require Oratcl 5.1
+                list [info commands ::Oratcl::tableWizard] [package provide Tk]
+            }
+        } finally {
+            interp delete $child
+        }
+    } {::Oratcl::tableWizard {}}
+
+    test tablewizard-1.1 {Tk errors are reported when the wizard is invoked} {
+        set child [interp create]
+        try {
+            $child eval {
+                package require Oratcl 5.1
+                rename package originalPackage
+                proc package {args} {
+                    if {$args eq {require Tk}} {error {Tk unavailable for test}}
+                    tailcall originalPackage {*}$args
+                }
+                list [catch {::Oratcl::tableWizard connection TABLE} message] $message
+            }
+        } finally {
+            interp delete $child
+        }
+    } {1 {Tk unavailable for test}}
+
+    test tablewizard-1.2 {embedded procedures match the maintained Tcl source} {
+        set child [interp create]
+        try {
+            $child eval [list source [file join [file dirname [info script]] .. library table_wizard.tcl]]
+            set embedded [lsort [info procs ::Oratcl::tableWizardImpl::*]]
+            set source [$child eval {lsort [info procs ::Oratcl::tableWizardImpl::*]}]
+            set same [expr {$embedded eq $source}]
+            foreach name [linsert $embedded 0 ::Oratcl::tableWizard] {
+                if {[info args $name] ne [$child eval [list info args $name]] ||
+                    [info body $name] ne [$child eval [list info body $name]]} {
+                    set same 0
+                }
+            }
+            set same
+        } finally {
+            interp delete $child
+        }
+    } 1
+
+    test tablewizard-1.3 {identifiers are quoted without interpreting their content} {
+        list [::Oratcl::tableWizardImpl::identifier {A"B}] \
+            [catch {::Oratcl::tableWizardImpl::identifier "bad\x00name"}]
+    } {{"A""B"} 1}
+
+    set live [expr {[info exists ::env(ORATCL_TEST_TK_LIVE)] &&
+                    $::env(ORATCL_TEST_TK_LIVE) eq "1"}]
+    set gui [expr {[info exists ::env(ORATCL_TEST_TK)] && $::env(ORATCL_TEST_TK) eq "1"}]
+    if {$live && !$gui} {
+        error {ORATCL_TEST_TK_LIVE requires ORATCL_TEST_TK=1}
+    }
+    if {$gui} {
+        set hadTk [expr {[package provide Tk] ne {}}]
+        package require Tk
+        if {!$hadTk} {wm withdraw .}
+    }
+    testConstraint tablewizard_live $live
+    testConstraint tablewizard_gui $gui
+
+    test tablewizard-1.4 {GUI is mapped and interactive without a live database} {
+        -constraints tablewizard_gui
+        -setup {
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {., GREGORIAN}}
+            proc ::Oratcl::tableWizardImpl::selectRows args {return {}}
+        }
+        -body {
+            set window [::Oratcl::tableWizard connection T]
+            set visible [winfo viewable $window]
+            after 100 [list set ::tcl::test::tablewizard::eventProcessed 1]
+            vwait ::tcl::test::tablewizard::eventProcessed
+            $window.actions.close invoke
+            list $visible $eventProcessed [winfo exists $window]
+        }
+        -cleanup {
+            if {[info exists window] && [winfo exists $window]} {destroy $window}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                rename ::Oratcl::tableWizardImpl::$name {}
+                rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+            }
+            unset -nocomplain eventProcessed
+        }
+        -result {1 1 0}
+    }
+
+    test tablewizard-1.5 {the wizard skips application windows and commands} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set first .oratclTableWizard$id
+            set second .oratclTableWizard[expr {$id + 1}]
+            set command .oratclTableWizard[expr {$id + 2}]
+            set expected .oratclTableWizard[expr {$id + 3}]
+            set madeWindows {}
+            set madeCommand 0
+            foreach name [list $first $second $command $expected] {
+                if {[winfo exists $name] || [llength [info commands ::$name]]} {
+                    error "test name $name already exists"
+                }
+            }
+            toplevel $first
+            lappend madeWindows $first
+            wm title $first {Application window}
+            toplevel $second
+            lappend madeWindows $second
+            proc ::$command {} {return application-command}
+            set madeCommand 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            proc ::Oratcl::tableWizardImpl::selectRows args {return {}}
+        }
+        -body {
+            set opened [::Oratcl::tableWizard connection T]
+            set result [list [expr {$opened eq $expected}] [winfo viewable $opened] \
+                [winfo exists $first] [wm title $first] [winfo exists $second] [::$command]]
+            destroy $opened
+            lappend result [array names ::Oratcl::tableWizardImpl::state "[expr {$id + 3}],*"]
+        }
+        -cleanup {
+            if {[info exists opened] && [winfo exists $opened]} {destroy $opened}
+            foreach name $madeWindows {
+                if {[winfo exists $name]} {destroy $name}
+            }
+            if {$madeCommand} {rename ::$command {}}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 1 1 {Application window} 1 application-command {}}
+    }
+
+    test tablewizard-1.6 {a failed opening cleans up its own window and state} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            proc ::Oratcl::tableWizardImpl::metadata args {return {}}
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            list $failed [string match {key "owner" not known in dictionary} $message] \
+                [winfo exists $window] [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 1 0 {}}
+    }
+
+    test tablewizard-1.7 {a window appearing during failed creation is not destroyed} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            proc ::Oratcl::tableWizardImpl::metadata args {return {}}
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            rename ::toplevel ::tcl::test::tablewizard::savedToplevel
+            proc ::toplevel {path} {
+                ::tcl::test::tablewizard::savedToplevel $path
+                wm title $path {Application window}
+                error {injected creation failure}
+            }
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            set exists [winfo exists $window]
+            set title {}
+            if {$exists} {set title [wm title $window]}
+            list $failed $message $exists $title \
+                [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {[llength [info commands ::tcl::test::tablewizard::savedToplevel]]} {
+                rename ::toplevel {}
+                rename ::tcl::test::tablewizard::savedToplevel ::toplevel
+            }
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 {injected creation failure} 1 {Application window} {}}
+    }
+
+    test tablewizard-1.8 {a replacement window survives closure during opening} {
+        -constraints tablewizard_gui
+        -setup {
+            set id [expr {$::Oratcl::tableWizardImpl::serial + 1}]
+            set window .oratclTableWizard$id
+            set pathAvailable 0
+            if {[winfo exists $window] || [llength [info commands ::$window]]} {
+                error "test name $window already exists"
+            }
+            set pathAvailable 1
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            proc ::tcl::test::tablewizard::replaceWindow {path} {
+                destroy $path
+                toplevel $path
+                wm title $path {Replacement window}
+            }
+            proc ::Oratcl::tableWizardImpl::selectRows args {
+                set path .oratclTableWizard$::Oratcl::tableWizardImpl::serial
+                set ::tcl::test::tablewizard::replacementTimer \
+                    [after idle [list ::tcl::test::tablewizard::replaceWindow $path]]
+                return {}
+            }
+        }
+        -body {
+            set failed [catch {::Oratcl::tableWizard connection T} message]
+            set exists [winfo exists $window]
+            set title {}
+            if {$exists} {set title [wm title $window]}
+            list $failed $message $exists $title \
+                [array names ::Oratcl::tableWizardImpl::state "$id,*"]
+        }
+        -cleanup {
+            if {[info exists replacementTimer]} {
+                after cancel $replacementTimer
+                unset replacementTimer
+            }
+            if {$pathAvailable && [winfo exists $window]} {destroy $window}
+            if {[llength [info commands ::tcl::test::tablewizard::replaceWindow]]} {
+                rename ::tcl::test::tablewizard::replaceWindow {}
+            }
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                if {[llength [info commands ::Oratcl::tableWizardImpl::$saved]]} {
+                    rename ::Oratcl::tableWizardImpl::$name {}
+                    rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+                }
+            }
+        }
+        -result {1 {the table wizard was closed while opening} 1 {Replacement window} {}}
+    }
+
+    proc startTable {} {
+        variable logon
+        variable table
+        variable created
+        foreach name {ORA_TEST_USER ORA_TEST_PW ORA_TEST_SERVER} {
+            if {![info exists ::env($name)]} {error "$name must be set for a live test"}
+        }
+        set created 0
+        set logon [oralogon "$::env(ORA_TEST_USER)/$::env(ORA_TEST_PW)@$::env(ORA_TEST_SERVER)"]
+        set table [format "OTW%X%X" [pid] [expr {[clock clicks] & 0xFFFFFFFFFFFF}]]
+        set existing [::Oratcl::tableWizardImpl::run $logon {
+            select table_name from user_tables where table_name = substr(:name, 2)
+        } [list name $table] 1]
+        if {[llength $existing]} {error {test table name collision}}
+        ::Oratcl::tableWizardImpl::run $logon \
+            "create table $table (ID number primary key, NAME varchar2(100) default 'preset', D date, TS timestamp)" {}
+        set created 1
+    }
+
+    proc stopTable {} {
+        variable logon
+        variable table
+        variable created
+        try {
+            if {$created} {
+                ::Oratcl::tableWizardImpl::run $logon "drop table $table purge" {}
+            }
+        } finally {
+            oralogoff $logon
+        }
+    }
+
+    proc fullDateFormats {} {
+        variable logon
+        ::Oratcl::tableWizardImpl::run $logon {
+            alter session set nls_date_format = 'YYYY-MM-DD HH24:MI:SS AD'
+        } {}
+        ::Oratcl::tableWizardImpl::run $logon {
+            alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI:SS.FF9 AD'
+        } {}
+    }
+
+    test tablewizard-2.0 {CRUD, cursor-like strings, date round trips and stale writes} {
+        -constraints tablewizard_live
+        -setup {startTable; fullDateFormats}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 42 1 oratcl0.0 2 {0044-03-15 12:34:56 BC} \
+                    3 {2026-03-15 12:34:56.123456000 AD}]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 changed]
+            set stale [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 stale]} message]
+            set current [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta delete $current {}
+            list [dict get $meta keys] [lrange $row 1 4] $stale \
+                [string match {expected one affected row*} $message] \
+                [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]
+        }
+        -cleanup {stopTable}
+        -result {0 {42 oratcl0.0 {0044-03-15 12:34:56 BC} {2026-03-15 12:34:56.123456000 AD}} 1 1 {}}
+    }
+
+    test tablewizard-2.1 {GUI uses a caller-owned connection and destroys its state on close} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set window [::Oratcl::tableWizard $logon $table]
+            set displayed [winfo exists $window]
+            $window.actions.close invoke
+            set afterClose [winfo exists $window]
+            set stillOpen [::Oratcl::tableWizardImpl::sessionLocale $logon]
+            list $displayed $afterClose [expr {$stillOpen ne {}}]
+        }
+        -cleanup {stopTable}
+        -result {1 0 1}
+    }
+
+    test tablewizard-2.2 {inserts distinguish omitted defaults from SQL NULL} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 1]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 2 1 {}]
+            set values {}
+            foreach row [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] {
+                lappend values [lrange $row 1 2]
+            }
+            lsort -index 0 $values
+        }
+        -cleanup {stopTable}
+        -result {{1 preset} {2 {}}}
+    }
+
+    test tablewizard-2.3 {tables without primary keys cannot be edited or deleted} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table drop primary key" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set window [::Oratcl::tableWizard $logon $table]
+            set disabled [$window.actions.insert instate disabled]
+            set failed [catch {::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 1]} msg]
+            destroy $window
+            list [dict get $meta keys] $disabled $failed $msg
+        }
+        -cleanup {stopTable}
+        -result {{} 1 1 {the table has no usable primary key and is read-only}}
+    }
+
+    test tablewizard-2.4 {GUI edits and transaction controls affect the caller's connection} {
+        -constraints tablewizard_live
+        -setup {
+            startTable
+            rename ::tk_messageBox ::tcl::test::tablewizard::savedMessageBox
+            proc ::tk_messageBox args {return yes}
+        }
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 1]
+            set window [::Oratcl::tableWizard $logon $table]
+            set id [string range $window [string length .oratclTableWizard] end]
+            $window.table.rows selection set r0
+            $window.actions.update invoke
+            set ::Oratcl::tableWizardImpl::form($id,1,mode) value
+            set ::Oratcl::tableWizardImpl::form($id,1,value) edited
+            $window.editor.buttons.save invoke
+            set edited [lindex [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0] 2]
+            $window.actions.rollback invoke
+            set afterRollback [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 2]
+            $window.actions.commit invoke
+            oraroll $logon
+            set committed [lindex [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0] 1]
+            destroy $window
+            list $edited $afterRollback $committed
+        }
+        -cleanup {
+            rename ::tk_messageBox {}
+            rename ::tcl::test::tablewizard::savedMessageBox ::tk_messageBox
+            stopTable
+        }
+        -result {edited {} 2}
+    }
+
+    test tablewizard-2.5 {numeric locale changes require a refresh before mutation} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set window [::Oratcl::tableWizard $logon $table]
+            set id [string range $window [string length .oratclTableWizard] end]
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_numeric_characters = ',.'} {}
+            set changed [expr {$::Oratcl::tableWizardImpl::state($id,locale) ne \
+                [::Oratcl::tableWizardImpl::sessionLocale $logon]}]
+            if {$changed} {
+                set blocked [catch {::Oratcl::tableWizardImpl::checkLocale $id}]
+            } else {
+                set blocked 1
+            }
+            ::Oratcl::tableWizardImpl::refresh $id
+            set allowed [catch {::Oratcl::tableWizardImpl::checkLocale $id}]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 {1234,56}]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 test]
+            destroy $window
+            list $blocked $allowed [lindex $row 1]
+        }
+        -cleanup {stopTable}
+        -result {1 0 1234,56}
+    }
+
+    test tablewizard-2.6 {calendar changes are detected and dates round trip in the session calendar} {
+        -constraints tablewizard_live
+        -setup {startTable; fullDateFormats}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set window [::Oratcl::tableWizard $logon $table]
+            set id [string range $window [string length .oratclTableWizard] end]
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_calendar = 'THAI BUDDHA'} {}
+            ::Oratcl::tableWizardImpl::run $logon \
+                {alter session set nls_date_format = 'YYYY-MM-DD HH24:MI:SS AD'} {}
+            set changed [expr {$::Oratcl::tableWizardImpl::state($id,locale) ne \
+                [::Oratcl::tableWizardImpl::sessionLocale $logon]}]
+            set blocked [expr {!$changed || [catch {::Oratcl::tableWizardImpl::checkLocale $id}]}]
+            ::Oratcl::tableWizardImpl::refresh $id
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 1 2 {2569-03-15 12:34:56 AD} \
+                    3 {2569-03-15 12:34:56.123456000 AD}]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}
+            destroy $window
+            list $blocked [lrange $row 3 4]
+        }
+        -cleanup {stopTable}
+        -result {1 {{2569-03-15 12:34:56 AD} {2569-03-15 12:34:56.123456000 AD}}}
+    }
+
+    test tablewizard-2.7 {invalid values fail without leaking statement handles} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set before [orastmlist $logon]
+            set nul [catch {::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 1 1 "bad\x00value"]}]
+            set long [catch {::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 1 1 [string repeat x 4000]]}]
+            list $nul $long [expr {$before eq [orastmlist $logon]}] \
+                [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]
+        }
+        -cleanup {stopTable}
+        -result {1 1 1 {}}
+    }
+
+    test tablewizard-2.8 {asynchronous connections retry operations and preserve transactions} {
+        -constraints tablewizard_live
+        -setup {
+            startTable
+            set async [oralogon "$::env(ORA_TEST_USER)/$::env(ORA_TEST_PW)@$::env(ORA_TEST_SERVER)" -async]
+        }
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $async {} $table]
+            ::Oratcl::tableWizardImpl::mutate $async $meta insert {} [dict create 0 9]
+            set before [llength [::Oratcl::tableWizardImpl::selectRows $async $meta 0]]
+            ::Oratcl::tableWizardImpl::check [::Oratcl::tableWizardImpl::waitCall oraroll $async] oraroll
+            list $before [::Oratcl::tableWizardImpl::selectRows $async $meta 0]
+        }
+        -cleanup {
+            oralogoff $async
+            stopTable
+        }
+        -result {1 {}}
+    }
+
+    test tablewizard-2.9 {unsupported columns are not fetched or editable} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table add (DOC clob)" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 1]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            set rejected [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 4 no]}]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}
+            list [dict get [lindex [dict get $meta columns] 4] kind] [lindex $row 5] $rejected
+        }
+        -cleanup {stopTable}
+        -result {unsupported <unsupported> 1}
+    }
+
+    test tablewizard-2.10 {pages are bounded and preserve high-precision numeric keys} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            for {set i 1} {$i <= 31} {incr i} {
+                ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 $i]
+            }
+            set big 99999999999999999999999999999999999999
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 $big]
+            set page0 [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]
+            set page1 [::Oratcl::tableWizardImpl::selectRows $logon $meta 1]
+            set found {}
+            foreach row [concat $page0 $page1] {
+                if {[lindex $row 1] eq $big} {set found $row}
+            }
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $found [dict create 1 precise]
+            list [llength $page0] [llength $page1] [lindex $found 1]
+        }
+        -cleanup {stopTable}
+        -result {31 2 99999999999999999999999999999999999999}
+    }
+
+    test tablewizard-2.11 {column headings sort the server-side result in both directions} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 1 1 Zebra]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} [dict create 0 2 1 Apple]
+            set window [::Oratcl::tableWizard $logon $table]
+            set tree $window.table.rows
+            uplevel #0 [$tree heading c1 -command]
+            set ascending [lindex [$tree item r0 -values] 1]
+            uplevel #0 [$tree heading c1 -command]
+            set descending [lindex [$tree item r0 -values] 1]
+            destroy $window
+            list $ascending $descending
+        }
+        -cleanup {stopTable}
+        -result {Apple Zebra}
+    }
+
+    test tablewizard-2.12 {live wizard displays rows from an explicitly indexed table} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            set indexName I$table
+            set existing [::Oratcl::tableWizardImpl::run $logon {
+                select object_name from user_objects where object_name = substr(:name, 2)
+            } [list name $indexName] 1]
+            if {[llength $existing]} {error {test index name collision}}
+            ::Oratcl::tableWizardImpl::run $logon \
+                "create index $indexName on $table (NAME)" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            foreach {id name} {1 Alpha 2 Beta 3 Gamma} {
+                ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                    [dict create 0 $id 1 $name]
+            }
+            set indexes [::Oratcl::tableWizardImpl::run $logon {
+                select index_name from user_indexes
+                where table_name = substr(:tab, 2) and index_name = substr(:idx, 2)
+            } [list tab $table idx $indexName] 1]
+            set window [::Oratcl::tableWizard $logon $table]
+            set visible [winfo viewable $window]
+            set displayed [llength [$window.table.rows children {}]]
+            set closeTimer [after 700 [list destroy $window]]
+            try {
+                tkwait window $window
+            } finally {
+                after cancel $closeTimer
+            }
+            list [llength $indexes] $visible $displayed
+        }
+        -cleanup {
+            if {[info exists window] && [winfo exists $window]} {destroy $window}
+            stopTable
+        }
+        -result {1 1 3}
+    }
+
+    test tablewizard-2.13 {session formats display and edit dates while unchanged precision is preserved} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, to_date('2026-03-15 12:34:56', 'YYYY-MM-DD HH24:MI:SS'),
+                        timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set window [::Oratcl::tableWizard $logon $table]
+            set displayed [$window.table.rows item r0 -values]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 unchanged_date]
+            set query "select to_char(D, 'YYYY-MM-DD HH24:MI:SS'),
+                to_char(TS, 'YYYY-MM-DD HH24:MI:SS.FF6') from $table"
+            set preserved [lindex [::Oratcl::tableWizardImpl::run $logon $query {} 1] 0]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 2 16-MAR-26 3 {2026-03-16 10:11}]
+            set edited [lindex [::Oratcl::tableWizardImpl::run $logon $query {} 1] 0]
+            destroy $window
+            list [llength $displayed] [lrange $displayed 2 3] $preserved $edited
+        }
+        -cleanup {stopTable}
+        -result {4 {15-MAR-26 {2026-03-15 12:34}} {{2026-03-15 12:34:56} {2026-03-15 12:34:56.123456}} {{2026-03-16 00:00:00} {2026-03-16 10:11:00.000000}}}
+    }
+
+    test tablewizard-2.14 {stale checks detect hidden date and timestamp changes} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, to_date('2026-03-15 12:34:56', 'YYYY-MM-DD HH24:MI:SS'),
+                        timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::run $logon "update $table set D = D + 1/24" {}
+            set staleDate [catch {::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}}]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::run $logon "update $table set TS = TS + interval '1' second" {}
+            set staleTimestamp [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 3 {2026-03-16 10:11}]}]
+            list $staleDate $staleTimestamp [llength [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]]
+        }
+        -cleanup {stopTable}
+        -result {1 1 1}
+    }
+
+    test tablewizard-2.15 {changing session date formats and language requires refresh} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'YYYY-MM-DD'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            set window [::Oratcl::tableWizard $logon $table]
+            set id [string range $window [string length .oratclTableWizard] end]
+            set blocked {}
+            foreach sql {
+                {alter session set nls_date_format = 'DD-MON-RR'}
+                {alter session set nls_timestamp_format = 'DD-MON-RR HH24:MI:SS.FF'}
+                {alter session set nls_date_language = 'FRENCH'}
+                {alter session set nls_territory = 'FRANCE'}
+            } {
+                ::Oratcl::tableWizardImpl::run $logon $sql {}
+                lappend blocked [catch {::Oratcl::tableWizardImpl::checkLocale $id}]
+                ::Oratcl::tableWizardImpl::refresh $id
+            }
+            destroy $window
+            set blocked
+        }
+        -cleanup {stopTable}
+        -result {1 1 1 1}
+    }
+
+    test tablewizard-2.16 {date primary keys use full-precision values even when display omits time} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table drop primary key" {}
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table add primary key (D)" {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (1, to_date('2026-03-15 12:00:00', 'YYYY-MM-DD HH24:MI:SS'))" {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (2, to_date('2026-03-15 13:00:00', 'YYYY-MM-DD HH24:MI:SS'))" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set rows [::Oratcl::tableWizardImpl::selectRows $logon $meta 0 0 ASC]
+            set first [lindex $rows 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $first [dict create 1 edited]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0 0 ASC] 0]
+            ::Oratcl::tableWizardImpl::run $logon \
+                "update $table set D = D + 1/1440 where rowid = substr(:rid, 2)" \
+                [list rid [lindex $row 0]]
+            set stale [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 1 stale]}]
+            set names [::Oratcl::tableWizardImpl::run $logon \
+                "select NAME from $table order by ID" {} 1]
+            list [dict get $meta keys] [lindex $first 3] [lindex [lindex $rows 1] 3] $stale $names
+        }
+        -cleanup {stopTable}
+        -result {2 15-MAR-26 15-MAR-26 1 {edited preset}}
+    }
+
+    test tablewizard-2.17 {localized session date text can be inserted unchanged} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'FRENCH'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (1, date '2026-02-15')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 2 2 [lindex $row 3]]
+            ::Oratcl::tableWizardImpl::run $logon \
+                "select to_char(D, 'YYYY-MM-DD') from $table order by ID" {} 1
+        }
+        -cleanup {stopTable}
+        -result {2026-02-15 2026-02-15}
+    }
+
+    test tablewizard-2.18 {full-precision snapshots work with a non-Gregorian calendar and linguistic comparisons} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_calendar = 'JAPANESE IMPERIAL'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_comp = 'LINGUISTIC'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_sort = 'BINARY_CI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, date '2026-03-15', timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 edited]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}
+            ::Oratcl::tableWizardImpl::selectRows $logon $meta 0
+        }
+        -cleanup {stopTable}
+        -result {}
+    }
+
+    if {[info exists ::tk_version]} {
+        set wasInteractive [testConstraint interactive]
+        testConstraint interactive 1
+        try {
+            cleanupTests
+        } finally {
+            testConstraint interactive $wasInteractive
+        }
+    } else {
+        cleanupTests
+    }
+}
+namespace delete ::tcl::test::tablewizard

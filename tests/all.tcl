@@ -46,8 +46,11 @@ set testlist [list \
 		taf.test \
 		types26.test \
 		sql26.test \
+		tablewizard.test \
+		logondialog.test \
 	]
 
+# Keep GUI tests last: Tk remains loaded after their opt-in GUI tests.
 #	This test hasn't worked right in ages
 #		 i18n.test
 
@@ -73,6 +76,7 @@ foreach test $testlist {
 set testtimes {}
 set loadErrors {}
 set failedFiles {}
+set hadTkAtStart [expr {[package provide Tk] ne {}}]
 
 # Each test file prints and resets its own statistics (tcltest only fills
 # ::tcltest::failFiles when statistics are deferred), so record failing files
@@ -96,6 +100,10 @@ foreach test $tests {
 	#puts stdout $times
 	lappend testtimes $times
 }     
+
+if {!$hadTkAtStart && [package provide Tk] ne {} && [winfo exists .]} {
+	destroy .
+}
 
 source [file join [file dirname [info script]] cleanup.tcl]
 
@@ -127,6 +135,7 @@ unset testlist
 unset testtimes
 unset loadErrors
 unset failedFiles
+unset hadTkAtStart
 unset ora_server
 unset ora_pw
 unset ora_userid 

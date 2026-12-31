@@ -82,13 +82,37 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Table Wizard.** `::Oratcl::tableWizard` was previously unavailable and is now included in `package require Oratcl`. Existing scripts need no changes unless they define their own command by that name. It uses a caller-owned connection and can commit or roll back all work on it; see the GUI utilities section before using it.
+
+Earlier 5.1 development builds could destroy an existing application window and return
+an error if its name conflicted with the wizard, or replace an existing Tcl command.
+The wizard now skips occupied names. Use its returned window path rather than assuming
+a name; scripts that retried after a collision may no longer need to.
+
+Earlier 5.1 development builds displayed and edited DATE and TIMESTAMP values with
+fixed formats including an era. The wizard now uses the session's `NLS_DATE_FORMAT`
+and `NLS_TIMESTAMP_FORMAT` for both display and input. Before editing, choose formats
+that include the time, fractional seconds, century and era when those are needed:
+Oracle can default omitted components and change the stored value. Unchanged values
+and the original values used for row matching retain their full precision.
+
+**Logon dialog.** `::Oratcl::utils::logonBox` is removed. Replace calls, including imported `logonBox` calls, with `::Oratcl::logonDialog`, which is supplied by `package require Oratcl` without requiring `Oratcl::utils`. The new dialog rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it does not attempt an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
+
+**Utility package.** The separate `Oratcl::utils` package is removed; `package require Oratcl::utils` no longer works with the 5.1 distribution. Replace it with `package require Oratcl`, which includes the logon dialog. Its Tcl source remains in the source distribution for building, not as a separate runtime package.
+
+The dialog now accepts `--image path` to replace its default logo; this option was previously rejected. Scripts may remove any workaround for that rejection. Use a format supported by the installed Tk image handlers (for example PNG); an unreadable or unsupported file raises an error.
+
+The dialog now accepts `-async boolean`, previously an unknown option, and has an asynchronous connection toggle. It defaults to off, preserving synchronous connections. Set `-async 1` or select the toggle to pass `-async` to `oralogon`; scripts using an async connection must handle pending operations as described under asynchronous transaction processing.
+
+**Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a formatted table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table --format table]`. Earlier 5.1 development builds accepted `-format sqlplus`; use `--format table` or `-format table` instead. The option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
+
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
 
 **Async operations must finish before the connection is reused.** Earlier versions could treat an incomplete async commit or rollback as an error, advance a composite command prematurely, or allow another operation onto the same connection. `oracommit`, `oraroll`, `oraping`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return `OCI_STILL_EXECUTING` (-3123). Repeat the same command with the same arguments until it completes, or cancel it with `orabreak`. A conflicting command now raises `{ORATCL ASYNC_BUSY}`, including in a variable trace while async fetch assigns its output; a changed retry raises `{ORATCL ASYNC_RETRY}`. `oramsg` and `orastmlist` remain available while waiting. `orabreak` can now take a logon handle for a pending operation as well as a statement handle. Cancellation and some internal metadata, LOB, LONG and logoff calls wait synchronously, even on an async connection, and can block without a built-in deadline. Scripts that relied on an incomplete commit being an error, changed arguments while polling, or overlapped commands must change accordingly.
 
 **Async cancellation recovery.** Previously, if the interrupted call and reset both returned ORA-01013, `orabreak` reported the reset error and left the connection unavailable. It now makes one best-effort recovery ping and reset when `OCIPing` is available; interpreter cleanup does the same. The ping can flush queued OCI work, and cancellation cannot establish whether an interrupted transaction took effect. Recovery can block without a deadline and is not guaranteed. Scripts that relied on this particular error must handle a possible success; on failure, continue to retry `orabreak` before reusing the connection and reconcile transaction outcomes as needed.
 
-**Package version and native BOOLEAN.** This development version provides `Oratcl 5.1` and `Oratcl::utils 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
+**Package version and native BOOLEAN.** This development version provides `Oratcl 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
 
 **Ordinary binds are incremental, and missing binds are checked before execution.** Previously a later `orabind` could only replace names bound by the first call; it can now add names, and values not rebound remain in use on the parsed statement. Bind every placeholder before `oraexec`, `orabindexec` or `oraplexec`. Previously Oracle normally reported ORA-01008, but a freshly described SELECT could execute without reporting an unbound placeholder. Oratcl now raises an error before execution for SELECT, DML and anonymous PL/SQL, sets `oramsg $stm rc` to 1008 itself (this is not an Oracle return code in this case), and sets Tcl's `-errorcode` to `{ORATCL MISSING_BIND}`. Scripts that match Oracle's error text should instead check that error code or `oramsg rc`. After this pre-execution error, bind the missing value and retry `oraexec` or `orabindexec`; `oraplexec` parses again, so supply all bindings when retrying it.
 
@@ -198,7 +222,7 @@ own timing requirements.
 | `ORACLE_SID` | Oracle's default local database instance identifier, used by the Oracle client for a local connection. A remote connection with a connect identifier does not need it. |
 | `NLS_LANG` | Oracle language, territory and client character set. In 5.0.2, if it is unset or names no character set, Oratcl requests AL32UTF8; an explicitly named character set is used as is. The client reads it at the first logon. See `oraclient nls_lang` below before using a non-UTF-8 character set. |
 | `ORA_SUPPRESS_ERROR_URL` | Oracle client setting for suppressing error-message help URLs. `oraclient suppresserrorurl` reports the environment setting until explicitly set through `oraclient`, which takes precedence. |
-| `TNS_ADMIN` / `HOME` | `Oratcl::utils` uses `TNS_ADMIN` to look for `tnsnames.ora` and `HOME` to look for `.tnsnames.ora` when building the `logonBox` TNS list. It also checks under `ORACLE_HOME`; Oracle's client has its own network-configuration search rules. |
+| `TNS_ADMIN` / `HOME` | The themed logon dialog uses `TNS_ADMIN` to look for `tnsnames.ora` and `HOME` to look for `.tnsnames.ora` when building its TNS list. It also checks under `ORACLE_HOME`; Oracle's client has its own network-configuration search rules. |
 
 The live database test suite additionally reads these variables; they are not required by
 applications:
@@ -207,6 +231,7 @@ applications:
 |---|---|
 | `ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER` | Test username, password and remote connect identifier. The suite prompts for any that are unset; an empty server selects a local connection. Supply credentials through the environment, not a file. |
 | `ORA_TEST_THREADS` | Integer number of worker threads for the threaded logon test; the default is 16. The test needs the Thread package. |
+| `ORATCL_TEST_TK`, `ORATCL_TEST_TK_LIVE` | Set the first to `1` for display-based dialog and table wizard tests; also set the second to `1` for live login and table wizard tests using the `ORA_TEST_*` credentials. The normal `make test` harness also requires those credentials. The live wizard tests create and drop uniquely named tables, including one with an explicit index, and require permission to create them. |
 | `ORA_TEST_TAF_CONNECT` | Connect string, including credentials and a TAF-enabled descriptor or alias, for the failover tests. Without it those tests skip; the main test user also needs `ALTER SYSTEM`. |
 | `ORA_TEST_TAF_COMPLETE` | When set along with `ORA_TEST_TAF_CONNECT`, enables the test expecting failover to complete, for example on RAC. Use `1` when that outcome is expected. |
 
@@ -216,6 +241,15 @@ The test harness also prompts for `ORACLE_HOME` if it is unset, and sets `NLS_LA
 ## Tcl / Tk
 
 First a Tcl shell is created, typically with the `tclsh` (`tclsh9.0.exe` on Windows, `tclsh9.0` on Unix/macOS) command. After Tcl is running we instruct Tcl to load the Oratcl package via the `package require Oratcl` command. When the environment is properly initialized, the Oratcl library will dynamically link to the Oracle client library at this time; when successful, `package require` returns the version number of the package loaded. When the environment is not correct, the Oratcl package will fail to load at which time an error will be displayed.
+
+### Namespaces
+
+Tcl namespace names are case-sensitive: `::Oratcl::` and `::oratcl::` are distinct.
+New utilities use `::Oratcl::`. The lowercase `::oratcl::` is a legacy namespace;
+documented interfaces such as `::oratcl::codes`, `::oratcl::longread` and
+`::oratcl::longwrite` retain their names and remain supported. Existing global
+commands such as `oralogon` also remain supported. Other implementation variables
+and helpers are internal.
 
 ## MS Windows
 
@@ -258,8 +292,8 @@ mkdir -p /tmp/fake-oracle/sdk/include
 make
 ```
 
-This produces `tcl9Oratcl501.dll` along with `pkgIndex.tcl` and `oratcl_utils.tcl`.
-`make package PLATFORM=Windows-x64` collects all three, with `license.terms` and `README.md`,
+This produces `tcl9Oratcl501.dll` along with `pkgIndex.tcl`.
+`make package PLATFORM=Windows-x64` collects both, with `license.terms` and `README.md`,
 into `Oratcl501-Windows-x64.zip` (the zip attached to each release; it needs `zip`). Copy
 the files to a directory on the target Windows machine, alongside a native Windows Tcl 9
 installation.
@@ -295,8 +329,8 @@ The Windows loader calls `LoadLibrary` for `OCI.DLL`; unlike the Unix/macOS load
 not use `ORACLE_LIBRARY` or `ORACLE_HOME` to select the DLL. Oracle itself may use
 `ORACLE_HOME` for client configuration.
 
-Until an installer/package exists, copy the built `tcl9Oratcl501.dll`, `pkgIndex.tcl` and
-`oratcl_utils.tcl` directly into your Tcl installation's `lib` directory (alongside the
+Until an installer/package exists, copy the built `tcl9Oratcl501.dll` and `pkgIndex.tcl`
+directly into your Tcl installation's `lib` directory (alongside the
 other packages Tcl auto-discovers) rather than relying on `package require` to find them
 in an arbitrary location.
 
@@ -335,11 +369,11 @@ The Instant Client is per architecture: Oracle ships 23.x for Apple Silicon and 
 (the final Intel release, as a `.dmg`) for Intel Macs. Both connect to current Oracle
 servers, including 26ai.
 
-`make install` puts the library, `pkgIndex.tcl` and `oratcl_utils.tcl` (the `Oratcl::utils`
-package) together in the package directory under Tcl's `lib` directory. To build a zip to
+`make install` puts the library and `pkgIndex.tcl` together in the package directory
+under Tcl's `lib` directory. To build a zip to
 copy to other Macs instead, run `make package PLATFORM=Darwin-arm64` (or `Darwin-x86_64`):
 it creates `Oratcl501-Darwin-arm64.zip` (or `Oratcl501-Darwin-x86_64.zip`) holding the
-library, `pkgIndex.tcl`, `oratcl_utils.tcl`, `license.terms` and `README.md`. Unpack it
+library, `pkgIndex.tcl`, `license.terms` and `README.md`. Unpack it
 into a directory that Tcl searches for packages, for example one listed in `TCLLIBPATH`.
 The release page offers both zips; the arm64 one is the default macOS download on
 SourceForge, so Intel users pick `Darwin-x86_64` from the file list.
@@ -2495,12 +2529,12 @@ oramsg: handle oratc0.0 not valid
 ### oradesc
 
 ```
-oradesc logon-handle table-name
+oradesc logon-handle table-name ?--format table?
 ```
 
 Describes the columns of table-name. Returns a list containing lists in the format {name size type precision scale nullok} for each column of the table. Oradesc will also describe the columns of a table refer enced by a private or public synonym when given the name of a synonym as the table-name argument. Oradesc will describe an object in the connecting schema before describing a public synonym when the names are the same.
 
-Oradesc returns a Tcl list of lists. I.E. Each column in the table makes up a list element with five members.
+By default, oradesc returns a Tcl list of lists. Each column in the table makes up a list element with six members.
 
 - name Column name
 
@@ -2534,7 +2568,13 @@ oratcll0
 {DEPTNO 22 NUMBER 2 0 0} {DNAME 14 VARCHAR2 0 0 1} {LOC 13 VARCHAR2 0 0 1}
 ```
 
-It is extremely useful to know what columns make up a table and if NULL values are allowed. Perhaps a more human readable way to look at this information combined with an example showing how to use it would be welcome.
+For a tabular description, `--format table` returns a formatted string with
+column names, nullability and types. `-format table` is also accepted. It does
+not print the string; use `puts` to display it. Unsupported formats are errors.
+
+```tcl
+puts [oradesc $lh dept --format table]
+```
 
 ### oraldalist
 
@@ -3257,25 +3297,25 @@ set ENV(LD_LIBRARY_PATH) /usr/lib/oracle/10.2.0.3/client/lib
 package require Oratcl
 ```
 
-## The Oratcl::utils Package
+## Oratcl GUI utilities
 
-Alongside the core `Oratcl` extension, the source distribution ships a pure-Tcl
-companion package, `Oratcl::utils` (`library/oratcl_utils.tcl`), added in 2007.
-It provides a few optional conveniences for Tk-based applications and is not
-required to use Oratcl itself.
+The logon dialog and table wizard are embedded in the Oratcl extension. Their maintained
+Tcl sources are included in the source distribution, but no separate utility package is needed.
 
 ```tcl
 package require Oratcl
-package require Oratcl::utils
 ```
 
-### logonBox
+### logonDialog
 
-`Oratcl::utils::logonBox ?options?` displays a Tk GUI database connection
+`::Oratcl::logonDialog ?options?` displays a Tk GUI database connection
 dialog (username/password/service, with TNS-name or host/port/service
 "Easy Connect" style entry) and calls `oralogon` on the caller's behalf when
 the user clicks "Login". It supports both classic Tk widgets and themed `ttk`
-widgets.
+widgets. It is included in `package require Oratcl`; Tk is loaded only when the
+dialog is invoked, and a missing Tk or display produces a Tcl error.
+The former `::Oratcl::utils::logonBox` entry point is removed; use
+`::Oratcl::logonDialog` instead.
 
 Recognized options:
 
@@ -3286,59 +3326,83 @@ Recognized options:
 | `-service` / `-s` | Pre-fill the TNS service/database name |
 | `-host` | Pre-fill the host, for `-type url` (Easy Connect) mode |
 | `-port` | Pre-fill the port, for `-type url` mode (defaults to 1521) |
+| `-async` *boolean* | Set the initial state of the asynchronous connection toggle (default false) |
 | `-type` | `tns` (default) or `url` (Easy Connect host:port/service) |
 | `-tilewidgets` / `-tw` *theme* | Use `ttk` themed widgets instead of classic `tk`, with the given theme |
+| `--image` *path* | Replace the default logo with an image file supported by the installed Tk image handlers |
 
-The dialog is non-blocking (standard Tk event-driven behavior). On success,
-the resulting `oralogon` handle is stored in
-`::Oratcl::utils::OraTcl(lhandle)`; on cancel or failure it is left empty and
-any error text is placed in `::Oratcl::utils::OraTcl(error)`. A script that
-needs to wait for the dialog to close can use `tkwait variable
-::Oratcl::utils::OraTcl(button)`:
+The dialog waits for a successful login or cancellation while processing Tk
+events. It returns the logon handle on success or an empty string on cancel
+or window close. Login errors are displayed in the dialog so the user can
+retry. Unknown options, incomplete pairs and unsupported `-type` values
+raise Tcl errors.
+
+Selecting **Asynchronous connection** passes `-async` to `oralogon`. Certain
+operations may then return OCI_STILL_EXECUTING (-3123) and must be retried;
+other operations may still block. See asynchronous transaction processing.
+
+Images larger than 90 by 87 pixels are scaled down to fit that area while
+preserving their aspect ratio; smaller images are not enlarged. The default
+logo is used when `--image` is omitted. Invalid paths and unsupported image
+formats raise Tcl errors. PNG is supported by modern Tk; JPEG requires an
+installed Tk image handler that supports it.
 
 ```tcl
-package require Oratcl::utils
-Oratcl::utils::logonBox -tw clam
-tkwait variable ::Oratcl::utils::OraTcl(button)
-set lda $::Oratcl::utils::OraTcl(lhandle)
+package require Oratcl
+set lda [::Oratcl::logonDialog -tw clam]
 if {$lda ne {}} {
 	set sth [oraopen $lda]
 	# ... proceed as usual
 } else {
-	puts "connection cancelled: $::Oratcl::utils::OraTcl(error)"
+	puts "connection cancelled"
 }
 ```
 
-### prettyDesc
+### tableWizard
 
-`Oratcl::utils::prettyDesc logon-handle table-name` is a thin, formatted
-wrapper around `oradesc` that prints a column name/nullability/type summary
-to stdout, similar in spirit to SQL*Plus's `DESCRIBE`:
-
-```tcl
-Oratcl::utils::prettyDesc $lda EMP
-```
-
-```
- Name                                      Null?    Type
- ________________________________________  ________ ____________________________
- EMPNO                                     NOT NULL NUMBER(4)
- ENAME                                              VARCHAR2(10)
- JOB                                                VARCHAR2(9)
- SAL                                                NUMBER(7,2)
-```
-
-### getLogo
-
-`Oratcl::utils::getLogo` returns a Tk image (decoded from embedded GIF data)
-of the "Oratcl Powered" logo, for use in the title bar or about-box of a Tk
-application built on Oratcl:
+`::Oratcl::tableWizard logon-handle table ?owner?` opens a nonmodal Tk window and
+returns its window path. Supply the table and optional schema exactly as stored in
+Oracle's dictionary (ordinary unquoted names are uppercase). The owner defaults to
+the current schema. Tk is loaded only when the command is invoked. It requires an
+accessible table on Oracle 12c or newer; synonyms and views are not supported.
+The wizard chooses a window path not already used by a Tk window or Tcl command;
+use the returned path instead of assuming its name.
 
 ```tcl
-package require Oratcl::utils
-label .logo -image [Oratcl::utils::getLogo]
-pack .logo
+package require Oratcl
+set window [::Oratcl::tableWizard $lda EMPLOYEES HR]
 ```
+
+The browser shows 30 rows per page and refreshes on request. Click a supported column
+heading to sort ascending or descending on the server. Concurrent inserts and
+deletes can shift pages. It discovers an enabled, validated, nondeferrable primary
+key; without a usable key the table is read-only. CHAR, VARCHAR2, NCHAR, NVARCHAR2,
+NUMBER, FLOAT, DATE and TIMESTAMP without time zone are editable; virtual and identity
+columns are read-only, and other types are shown as unsupported rather than fetched.
+Inserts distinguish omitted defaults from SQL NULL; Oracle treats an empty string as
+NULL. Input and original values used in conditions are limited to 3999 UTF-8 bytes
+and cannot contain NUL; exceeding a limit is an error, not truncation.
+
+Dates use the session's `NLS_DATE_FORMAT`; timestamps use `NLS_TIMESTAMP_FORMAT`.
+Numbers use the session's numeric characters. Oracle also applies the session
+calendar, date language and territory. **Editing a date or timestamp can lose
+components omitted by its session format**, such as time, fractional seconds,
+century or era. Set a format containing all needed components before editing.
+Unchanged values and row-matching snapshots retain full precision. If the session's
+date or timestamp format, date language, territory, calendar or numeric characters
+change, refresh before editing. The wizard never changes session NLS settings.
+
+The wizard uses quoted identifiers and bound values. Updates compare the key and
+edited original values; deletes compare the key and all supported original values.
+These checks do not detect changes to unsupported columns or changes that are later
+reversed. Refresh and retry if a row has changed or disappeared.
+
+**Transactions are shared.** Commit and Rollback ask for confirmation and apply to
+all pending work on the logon handle, including work outside the wizard. Autocommit
+may commit edits immediately; the wizard does not change or inspect it. Closing the
+window neither commits nor rolls back nor closes the caller's connection. The wizard
+uses its own statement handles. Operations, including retries on an async connection,
+run synchronously and may block the GUI.
 
 ## Biography
 
