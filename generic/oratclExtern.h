@@ -41,6 +41,8 @@ extern int	  Oratcl_ClientUsesUtf8(Tcl_Interp *interp);
 extern int	  Oratcl_AsyncReady(Tcl_Interp *interp, Tcl_Obj *cmdObj, OratclLogs *log,
 				    const OratclStms *stm, int operation);
 extern sword	  Oratcl_AsyncDrain(OratclLogs *log);
+extern sb4        Oratcl_AsyncErrorCode(OratclLogs *log, sword rc);
+extern sword      Oratcl_AsyncReset(OratclLogs *log, int cancelled, int *pingFailed);
 extern void	  Oratcl_ClientStarted(Tcl_Interp *interp);
 extern void	  Oratcl_ClientApply(OratclLogs *LogPtr);
 extern void	  Oratcl_Checkerr(Tcl_Interp *interp,

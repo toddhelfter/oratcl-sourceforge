@@ -112,7 +112,10 @@ or concurrent use, subject to Oracle client configuration.
 Cancel a pending operation on an async connection. A logon handle is
 accepted when an operation is pending. The interrupted call is finished
 and OCI is reset synchronously, which can block without a built-in deadline.
-On success 0 is returned. If cancellation or reset fails, an error is raised and the
+If the interrupted call and first reset both return ORA-01013, Oratcl attempts
+one recovery ping and another reset when OCIPing is available. The ping may flush
+queued OCI work; recovery is best-effort and is not guaranteed.
+On success 0 is returned. If cancellation or recovery fails, an error is raised and the
 connection remains unavailable; retry \fBorabreak\fR before reusing it.
 Cancellation does not establish whether an interrupted transaction took effect.
 .sp

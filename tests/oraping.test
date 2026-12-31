@@ -426,7 +426,10 @@ namespace eval ::tcl::test::oraping {
                     if {$result == $::oratcl::codes(OCI_STILL_EXECUTING)} {
                         orabreak $lda
                     }
-                    lappend results [finishAsync [list oraping $lda]]
+                    finishAsync [list oraparse $stm {select :x from dual}]
+                    finishAsync [list orabindexec $stm :x 42]
+                    finishAsync [list orafetch $stm -datavariable row]
+                    lappend results $row
                 } finally {
                     catch {oraclose $stm}
                     catch {oralogoff $lda}
@@ -434,7 +437,7 @@ namespace eval ::tcl::test::oraping {
             }
             set results
         }
-        -result {0 0 0 0 0 0}
+        -result {42 42 42 42 42 42}
     }
 
     test oraping-2.0 {an optional missing OCIPing does not prevent package loading} {
@@ -955,6 +958,103 @@ namespace eval ::tcl::test::oraping {
             }
         }
         -result {1 {simulated OCIPing diagnostic} 3135 {module first action {} clientidentifier {}}}
+    }
+
+    test oraping-3.24 {ORA-01013 drain and reset trigger one recovery round trip} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_success {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set cancel [orabreak $lda]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oralogoff $lda
+                puts [list $first $cancel $next]
+            }
+        }
+        -result {-3123 0 0}
+    }
+
+    foreach {id mode expected} {
+        3.25 recovery_ping_fail {orabreak: recovery ping failed: simulated OCIPing diagnostic}
+        3.26 recovery_reset_fail {simulated OCIPing diagnostic}
+        3.27 recovery_other_reset {simulated OCIPing diagnostic}
+        3.28 recovery_other_drain {simulated OCIPing diagnostic; interrupted operation: simulated OCIPing diagnostic}
+    } {
+        test oraping-$id {recovery errors retain the connection and report diagnostics} \
+            -constraints ping_mock -body [list apply {{mode} {
+                ::tcl::test::oraping::mockRun $mode {
+                    set lda [oralogon $connection -async]
+                    oraping $lda
+                    set failed [catch {orabreak $lda} message]
+                    set diagnostic [oramsg $lda error]
+                    set blocked [catch {oraping $lda} ignored options]
+                    set ::env(ORATCL_PING_MOCK) success
+                    set retried [orabreak $lda]
+                    set next [oraping $lda]
+                    oralogoff $lda
+                    puts [list $failed $message [expr {$message eq $diagnostic}] \
+                               $blocked [dict get $options -errorcode] $retried $next]
+                }
+            }} $mode] -result [list 1 $expected 1 1 {ORATCL ASYNC_BUSY} 0 0]
+    }
+
+    test oraping-3.29 {interpreter deletion uses cancellation recovery} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_success {
+                set child [interp create]
+                interp eval $child [list set connection $connection]
+                interp eval $child {
+                    package require Oratcl
+                    set lda [oralogon $connection -async]
+                    oraping $lda
+                }
+                interp delete $child
+                puts survived
+            }
+        }
+        -result survived
+    }
+
+    test oraping-3.30 {a statement operation can be cancelled and recovered} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_stmt {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                set first [oraexec $stm]
+                set cancel [orabreak $stm]
+                set ::env(ORATCL_PING_MOCK) success
+                set next [oraping $lda]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $first $cancel $next]
+            }
+        }
+        -result {-3123 0 0}
+    }
+
+    test oraping-3.31 {a missing optional ping preserves the reset error} {
+        -constraints ping_mock
+        -body {
+            mockRun recovery_missing {
+                set lda [oralogon $connection -async]
+                set stm [oraopen $lda]
+                oraparse $stm {begin null; end;}
+                oraexec $stm
+                set failed [catch {orabreak $stm} message]
+                set blocked [catch {oraclose $stm} ignored options]
+                set ::env(ORATCL_PING_MOCK) success
+                set retried [orabreak $stm]
+                oraclose $stm
+                oralogoff $lda
+                puts [list $failed $message $blocked [dict get $options -errorcode] $retried]
+            }
+        }
+        -result {1 {simulated OCIPing diagnostic} 1 {ORATCL ASYNC_BUSY} 0}
     }
 
     if {$mockLibrary ne {}} {

@@ -183,15 +183,12 @@ the 23.26 SDK):
   Oracle diagnostics. `OCIPing` is optional at load time. Live and simulated tests cover
   success, compatibility, invalid handles and failure reporting. A successful ping only
   confirms liveness at that moment, and the call can block.
-  - [ ] Finish `oralogon -async` support: polling, overlapping-operation protection and
-    cancellation are implemented, but live cancellation intermittently leaves `OCIReset`
-    returning ORA-01013 even on retries, so the connection cannot be reused. Investigate
-    the client protocol and add a reliable regression test before considering this complete.
-    A standalone OCI probe reproduced this without Oratcl: waiting 1 ms after `OCIBreak`
-    before draining a pending ping consistently produced ORA-01013 on drain and reset with
-    Linux Instant Client 23.26.4; resetting without draining produced ORA-28724. A pending
-    statement showed reset failures with both 18.5 and 23.26.4. A later ping and reset
-    succeeded in the probe, but calling OCI after a failed reset is not established as safe.
+  - [ ] Finish validating `oralogon -async` cancellation. A standalone OCI probe reproduced
+    ORA-01013 on both drain and reset with Linux clients 18.5 and 23.26.4. Oratcl now attempts
+    one recovery ping and reset for that specific case, with simulated failure coverage.
+    Recovery is best-effort: a subsequent round trip after a failed reset is not established
+    as safe on every client, and it may flush queued OCI work. Investigate other errors and
+    configurations; do not treat an interrupted transaction's outcome as known.
   - [ ] Validate asynchronous operations and cancellation with other OCI client versions
     and platforms, including Windows; RAC/TAF and the full database suite remain untested.
 - [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
@@ -225,7 +222,7 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 | (none) | `OCI_ATTR_TRANSACTION_IN_PROGRESS` | inspect transaction state | medium | investigate |
 | aggregate row count | `OCI_ATTR_DML_ROW_COUNT_ARRAY` | row counts per array DML iteration | medium | investigate |
 | first diagnostic record | `OCIErrorGet` additional records | expose multiple diagnostics | medium | investigate |
-| (none) | `OCITypeByFullName` | object types | high | skip |
+| (none) | `OCITypeByFullName` | object types | high | investigate in Story 34 |
 
 - [ ] Investigate an opt-in per-connection timeout with `OCI_ATTR_CALL_TIMEOUT` (Oracle client
   18c or newer). It limits individual round trips, not the whole operation; test ping, normal
@@ -405,16 +402,18 @@ more work is identified or deferred. Follow the
 - **Story 28** (the `oralob2 -table`/`-column` name checks) and **Story 29** (`Oratcl::utils` hardening), both split out
   of Story 8 on 2026-12-01
 - **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
+- **Story 34** (Oracle object and collection type support, including the OCI type interface)
+- **Story 35** (OCI locale and character-set utilities)
+- **Story 36** (Oracle XMLType and OCI XML DB handling)
 - the items below
 
-- [ ] **Connection-level `oraconfig` options.** Consider accepting a logon handle as well
-  as a statement handle, allowing connection-level settings to be queried and changed
-  after `oralogon`. Keep `oralogon` parameters as an initial configuration path and
-  preserve existing statement-handle behavior. As a precedent, `orainfo` has operations
-  that use logon handles and one that accepts a statement handle. Decide which settings
-  can be changed after login, when changes take effect, and how they interact with existing
-  statements. Connection-level statement-cache settings in Story 22 are one possible
-  use; define and test each option's behavior before adding it.
+- [x] **Connection-level `oraconfig` options.** `oraconfig` accepts a logon handle for
+  querying and changing the connection's `module`, `action` and `clientidentifier`
+  tracing labels after `oralogon`; existing statement-handle behavior is preserved.
+  - [ ] Consider additional connection-level options, including the statement-cache
+    settings in Story 22. For each option, define and test whether it can be changed
+    after login, when changes take effect, and how they interact with existing statements.
+    Keep applicable `oralogon` parameters as an initial configuration path.
 - [x] **Retain `orabindexec` support.** The 5.0.2 deprecation and planned removal are
   reversed; the command will remain supported. HammerDB's
   [Oracle trace converter](https://github.com/TPC-Council/HammerDB/blob/e67a4b2607dc1b4742160ed87b83095a735ac123/src/generic/gencnv.tcl#L202-L210)
@@ -532,6 +531,81 @@ from system and Tcl headers. No resulting runtime bug has been established.
   (`make clean && make binaries libraries` because header dependencies are not tracked), and relevant tests.
   Consider whether header diagnostics should be included in the regular lint gate without treating third-party
   headers as project code.
+
+## Story 34: Oracle object and collection types (5.1)
+
+Add support for Oracle types, including object types and collections, while preserving
+existing scalar bind and fetch behavior. Design the Tcl-facing representation and API
+before implementation; do not assume every OCI type-interface function is required for
+every use case.
+
+- [ ] Audit current behavior and design Tcl representations for named objects, VARRAYs and
+  nested tables, including nested values and the distinction between NULL and empty
+  collections. Decide how metadata, type names, binding and fetching are exposed.
+- [ ] Investigate named type lookup (including `OCITypeByFullName`) separately from the
+  [OCI type interface](https://docs.oracle.com/en/database/oracle/oracle-database/19/lnoci/oci-type-interface-functions.html)
+  for constructing transient type descriptors. The latter is relevant to Oracle's Any Type
+  and Data interfaces; creating a persistent named type is a separate SQL operation.
+- [ ] For transient descriptors, evaluate `OCITypeBeginCreate`, `OCITypeAddAttr`,
+  `OCITypeSetBuiltin`, `OCITypeSetCollection` and `OCITypeEndCreate`: object attributes,
+  built-in type metadata, VARRAY bounds and nested-table descriptors. Specify allocation
+  durations, OCI handle ownership and cleanup on errors, connection close and interpreter
+  deletion.
+- [ ] Implement the agreed type support with explicit error handling, asynchronous-operation
+  safety and client/server compatibility checks or fallbacks, without changing existing
+  scripts' scalar behavior.
+- [ ] Test object and collection binds and fetches, NULL and empty values, nested types,
+  invalid metadata, repeated use and cleanup; cover supported clients and unchanged legacy
+  behavior. Document the API, compatibility and any observable changes.
+
+## Story 35: OCI locale and character-set utilities (5.1)
+
+Provide Tcl utilities for inspecting Oracle locale and character-set information. Existing
+`orainfo nlsgetinfo` already uses `OCINlsGetInfo` and `OCINlsNumericInfoGet` with the OCI
+environment handle; extend or reuse that interface where appropriate rather than duplicating it.
+See Oracle's [OCI locale functions](https://docs.oracle.com/en/database/oracle/oracle-database/19/lnoci/oci-locale-functions.html).
+
+- [ ] Design utilities using `OCINlsCharSetIdToName` and `OCINlsCharSetNameToId` for
+  converting Oracle character-set IDs and names. Define invalid-name and unknown-ID errors,
+  output types and behavior for clients without the optional functions.
+- [ ] Evaluate `OCINlsEnvironmentVariableGet` for reporting the character-set IDs specified
+  by `NLS_LANG` and `NLS_NCHAR`. Clearly distinguish those environment-derived values from
+  the IDs actually used by an OCI environment handle, which can be queried with
+  `OCI_ATTR_ENV_CHARSET_ID` and `OCI_ATTR_ENV_NCHARSET_ID`; Oratcl can explicitly request
+  AL32UTF8 even when `NLS_LANG` is unset.
+- [ ] Review whether existing `orainfo nlsgetinfo` exposes the needed text and numeric locale
+  information and whether a session-handle variant adds value. Specify environment versus
+  session semantics, initialization timing and compatibility without changing existing results.
+- [ ] Implement the agreed utilities with explicit error handling and client compatibility;
+  test valid and invalid conversions, unset and configured environment variables, actual OCI
+  environment values, relevant Unicode cases and unchanged `orainfo nlsgetinfo` behavior.
+  Update the user and command documentation.
+
+## Story 36: Oracle XML handling (5.1)
+
+Add XML handling for Oracle applications while preserving existing scalar and LOB behavior.
+First establish how the current driver handles XMLType and determine a useful Tcl API for
+binding and fetching XML; coordinate with inline LOBs (Story 8), object types (Story 34),
+and character sets (Story 35). See Oracle's
+[OCI XML DB functions](https://docs.oracle.com/en/database/oracle/oracle-database/19/lnoci/oci-xml-db-functions.html)
+and [OCI support for XML](https://docs.oracle.com/en/database/oracle/oracle-database/19/lnoci/oci-support-for-xml.html).
+
+- [ ] Probe current XMLType behavior and design Tcl-facing representations, metadata,
+  NULL handling and XML bind/fetch operations. Compare textual XML and native or binary XML
+  paths; decide whether binary support is needed rather than assuming it is required.
+- [ ] Evaluate `OCIXmlDbInitXmlCtx` and `OCIXmlDbFreeXmlCtx`, including XML context and
+  document lifetime, ownership, error cleanup, interpreter deletion and connection closure.
+- [ ] For binary XML, evaluate `OCIBinXmlCreateReposCtxFromConn`,
+  `OCIBinXmlCreateReposCtxFromCPool`, `OCIBinXmlSetReposCtxForConn` and
+  `OCIBinXmlSetFormatPref`. Account for the metadata connection or connection pool,
+  association with data connections, required client libraries and teardown; do not assume
+  a pool exists in the current driver.
+- [ ] Implement the chosen API with explicit error reporting, asynchronous-operation safety,
+  client/server compatibility and safe handling of untrusted XML. Keep existing scripts
+  compatible and document any observable behavior changes.
+- [ ] Test XMLType binds and fetches, NULL, empty and large documents, Unicode, malformed XML,
+  repeated operations, resource cleanup and unsupported clients; test binary XML and metadata
+  contexts if implemented, alongside existing LOB and object behavior.
 
 ## Release checklist
 

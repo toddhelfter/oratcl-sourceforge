@@ -215,6 +215,8 @@ Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
              entryPtr = Tcl_NextHashEntry(&srch)) {
             OratclLogs *LogPtr = (OratclLogs *) Tcl_GetHashValue(entryPtr);
             sword rc;
+            int cancelled = 0;
+            int pingFailed = 0;
 
             if (LogPtr->pending_op == ORATCL_PENDING_NONE && !LogPtr->reset_required &&
                 !LogPtr->async_active) {
@@ -239,6 +241,7 @@ Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
                 }
                 if (!LogPtr->cancel_drained) {
                     rc = Oratcl_AsyncDrain(LogPtr);
+                    cancelled = Oratcl_AsyncErrorCode(LogPtr, rc) == 1013;
                     if (rc == OCI_SUCCESS || rc == OCI_SUCCESS_WITH_INFO || rc == OCI_NO_DATA ||
                         rc == OCI_ERROR) {
                         LogPtr->cancel_drained = 1;
@@ -247,18 +250,13 @@ Oratcl_Delete(ClientData clientData, Tcl_Interp *interp)
                 }
             }
             if (rc == OCI_SUCCESS) {
-                do {
-                    rc = OCI_Reset(LogPtr->svchp, LogPtr->errhp);
-                    if (rc == OCI_STILL_EXECUTING) {
-                        Tcl_Sleep(1);
-                    }
-                } while (rc == OCI_STILL_EXECUTING);
+                rc = Oratcl_AsyncReset(LogPtr, cancelled, &pingFailed);
             }
             if (rc != OCI_SUCCESS) {
                 fprintf(stderr,
-                        "Oratcl: cannot cancel an asynchronous operation during "
+                        "Oratcl: cannot cancel an asynchronous operation%s during "
                         "interpreter deletion (OCI status %d); retaining the connection\n",
-                        (int) rc);
+                        pingFailed ? " (recovery ping failed)" : "", (int) rc);
                 LogPtr->pending_op = ORATCL_PENDING_ABANDONED;
             } else {
                 LogPtr->pending_op = ORATCL_PENDING_NONE;

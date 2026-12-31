@@ -52,6 +52,40 @@ Oratcl_AsyncDrain(OratclLogs *log)
     return rc;
 }
 
+sb4
+Oratcl_AsyncErrorCode(OratclLogs *log, sword rc)
+{
+    sb4 code = 0;
+    text error[ORA_MSG_SIZE];
+
+    if (rc == OCI_ERROR && OCI_ErrorGet(log->errhp, 1, NULL, &code, error, sizeof(error),
+                                        OCI_HTYPE_ERROR) != OCI_SUCCESS) {
+        return 0;
+    }
+    return code;
+}
+
+sword
+Oratcl_AsyncReset(OratclLogs *log, int cancelled, int *pingFailed)
+{
+    sword rc;
+
+    *pingFailed = 0;
+    ORATCL_OCI_WAIT(log, rc, OCI_Reset(log->svchp, log->errhp));
+    if (!cancelled || OCI_Ping == NULL || Oratcl_AsyncErrorCode(log, rc) != 1013) {
+        return rc;
+    }
+
+    /* A failed reset can leave ORA-01013 pending until a round trip. */
+    ORATCL_OCI_WAIT(log, rc, OCI_Ping(log->svchp, log->errhp, OCI_DEFAULT));
+    if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO) {
+        *pingFailed = 1;
+        return rc;
+    }
+    ORATCL_OCI_WAIT(log, rc, OCI_Reset(log->svchp, log->errhp));
+    return rc;
+}
+
 static int
 Oratcl_BreakError(Tcl_Interp *interp, OratclLogs *log, OratclStms *stm, sword rc)
 {
@@ -126,6 +160,8 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     if (LogPtr->async == 1) {
         sword rc;
         int drainFailed = 0;
+        int cancelled = 0;
+        int pingFailed;
         Tcl_Obj *drainMessage = NULL;
 
         LogPtr->async_active = 1;
@@ -146,7 +182,7 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
             LogPtr->cancel_drained = 0;
         }
         if (!LogPtr->cancel_drained) {
-            sb4 errorCode = 0;
+            sb4 errorCode;
 
             rc = Oratcl_AsyncDrain(LogPtr);
             if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NO_DATA &&
@@ -155,12 +191,8 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
                 return Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
             }
             LogPtr->cancel_drained = 1;
-            if (rc == OCI_ERROR) {
-                text error[ORA_MSG_SIZE];
-
-                (void) OCI_ErrorGet(LogPtr->errhp, 1, NULL, &errorCode, error, sizeof(error),
-                                    OCI_HTYPE_ERROR);
-            }
+            errorCode = Oratcl_AsyncErrorCode(LogPtr, rc);
+            cancelled = rc == OCI_ERROR && errorCode == 1013;
             if (rc != OCI_SUCCESS && rc != OCI_SUCCESS_WITH_INFO && rc != OCI_NO_DATA &&
                 !(rc == OCI_ERROR && errorCode == 1013)) {
                 (void) Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
@@ -169,12 +201,7 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
                 drainFailed = 1;
             }
         }
-        do {
-            rc = OCI_Reset((dvoid *) LogPtr->svchp, LogPtr->errhp);
-            if (rc == OCI_STILL_EXECUTING) {
-                Tcl_Sleep(1);
-            }
-        } while (rc == OCI_STILL_EXECUTING);
+        rc = Oratcl_AsyncReset(LogPtr, cancelled, &pingFailed);
         LogPtr->async_active = 0;
 
         if (rc != OCI_SUCCESS) {
@@ -184,6 +211,15 @@ Oratcl_Break(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
                 Tcl_DStringSetLength(message, 0);
             }
             (void) Oratcl_BreakError(interp, LogPtr, StmPtr, rc);
+            if (pingFailed) {
+                Tcl_Obj *detail = Tcl_GetObjResult(interp);
+                Tcl_IncrRefCount(detail);
+                Tcl_SetObjResult(interp, Tcl_ObjPrintf("orabreak: recovery ping failed: %s",
+                                                       Tcl_GetString(detail)));
+                Tcl_DecrRefCount(detail);
+                Tcl_DStringSetLength(message, 0);
+                Tcl_DStringAppend(message, Tcl_GetStringResult(interp), -1);
+            }
             if (drainMessage != NULL) {
                 Tcl_AppendResult(interp, "; interrupted operation: ", Tcl_GetString(drainMessage),
                                  NULL);
