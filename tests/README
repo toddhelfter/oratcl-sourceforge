@@ -17,6 +17,13 @@ directory with
 
 > make test
 
+The logon dialog tests do not open windows by default. Set ORATCL_TEST_TK=1
+to exercise the GUI on an available Tk display. Also set ORATCL_TEST_TK_LIVE=1
+and ORA_TEST_USER, ORA_TEST_PW and ORA_TEST_SERVER to test a real login; the
+live test opens and closes one connection. For example:
+
+> ORATCL_TEST_TK=1 make test TESTFLAGS='-file logondialog.test'
+
 
 
 In addition, each test file may be sourced in the Tcl Interpreter.

@@ -149,7 +149,7 @@ TCLSH		= $(PKG_ENV) $(TCLSH_ENV) $(TCLSH_PROG)
 
 SHARED_BUILD	= @SHARED_BUILD@
 
-INCLUDES	= @PKG_INCLUDES@ @TCL_INCLUDES@
+INCLUDES	= -I. @PKG_INCLUDES@ @TCL_INCLUDES@
 #INCLUDES	= @PKG_INCLUDES@ @TCL_INCLUDES@ @TK_INCLUDES@ @TK_XINCLUDES@
 
 PKG_CFLAGS	= @PKG_CFLAGS@
@@ -164,7 +164,7 @@ DEFS		= @DEFS@ $(PKG_CFLAGS)
 
 # Move pkgIndex.tcl to 'BINARIES' var if it is generated in the Makefile
 CONFIG_CLEAN_FILES = Makefile pkgIndex.tcl
-CLEANFILES	= @CLEANFILES@
+CLEANFILES	= @CLEANFILES@ oratcl_utils_embedded.h oratcl_utils_embedded.h.tmp
 
 CPPFLAGS	= @CPPFLAGS@
 LIBS		= @PKG_LIBS@ @LIBS@
@@ -255,7 +255,7 @@ LINT_FILES = generic/oraautocom.c generic/orabind.c generic/orabindexec.c generi
   generic/oraparse.c generic/oraping.c generic/oraplexec.c generic/oraroll.c generic/orasql.c \
   generic/oratcl.c
 
-lint:
+lint: $(CURDIR)/oratcl_utils_embedded.h
 	cd $(srcdir) && clang-format --dry-run -Werror $(LINT_FILES)
 	cd $(srcdir) && for f in $(LINT_FILES); do \
 	  $(CC) -fsyntax-only -Wall -Wextra -Wshadow $(DEFS) -I$(srcdir)/generic $(INCLUDES) $$f || exit 1; \
@@ -320,6 +320,12 @@ $(PKG_STUB_LIB_FILE): $(PKG_STUB_OBJECTS)
 #========================================================================
 
 VPATH = $(srcdir):$(srcdir)/generic:$(srcdir)/unix:$(srcdir)/win:$(srcdir)/macosx
+
+oratcl.$(OBJEXT): $(CURDIR)/oratcl_utils_embedded.h
+
+$(CURDIR)/oratcl_utils_embedded.h: $(srcdir)/library/oratcl_utils.tcl $(srcdir)/library/embed_utils.tcl
+	$(TCLSH) "$(srcdir)/library/embed_utils.tcl" "$(srcdir)/library/oratcl_utils.tcl" > "$@.tmp"
+	mv "$@.tmp" "$@"
 
 .c.@OBJEXT@:
 	$(COMPILE) -c `@CYGPATH@ $<` -o $@

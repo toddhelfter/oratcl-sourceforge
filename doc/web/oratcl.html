@@ -130,6 +130,21 @@ Oratcl
           retry.  The retry has not been verified against a RAC
           database.
 
+     <B>::Oratcl::logonDialog</B> ?<I>option value ...</I>?
+          Displays a modal Tk logon dialog. Returns the oralogon handle on
+          success, or an empty string on cancel or window close. Login errors
+          are displayed for retry. Options: -user (-u), -password (-p),
+          -service (-s), -host, -port, -type tns|url and -tilewidgets (-tw)
+          with a theme. Invalid options, incomplete pairs and concurrent
+          dialogs are errors.
+          Tk loads only when invoked; missing Tk or display raises a Tcl error.
+          The legacy ::Oratcl::utils::logonBox shares this implementation. It
+          now rejects invalid options, handles window closure, no longer
+          truncates edited usernames or passwords to 30 characters, clears its
+          password variable on exit and no longer attempts optional topmost.
+          The internal limitEntry helper is removed and the logo image now
+          has a namespaced name.
+
      <B>oralogoff</B> <I>logon</I>-<I>handle</I>
           On an async connection it may wait synchronously and cannot run
           while an operation is pending.

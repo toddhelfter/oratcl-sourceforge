@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Behavior change (Story 29):** `package require Oratcl` now provides the embedded `::Oratcl::logonDialog`; Tk is loaded only when the dialog is invoked. The legacy `Oratcl::utils::logonBox` remains available, but now rejects invalid options and concurrent dialogs, handles window closure and repeated use, no longer truncates edited usernames and passwords to 30 characters, clears the password on exit, and passes credentials to `oralogon` as data. It no longer attempts the optional `topmost` command; the old internal `limitEntry` helper is removed and the logo image has a namespaced name.
 - **Behavior change (Story 29):** `Oratcl::utils::prettyDesc`, which printed a SQL*Plus-style description, is removed. Use `puts [oradesc $handle $table -format sqlplus]` instead; the new option returns the formatted description without printing it. The default `oradesc` result remains a structured list; its wrong-argument message now includes the new option.
 - **Internal refactor:** Moved column allocation, metadata, fetch conversion and `oracols` from `generic/oratcl.c` to `generic/oracols.c`. No intended behavior change.
 - **OAuth2 interoperability (Story 22):** Verified `oralogon /@alias` using an Oracle Net token file and Keycloak on Oracle 26ai Free and Instant Client 23.26.4, without driver changes. SQL*Plus and Oratcl logged in over certificate-verified TLS; identity, role mapping and password login were checked. The Users Guide documents the isolated lab and its limitations. Licensing entitlement remains to be confirmed.

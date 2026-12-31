@@ -1,0 +1,327 @@
+# logondialog.test -- embedded dialog and optional Tk integration tests.
+
+package require tcltest 2
+package require Oratcl 5.1
+
+namespace eval ::tcl::test::logondialog {
+    namespace import ::tcltest::*
+
+    test logondialog-1.0 {package provides the dialog without loading Tk} {
+        set child [interp create]
+        try {
+            $child eval {
+                package require Oratcl 5.1
+                list [info commands ::Oratcl::logonDialog] [package provide Tk]
+            }
+        } finally {
+            interp delete $child
+        }
+    } {::Oratcl::logonDialog {}}
+
+    test logondialog-1.1 {an unavailable Tk is reported when the dialog is invoked} {
+        set child [interp create]
+        try {
+            $child eval {
+                package require Oratcl 5.1
+                rename package originalPackage
+                proc package {args} {
+                    if {$args eq {require Tk}} {
+                        error {Tk unavailable for test}
+                    }
+                    tailcall originalPackage {*}$args
+                }
+                list [catch {::Oratcl::logonDialog} message] $message
+            }
+        } finally {
+            interp delete $child
+        }
+    } {1 {Tk unavailable for test}}
+
+    test logondialog-1.2 {embedded procedures match the maintained Tcl source} {
+        set child [interp create]
+        try {
+            $child eval {package provide Oratcl 5.1}
+            $child eval [list source [file join [file dirname [info script]] .. library oratcl_utils.tcl]]
+            set embedded [lsort [lsearch -all -inline -not -exact \
+                [info procs ::Oratcl::utils::*] ::Oratcl::utils::logonBox]]
+            set source [$child eval {lsort [lsearch -all -inline -not -exact \
+                [info procs ::Oratcl::utils::*] ::Oratcl::utils::logonBox]}]
+            set same [expr {$embedded eq $source}]
+            foreach name [linsert $embedded 0 ::Oratcl::logonDialog] {
+                if {[info args $name] ne [$child eval [list info args $name]] ||
+                    [info body $name] ne [$child eval [list info body $name]]} {
+                    set same 0
+                }
+            }
+            set same
+        } finally {
+            interp delete $child
+        }
+    } 1
+
+    test logondialog-1.3 {the library loads its dialog without sourcing Tcl files} {
+        set extension [lindex [lsearch -inline -index 1 [info loaded] Oratcl] 0]
+        set child [interp create]
+        try {
+            $child eval {
+                rename source originalSource
+                proc source args {error {unexpected source}}
+            }
+            $child eval [list load $extension Oratcl]
+            $child eval {info commands ::Oratcl::logonDialog}
+        } finally {
+            interp delete $child
+        }
+    } ::Oratcl::logonDialog
+
+    set gui [expr {[info exists ::env(ORATCL_TEST_TK)] && $::env(ORATCL_TEST_TK) eq "1"}]
+    set hadTk [expr {[package provide Tk] ne {}}]
+    if {$gui} {
+        package require Tk
+        if {!$hadTk} {
+            wm withdraw .
+        }
+    }
+    testConstraint logondialog_gui $gui
+    set live [expr {[info exists ::env(ORATCL_TEST_TK_LIVE)] &&
+                    $::env(ORATCL_TEST_TK_LIVE) eq "1"}]
+    if {$live} {
+        if {!$gui} {
+            error {ORATCL_TEST_TK_LIVE requires ORATCL_TEST_TK=1}
+        }
+        foreach name {ORA_TEST_USER ORA_TEST_PW ORA_TEST_SERVER} {
+            if {![info exists ::env($name)]} {
+                error "$name must be set for a live dialog test"
+            }
+        }
+    }
+    testConstraint logondialog_live $live
+    testConstraint logondialog_x11 [expr {$gui && $::tcl_platform(os) eq "Linux"}]
+
+    test logondialog-1.4 {Oratcl loads without a display and the dialog reports an error} {
+        -constraints logondialog_x11
+        -body {
+            set script {
+                package require Oratcl 5.1
+                after 5000 {exit 2}
+                set rc [catch {::Oratcl::logonDialog} message]
+                puts [list $rc [string match -nocase *display* $message]]
+            }
+            exec env -u DISPLAY [info nameofexecutable] << $script
+        }
+        -result {1 1}
+    }
+
+    proc trigger {script} {
+        variable failure
+        if {[catch {uplevel #0 $script} message]} {
+            set failure $message
+            if {[winfo exists .oralogon]} {
+                destroy .oralogon
+            }
+        }
+    }
+
+    proc timeout {} {
+        variable failure
+        set failure {dialog timed out}
+        if {[winfo exists .oralogon]} {
+            destroy .oralogon
+        }
+    }
+
+    proc runDialog {action args} {
+        variable failure
+        set failure {}
+        set actionId [after 100 [namespace code [list trigger $action]]]
+        set timeoutId [after 5000 [namespace code timeout]]
+        try {
+            set result [::Oratcl::logonDialog {*}$args]
+        } finally {
+            after cancel $actionId
+            after cancel $timeoutId
+        }
+        if {$failure ne {}} {
+            error $failure
+        }
+        return $result
+    }
+
+    test logondialog-2.0 {cancel returns empty, removes the window and clears the password} {
+        -constraints logondialog_gui
+        -body {
+            set result [runDialog {.oralogon.btn.close invoke} -user test -password example]
+            list $result $::Oratcl::utils::OraTcl(pswd) [winfo exists .oralogon]
+        }
+        -result {{} {} 0}
+    }
+
+    test logondialog-2.1 {window manager close and external destruction cancel repeated dialogs} {
+        -constraints logondialog_gui
+        -body {
+            list [runDialog {eval [wm protocol .oralogon WM_DELETE_WINDOW]}] \
+                 [runDialog {destroy .oralogon}]
+        }
+        -result {{} {}}
+    }
+
+    test logondialog-2.2 {login passes credentials as data and returns the handle} {
+        -constraints logondialog_gui
+        -setup {
+            rename ::oralogon ::tcl::test::logondialog::saved_oralogon
+            proc ::oralogon {args} {
+                set ::tcl::test::logondialog::received $args
+                return oratcl_test
+            }
+            unset -nocomplain ::dialogInjected
+        }
+        -body {
+            set result [runDialog {
+                set ::Oratcl::utils::OraTcl(cnas) SYSDBA
+                .oralogon.btn.login invoke
+            } -user test -password {p;set ::dialogInjected 1} -service db]
+            list $result $received [info exists ::dialogInjected] $::Oratcl::utils::OraTcl(pswd)
+        }
+        -cleanup {
+            rename ::oralogon {}
+            rename ::tcl::test::logondialog::saved_oralogon ::oralogon
+            unset -nocomplain ::dialogInjected
+        }
+        -result {oratcl_test {{test/p;set ::dialogInjected 1@db} -sysdba} 0 {}}
+    }
+
+    test logondialog-2.3 {themed URL dialog reports login failure and permits retry} {
+        -constraints logondialog_gui
+        -setup {
+            rename ::oralogon ::tcl::test::logondialog::saved_oralogon
+            set attempts 0
+            proc ::oralogon {args} {
+                incr ::tcl::test::logondialog::attempts
+                set ::tcl::test::logondialog::received $args
+                if {$::tcl::test::logondialog::attempts == 1} {
+                    error {login failed}
+                }
+                return oratcl_test
+            }
+        }
+        -body {
+            set result [runDialog {
+                .oralogon.btn.login invoke
+                set ::tcl::test::logondialog::shown $::Oratcl::utils::OraTcl(error)
+                .oralogon.btn.login invoke
+            } -tilewidgets default -type url -user test -password example \
+              -host host -port 1521 -service service]
+            list $result $attempts $shown $received
+        }
+        -cleanup {
+            rename ::oralogon {}
+            rename ::tcl::test::logondialog::saved_oralogon ::oralogon
+        }
+        -result {oratcl_test 2 {login failed} test/example@//host:1521/service}
+    }
+
+    test logondialog-2.4 {invalid options fail without leaving a window} {
+        -constraints logondialog_gui
+        -body {
+            list [catch {::Oratcl::logonDialog -type invalid} typeError] $typeError \
+                 [catch {::Oratcl::logonDialog -unknown value} optionError] $optionError \
+                 [catch {::Oratcl::logonDialog -user} pairError] $pairError \
+                 [winfo exists .oralogon]
+        }
+        -result {1 {bad -type: must be tns or url} 1 {unknown logon dialog option "-unknown"} 1 {options must be supplied as option-value pairs} 0}
+    }
+
+    test logondialog-2.5 {editing a long password does not truncate it} {
+        -constraints logondialog_gui
+        -setup {
+            rename ::oralogon ::tcl::test::logondialog::saved_oralogon
+            proc ::oralogon {args} {
+                set ::tcl::test::logondialog::received $args
+                return oratcl_test
+            }
+            set ::tcl::test::logondialog::longPassword [string repeat x 64]
+        }
+        -body {
+            set result [runDialog {
+                .oralogon.win.pass_e delete 0 end
+                .oralogon.win.pass_e insert 0 $::tcl::test::logondialog::longPassword
+                .oralogon.btn.login invoke
+            } -user test]
+            list $result [expr {$received eq [list "test/$longPassword"]}]
+        }
+        -cleanup {
+            rename ::oralogon {}
+            rename ::tcl::test::logondialog::saved_oralogon ::oralogon
+        }
+        -result {oratcl_test 1}
+    }
+
+    test logondialog-2.6 {a second dialog fails without closing the first} {
+        -constraints logondialog_gui
+        -body {
+            set result [runDialog {
+                set ::tcl::test::logondialog::nestedCode \
+                    [catch {::Oratcl::logonDialog} ::tcl::test::logondialog::nestedMessage]
+                .oralogon.btn.close invoke
+            }]
+            list $result $nestedCode $nestedMessage
+        }
+        -result {{} 1 {an Oratcl logon dialog is already open}}
+    }
+
+    test logondialog-2.7 {the dialog does not replace an application's picture image} {
+        -constraints logondialog_gui
+        -setup {
+            set created [expr {"picture" ni [image names]}]
+            if {$created} {
+                image create photo picture -width 2 -height 3
+            }
+            set dimensions [list [image width picture] [image height picture]]
+        }
+        -body {
+            runDialog {.oralogon.btn.close invoke}
+            expr {$dimensions eq [list [image width picture] [image height picture]]}
+        }
+        -cleanup {
+            if {$created} {
+                image delete picture
+            }
+        }
+        -result 1
+    }
+
+    test logondialog-3.0 {dialog establishes and returns a real Oracle connection} {
+        -constraints {logondialog_gui logondialog_live}
+        -body {
+            set lda [runDialog {.oralogon.btn.login invoke} \
+                -user $::env(ORA_TEST_USER) -password $::env(ORA_TEST_PW) \
+                -service $::env(ORA_TEST_SERVER)]
+            if {$lda eq {}} {
+                error {the dialog did not establish a connection}
+            }
+            try {
+                expr {[lsearch -exact [oraldalist] $lda] >= 0}
+            } finally {
+                oralogoff $lda
+            }
+        }
+        -result 1
+    }
+
+    if {[info exists ::tk_version]} {
+        set wasInteractive [testConstraint interactive]
+        testConstraint interactive 1
+        try {
+            cleanupTests
+        } finally {
+            testConstraint interactive $wasInteractive
+            if {$gui && !$hadTk && [winfo exists .]} {
+                destroy .
+            }
+        }
+    } else {
+        cleanupTests
+    }
+}
+
+namespace delete ::tcl::test::logondialog

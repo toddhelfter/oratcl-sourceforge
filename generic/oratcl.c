@@ -97,10 +97,28 @@ DllEntryPoint(HINSTANCE hInst, DWORD reason, LPVOID reserved)
  */
 
 #include "oratclExtern.h"
+#include "oratcl_utils_embedded.h"
 
 extern int Oratcl_Init(Tcl_Interp *interp);
 extern int Oralob_Init(Tcl_Interp *interp);
 extern int Oralong_Init(Tcl_Interp *interp);
+
+static int
+Oratcl_InitUtils(Tcl_Interp *interp)
+{
+    Tcl_DString script;
+    size_t i;
+    int result;
+
+    Tcl_DStringInit(&script);
+    for (i = 0; oratclUtilsScript[i] != NULL; i++) {
+        Tcl_DStringAppend(&script, oratclUtilsScript[i], -1);
+    }
+    result =
+        Tcl_EvalEx(interp, Tcl_DStringValue(&script), Tcl_DStringLength(&script), TCL_EVAL_GLOBAL);
+    Tcl_DStringFree(&script);
+    return result;
+}
 
 /*
  * Definitions of the Oracle function vectors. Taken from
@@ -875,7 +893,8 @@ Oratcl_Init(Tcl_Interp *interp)
     }
 
     /* the oralob and oralong commands are Tcl procedures; they must evaluate */
-    if (Oralob_Init(interp) != TCL_OK || Oralong_Init(interp) != TCL_OK) {
+    if (Oralob_Init(interp) != TCL_OK || Oralong_Init(interp) != TCL_OK ||
+        Oratcl_InitUtils(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 

@@ -46,8 +46,11 @@ set testlist [list \
 		taf.test \
 		types26.test \
 		sql26.test \
+		logondialog.test \
 	]
 
+# Keep logondialog.test last: Tk remains loaded after its opt-in GUI tests,
+# and tcltest can otherwise exit from a later file's cleanupTests.
 #	This test hasn't worked right in ages
 #		 i18n.test
 

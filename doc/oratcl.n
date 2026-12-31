@@ -77,6 +77,23 @@ OCI_FO_ERROR event, returning $::oratcl::codes(OCI_FO_RETRY) asks the client to
 try the failover again; any other result means no retry.  The retry has not
 been verified against a RAC database.
 .TP
+.B ::Oratcl::logonDialog \fI?option value ...?\fR
+.br
+Display a modal Tk logon dialog and return the \fBoralogon\fR handle, or an
+empty string on cancellation or window close. Login errors are displayed for
+retry. Options are \fB\-user\fR (\fB\-u\fR), \fB\-password\fR (\fB\-p\fR),
+\fB\-service\fR (\fB\-s\fR), \fB\-host\fR, \fB\-port\fR,
+\fB\-type tns|url\fR and \fB\-tilewidgets\fR (\fB\-tw\fR) followed by a theme.
+Invalid options, incomplete pairs and a second concurrent dialog are errors.
+Tk is loaded when the dialog
+is invoked, not by \fBpackage require Oratcl\fR; unavailable Tk or display
+raises a Tcl error. The legacy \fB::Oratcl::utils::logonBox\fR shares this
+implementation; it now rejects invalid options, handles window closure, no
+longer truncates edited usernames or passwords to 30 characters, clears its
+password variable on exit, and no longer attempts the optional
+\fBtopmost\fR command. The internal \fBlimitEntry\fR helper is removed and
+the logo image now has a namespaced name.
+.TP
 .B oralogoff \fIlogon\-handle\fR
 .br
 Logoff from the Oracle server

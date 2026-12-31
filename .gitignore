@@ -18,6 +18,8 @@ autom4te.cache/
 configure~
 pkgIndex.tcl
 teapot.txt
+oratcl_utils_embedded.h
+oratcl_utils_embedded.h.tmp
 
 # Editor/OS
 .DS_Store

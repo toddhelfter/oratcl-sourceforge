@@ -249,9 +249,12 @@ goal is to make the utilities available with a single `package require Oratcl`.
   `Oratcl::utils` separately. Prefer embedding Tcl in the C library, as `oralob` and `oralong` do, over rewriting the
   GUI in C. If embedding, keep the source and embedded copy in sync and account for the loss of source-file traceback
   locations. A C rewrite is an alternative, not a requirement.
-- [ ] Expose public utilities under `::Oratcl` (for example, `::Oratcl::logonBox`), with implementation helpers in a
+- [ ] Expose public utilities under `::Oratcl`, with implementation helpers in a
   separate namespace. Backward compatibility with `::Oratcl::utils` is not a goal. Document observable changes in the
   CHANGELOG, upgrading guide and command documentation.
+- [x] Add `::Oratcl::logonDialog` to the main package as embedded Tcl; the build generates its embedded source from
+  `library/oratcl_utils.tcl`. The legacy `::Oratcl::utils::logonBox` remains available. The dialog tests pass on
+  WSL with Tk 9.1 and a real Oracle login; the Tk interaction tests also pass on the Raspberry Pi with a mock login.
 - [x] Replace `prettyDesc` with an `oradesc` format option, for example
   `oradesc $handle $table -format sqlplus`. Return the SQL*Plus-style description as a string instead of printing it;
   preserve the existing structured result when no format is requested. Leave room for future formats such as JSON,

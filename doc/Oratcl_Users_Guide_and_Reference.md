@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Logon dialog.** `package require Oratcl` now supplies `::Oratcl::logonDialog`, so scripts can use `set lda [::Oratcl::logonDialog]` without requiring `Oratcl::utils`. The legacy `::Oratcl::utils::logonBox` remains available and shares the implementation. It now rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it no longer attempts an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
+
 **Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a SQL*Plus-style table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table -format sqlplus]`. The new option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
 
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
@@ -200,7 +202,7 @@ own timing requirements.
 | `ORACLE_SID` | Oracle's default local database instance identifier, used by the Oracle client for a local connection. A remote connection with a connect identifier does not need it. |
 | `NLS_LANG` | Oracle language, territory and client character set. In 5.0.2, if it is unset or names no character set, Oratcl requests AL32UTF8; an explicitly named character set is used as is. The client reads it at the first logon. See `oraclient nls_lang` below before using a non-UTF-8 character set. |
 | `ORA_SUPPRESS_ERROR_URL` | Oracle client setting for suppressing error-message help URLs. `oraclient suppresserrorurl` reports the environment setting until explicitly set through `oraclient`, which takes precedence. |
-| `TNS_ADMIN` / `HOME` | `Oratcl::utils` uses `TNS_ADMIN` to look for `tnsnames.ora` and `HOME` to look for `.tnsnames.ora` when building the `logonBox` TNS list. It also checks under `ORACLE_HOME`; Oracle's client has its own network-configuration search rules. |
+| `TNS_ADMIN` / `HOME` | The themed logon dialog uses `TNS_ADMIN` to look for `tnsnames.ora` and `HOME` to look for `.tnsnames.ora` when building its TNS list. It also checks under `ORACLE_HOME`; Oracle's client has its own network-configuration search rules. |
 
 The live database test suite additionally reads these variables; they are not required by
 applications:
@@ -209,6 +211,7 @@ applications:
 |---|---|
 | `ORA_TEST_USER`, `ORA_TEST_PW`, `ORA_TEST_SERVER` | Test username, password and remote connect identifier. The suite prompts for any that are unset; an empty server selects a local connection. Supply credentials through the environment, not a file. |
 | `ORA_TEST_THREADS` | Integer number of worker threads for the threaded logon test; the default is 16. The test needs the Thread package. |
+| `ORATCL_TEST_TK`, `ORATCL_TEST_TK_LIVE` | Set the first to `1` for interactive-display dialog tests; also set the second to `1` for a real login using the `ORA_TEST_*` credentials. |
 | `ORA_TEST_TAF_CONNECT` | Connect string, including credentials and a TAF-enabled descriptor or alias, for the failover tests. Without it those tests skip; the main test user also needs `ALTER SYSTEM`. |
 | `ORA_TEST_TAF_COMPLETE` | When set along with `ORA_TEST_TAF_CONNECT`, enables the test expecting failover to complete, for example on RAC. Use `1` when that outcome is expected. |
 
@@ -3277,13 +3280,15 @@ package require Oratcl
 package require Oratcl::utils
 ```
 
-### logonBox
+### logonDialog
 
-`Oratcl::utils::logonBox ?options?` displays a Tk GUI database connection
+`::Oratcl::logonDialog ?options?` displays a Tk GUI database connection
 dialog (username/password/service, with TNS-name or host/port/service
 "Easy Connect" style entry) and calls `oralogon` on the caller's behalf when
 the user clicks "Login". It supports both classic Tk widgets and themed `ttk`
-widgets.
+widgets. It is included in `package require Oratcl`; Tk is loaded only when the
+dialog is invoked, and a missing Tk or display produces a Tcl error.
+`::Oratcl::utils::logonBox` remains available as a legacy entry point.
 
 Recognized options:
 
@@ -3297,23 +3302,20 @@ Recognized options:
 | `-type` | `tns` (default) or `url` (Easy Connect host:port/service) |
 | `-tilewidgets` / `-tw` *theme* | Use `ttk` themed widgets instead of classic `tk`, with the given theme |
 
-The dialog is non-blocking (standard Tk event-driven behavior). On success,
-the resulting `oralogon` handle is stored in
-`::Oratcl::utils::OraTcl(lhandle)`; on cancel or failure it is left empty and
-any error text is placed in `::Oratcl::utils::OraTcl(error)`. A script that
-needs to wait for the dialog to close can use `tkwait variable
-::Oratcl::utils::OraTcl(button)`:
+The dialog waits for a successful login or cancellation while processing Tk
+events. It returns the logon handle on success or an empty string on cancel
+or window close. Login errors are displayed in the dialog so the user can
+retry. Unknown options, incomplete pairs and unsupported `-type` values
+raise Tcl errors.
 
 ```tcl
-package require Oratcl::utils
-Oratcl::utils::logonBox -tw clam
-tkwait variable ::Oratcl::utils::OraTcl(button)
-set lda $::Oratcl::utils::OraTcl(lhandle)
+package require Oratcl
+set lda [::Oratcl::logonDialog -tw clam]
 if {$lda ne {}} {
 	set sth [oraopen $lda]
 	# ... proceed as usual
 } else {
-	puts "connection cancelled: $::Oratcl::utils::OraTcl(error)"
+	puts "connection cancelled"
 }
 ```
 
