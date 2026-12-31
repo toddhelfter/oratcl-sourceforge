@@ -84,6 +84,13 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 **Table Wizard.** `::Oratcl::tableWizard` was previously unavailable and is now included in `package require Oratcl`. Existing scripts need no changes unless they define their own command by that name. It uses a caller-owned connection and can commit or roll back all work on it; see the GUI utilities section before using it.
 
+Earlier 5.1 development builds displayed and edited DATE and TIMESTAMP values with
+fixed formats including an era. The wizard now uses the session's `NLS_DATE_FORMAT`
+and `NLS_TIMESTAMP_FORMAT` for both display and input. Before editing, choose formats
+that include the time, fractional seconds, century and era when those are needed:
+Oracle can default omitted components and change the stored value. Unchanged values
+and the original values used for row matching retain their full precision.
+
 **Logon dialog.** `::Oratcl::utils::logonBox` is removed. Replace calls, including imported `logonBox` calls, with `::Oratcl::logonDialog`, which is supplied by `package require Oratcl` without requiring `Oratcl::utils`. The new dialog rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it does not attempt an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
 
 **Utility package.** The separate `Oratcl::utils` package is removed; `package require Oratcl::utils` no longer works with the 5.1 distribution. Replace it with `package require Oratcl`, which includes the logon dialog. Its Tcl source remains in the source distribution for building, not as a separate runtime package.
@@ -3360,12 +3367,17 @@ Inserts distinguish omitted defaults from SQL NULL; Oracle treats an empty strin
 NULL. Input and original values used in conditions are limited to 3999 UTF-8 bytes
 and cannot contain NUL; exceeding a limit is an error, not truncation.
 
-Dates use `YYYY-MM-DD HH24:MI:SS AD` or `BC`, and timestamps add `.fraction` before
-the era. The format uses the session calendar and English era names, independently of
-`NLS_DATE_FORMAT`. Numbers use the session's numeric characters. If its calendar or
-numeric characters change, refresh before editing. The wizard never changes session
-NLS settings. It uses quoted identifiers and bound values. Updates compare the key
-and edited original values; deletes compare the key and all supported original values.
+Dates use the session's `NLS_DATE_FORMAT`; timestamps use `NLS_TIMESTAMP_FORMAT`.
+Numbers use the session's numeric characters. Oracle also applies the session
+calendar, date language and territory. **Editing a date or timestamp can lose
+components omitted by its session format**, such as time, fractional seconds,
+century or era. Set a format containing all needed components before editing.
+Unchanged values and row-matching snapshots retain full precision. If the session's
+date or timestamp format, date language, territory, calendar or numeric characters
+change, refresh before editing. The wizard never changes session NLS settings.
+
+The wizard uses quoted identifiers and bound values. Updates compare the key and
+edited original values; deletes compare the key and all supported original values.
 These checks do not detect changes to unsupported columns or changes that are later
 reversed. Refresh and retry if a row has changed or disappeared.
 

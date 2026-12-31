@@ -81,17 +81,23 @@ proc ::Oratcl::tableWizardImpl::run {logon sql binds {fetch 0}} {
 proc ::Oratcl::tableWizardImpl::sessionLocale {logon} {
     set rows [run $logon {
         select parameter, value from nls_session_parameters
-        where parameter in ('NLS_NUMERIC_CHARACTERS', 'NLS_CALENDAR')
+        where parameter in ('NLS_NUMERIC_CHARACTERS', 'NLS_CALENDAR',
+                            'NLS_DATE_FORMAT', 'NLS_TIMESTAMP_FORMAT',
+                            'NLS_DATE_LANGUAGE', 'NLS_TERRITORY')
     } {} 1]
     set locale {}
     foreach row $rows {
         dict set locale [lindex $row 0] [lindex $row 1]
     }
-    if {![dict exists $locale NLS_NUMERIC_CHARACTERS] ||
-        ![dict exists $locale NLS_CALENDAR]} {
-        error {cannot determine the session's numeric and calendar settings}
+    set settings {}
+    foreach name {NLS_NUMERIC_CHARACTERS NLS_CALENDAR NLS_DATE_FORMAT
+                  NLS_TIMESTAMP_FORMAT NLS_DATE_LANGUAGE NLS_TERRITORY} {
+        if {![dict exists $locale $name]} {
+            error "cannot determine the session's $name setting"
+        }
+        lappend settings [dict get $locale $name]
     }
-    return [list [dict get $locale NLS_NUMERIC_CHARACTERS] [dict get $locale NLS_CALENDAR]]
+    return $settings
 }
 
 proc ::Oratcl::tableWizardImpl::kind {type} {
@@ -110,26 +116,23 @@ proc ::Oratcl::tableWizardImpl::kind {type} {
 proc ::Oratcl::tableWizardImpl::displayExpr {column} {
     set name [identifier [dict get $column name]]
     switch -- [dict get $column kind] {
-        date {
-            return "to_char($name, 'YYYY-MM-DD HH24:MI:SS AD', 'NLS_DATE_LANGUAGE=AMERICAN')"
-        }
-        timestamp {
-            return "to_char($name, 'YYYY-MM-DD HH24:MI:SS.FF9 AD', 'NLS_DATE_LANGUAGE=AMERICAN')"
-        }
+        date - timestamp {return "to_char($name)"}
         unsupported {return "'<unsupported>'"}
         default {return $name}
     }
 }
 
+proc ::Oratcl::tableWizardImpl::snapshotExpr {column} {
+    set name [identifier [dict get $column name]]
+    # DUMP preserves the stored value independently of the session calendar.
+    return "case when $name is null then null else dump($name, 16) end"
+}
+
 proc ::Oratcl::tableWizardImpl::bindExpr {column name} {
     set value "substr(:$name, 2)"
     switch -- [dict get $column kind] {
-        date {
-            return "to_date($value, 'YYYY-MM-DD HH24:MI:SS AD', 'NLS_DATE_LANGUAGE=AMERICAN')"
-        }
-        timestamp {
-            return "to_timestamp($value, 'YYYY-MM-DD HH24:MI:SS.FF9 AD', 'NLS_DATE_LANGUAGE=AMERICAN')"
-        }
+        date {return "to_date($value)"}
+        timestamp {return "to_timestamp($value)"}
         default {return $value}
     }
 }
@@ -202,6 +205,11 @@ proc ::Oratcl::tableWizardImpl::selectRows {logon meta page {sort -1} {direction
     foreach col [dict get $meta columns] {
         lappend expressions [displayExpr $col]
     }
+    foreach col [dict get $meta columns] {
+        if {[dict get $col kind] in {date timestamp}} {
+            lappend expressions [snapshotExpr $col]
+        }
+    }
     set order rowid
     if {$sort >= 0} {
         set column [lindex [dict get $meta columns] $sort]
@@ -223,7 +231,24 @@ proc ::Oratcl::tableWizardImpl::predicate {column value name bindsVar} {
         return "$field is null"
     }
     lappend binds $name $value
+    if {[dict get $column kind] in {date timestamp}} {
+        return "nlssort(dump($field, 16), 'NLS_SORT=BINARY') = nlssort(substr(:$name, 2), 'NLS_SORT=BINARY')"
+    }
     return "$field = [bindExpr $column $name]"
+}
+
+proc ::Oratcl::tableWizardImpl::originalValue {columns row index} {
+    set column [lindex $columns $index]
+    if {[dict get $column kind] ni {date timestamp}} {
+        return [lindex $row [expr {$index + 1}]]
+    }
+    set position [expr {[llength $columns] + 1}]
+    for {set i 0} {$i < $index} {incr i} {
+        if {[dict get [lindex $columns $i] kind] in {date timestamp}} {
+            incr position
+        }
+    }
+    return [lindex $row $position]
 }
 
 proc ::Oratcl::tableWizardImpl::mutate {logon meta action row changes} {
@@ -298,7 +323,7 @@ proc ::Oratcl::tableWizardImpl::mutate {logon meta action row changes} {
         }
         foreach index $compare {
             set column [lindex $columns $index]
-            set old [lindex $row [expr {$index + 1}]]
+            set old [originalValue $columns $row $index]
             lappend conditions [predicate $column $old o$index binds]
         }
         if {$action eq "delete"} {
@@ -460,7 +485,8 @@ proc ::Oratcl::tableWizardImpl::refresh {id} {
     $window.table.rows delete [$window.table.rows children {}]
     set index 0
     foreach row $state($id,rows) {
-        $window.table.rows insert {} end -id r$index -values [lrange $row 1 end]
+        $window.table.rows insert {} end -id r$index \
+            -values [lrange $row 1 [llength [dict get $state($id,meta) columns]]]
         incr index
     }
     set state($id,status) "Page [expr {$state($id,page) + 1}], $index rows"
@@ -526,7 +552,7 @@ proc ::Oratcl::tableWizardImpl::selected {id} {
 proc ::Oratcl::tableWizardImpl::checkLocale {id} {
     variable state
     if {[sessionLocale $state($id,logon)] ne $state($id,locale)} {
-        error {the session's numeric or calendar setting changed; refresh the table before editing}
+        error {the session's NLS settings changed; refresh the table before editing}
     }
 }
 
@@ -577,7 +603,7 @@ proc ::Oratcl::tableWizardImpl::edit {id action} {
     wm title $dialog [expr {$action eq "insert" ? "Add row" : "Edit row"}]
     wm transient $dialog $parent
     ttk::label $dialog.help -wraplength 700 -justify left -text \
-        {Choose value, NULL, or (for inserts) default. Oracle treats an empty string as NULL. Dates use YYYY-MM-DD HH24:MI:SS AD/BC in the session calendar; timestamps also require .fraction.}
+        {Choose value, NULL, or (for inserts) default. Oracle treats an empty string as NULL. Dates and timestamps use the session's NLS formats; editing may lose components those formats omit.}
     grid $dialog.help -row 0 -column 0 -columnspan 3 -sticky ew -padx 6 -pady 4
     canvas $dialog.canvas -width 750 -height 450 -highlightthickness 0 \
         -yscrollcommand [list $dialog.scroll set] -xscrollcommand [list $dialog.xscroll set]

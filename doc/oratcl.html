@@ -128,11 +128,15 @@
           as NULL. Input and original values used in conditions cannot
           contain NUL or exceed 3999 UTF-8 bytes.
 
-          Dates use YYYY-MM-DD HH24:MI:SS AD or BC, timestamps add
-          .fraction before the era, using the session calendar and English
-          era names independently of NLS_DATE_FORMAT. Numbers use the
-          session numeric characters. Refresh after changing NLS_CALENDAR
-          or NLS_NUMERIC_CHARACTERS; the wizard does not change NLS settings.
+          Dates now use the session's NLS_DATE_FORMAT and timestamps use
+          NLS_TIMESTAMP_FORMAT for display and input; earlier 5.1 development
+          builds used fixed formats with an era. Editing can lose components
+          omitted by those formats, including time, fractional seconds,
+          century or era. Set formats containing all needed components before
+          editing. Unchanged values and row-matching snapshots retain full
+          precision. Numbers use the session numeric characters. Refresh after
+          changing the date or timestamp format, date language, territory,
+          calendar or numeric characters; the wizard does not change NLS.
           Identifiers are quoted and values bound. Updates check the original
           key and edited values; deletes check the key and all supported
           original values. Changes to unsupported columns or changes later

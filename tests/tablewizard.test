@@ -137,9 +137,19 @@ namespace eval ::tcl::test::tablewizard {
         }
     }
 
+    proc fullDateFormats {} {
+        variable logon
+        ::Oratcl::tableWizardImpl::run $logon {
+            alter session set nls_date_format = 'YYYY-MM-DD HH24:MI:SS AD'
+        } {}
+        ::Oratcl::tableWizardImpl::run $logon {
+            alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI:SS.FF9 AD'
+        } {}
+    }
+
     test tablewizard-2.0 {CRUD, cursor-like strings, date round trips and stale writes} {
         -constraints tablewizard_live
-        -setup {startTable}
+        -setup {startTable; fullDateFormats}
         -body {
             set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
             ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
@@ -150,7 +160,7 @@ namespace eval ::tcl::test::tablewizard {
             set stale [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 stale]} message]
             set current [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
             ::Oratcl::tableWizardImpl::mutate $logon $meta delete $current {}
-            list [dict get $meta keys] [lrange $row 1 end] $stale \
+            list [dict get $meta keys] [lrange $row 1 4] $stale \
                 [string match {expected one affected row*} $message] \
                 [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]
         }
@@ -270,12 +280,14 @@ namespace eval ::tcl::test::tablewizard {
 
     test tablewizard-2.6 {calendar changes are detected and dates round trip in the session calendar} {
         -constraints tablewizard_live
-        -setup {startTable}
+        -setup {startTable; fullDateFormats}
         -body {
             set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
             set window [::Oratcl::tableWizard $logon $table]
             set id [string range $window [string length .oratclTableWizard] end]
             ::Oratcl::tableWizardImpl::run $logon {alter session set nls_calendar = 'THAI BUDDHA'} {}
+            ::Oratcl::tableWizardImpl::run $logon \
+                {alter session set nls_date_format = 'YYYY-MM-DD HH24:MI:SS AD'} {}
             set changed [expr {$::Oratcl::tableWizardImpl::state($id,locale) ne \
                 [::Oratcl::tableWizardImpl::sessionLocale $logon]}]
             set blocked [expr {!$changed || [catch {::Oratcl::tableWizardImpl::checkLocale $id}]}]
@@ -425,6 +437,155 @@ namespace eval ::tcl::test::tablewizard {
             stopTable
         }
         -result {1 1 3}
+    }
+
+    test tablewizard-2.13 {session formats display and edit dates while unchanged precision is preserved} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, to_date('2026-03-15 12:34:56', 'YYYY-MM-DD HH24:MI:SS'),
+                        timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set window [::Oratcl::tableWizard $logon $table]
+            set displayed [$window.table.rows item r0 -values]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 unchanged_date]
+            set query "select to_char(D, 'YYYY-MM-DD HH24:MI:SS'),
+                to_char(TS, 'YYYY-MM-DD HH24:MI:SS.FF6') from $table"
+            set preserved [lindex [::Oratcl::tableWizardImpl::run $logon $query {} 1] 0]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 2 16-MAR-26 3 {2026-03-16 10:11}]
+            set edited [lindex [::Oratcl::tableWizardImpl::run $logon $query {} 1] 0]
+            destroy $window
+            list [llength $displayed] [lrange $displayed 2 3] $preserved $edited
+        }
+        -cleanup {stopTable}
+        -result {4 {15-MAR-26 {2026-03-15 12:34}} {{2026-03-15 12:34:56} {2026-03-15 12:34:56.123456}} {{2026-03-16 00:00:00} {2026-03-16 10:11:00.000000}}}
+    }
+
+    test tablewizard-2.14 {stale checks detect hidden date and timestamp changes} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, to_date('2026-03-15 12:34:56', 'YYYY-MM-DD HH24:MI:SS'),
+                        timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::run $logon "update $table set D = D + 1/24" {}
+            set staleDate [catch {::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}}]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::run $logon "update $table set TS = TS + interval '1' second" {}
+            set staleTimestamp [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 3 {2026-03-16 10:11}]}]
+            list $staleDate $staleTimestamp [llength [::Oratcl::tableWizardImpl::selectRows $logon $meta 0]]
+        }
+        -cleanup {stopTable}
+        -result {1 1 1}
+    }
+
+    test tablewizard-2.15 {changing session date formats and language requires refresh} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'YYYY-MM-DD'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_timestamp_format = 'YYYY-MM-DD HH24:MI'} {}
+            set window [::Oratcl::tableWizard $logon $table]
+            set id [string range $window [string length .oratclTableWizard] end]
+            set blocked {}
+            foreach sql {
+                {alter session set nls_date_format = 'DD-MON-RR'}
+                {alter session set nls_timestamp_format = 'DD-MON-RR HH24:MI:SS.FF'}
+                {alter session set nls_date_language = 'FRENCH'}
+                {alter session set nls_territory = 'FRANCE'}
+            } {
+                ::Oratcl::tableWizardImpl::run $logon $sql {}
+                lappend blocked [catch {::Oratcl::tableWizardImpl::checkLocale $id}]
+                ::Oratcl::tableWizardImpl::refresh $id
+            }
+            destroy $window
+            set blocked
+        }
+        -cleanup {stopTable}
+        -result {1 1 1 1}
+    }
+
+    test tablewizard-2.16 {date primary keys use full-precision values even when display omits time} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'AMERICAN'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table drop primary key" {}
+            ::Oratcl::tableWizardImpl::run $logon "alter table $table add primary key (D)" {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (1, to_date('2026-03-15 12:00:00', 'YYYY-MM-DD HH24:MI:SS'))" {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (2, to_date('2026-03-15 13:00:00', 'YYYY-MM-DD HH24:MI:SS'))" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set rows [::Oratcl::tableWizardImpl::selectRows $logon $meta 0 0 ASC]
+            set first [lindex $rows 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $first [dict create 1 edited]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0 0 ASC] 0]
+            ::Oratcl::tableWizardImpl::run $logon \
+                "update $table set D = D + 1/1440 where rowid = substr(:rid, 2)" \
+                [list rid [lindex $row 0]]
+            set stale [catch {::Oratcl::tableWizardImpl::mutate $logon $meta update $row \
+                [dict create 1 stale]}]
+            set names [::Oratcl::tableWizardImpl::run $logon \
+                "select NAME from $table order by ID" {} 1]
+            list [dict get $meta keys] [lindex $first 3] [lindex [lindex $rows 1] 3] $stale $names
+        }
+        -cleanup {stopTable}
+        -result {2 15-MAR-26 15-MAR-26 1 {edited preset}}
+    }
+
+    test tablewizard-2.17 {localized session date text can be inserted unchanged} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_language = 'FRENCH'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_date_format = 'DD-MON-RR'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D)
+                values (1, date '2026-02-15')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta insert {} \
+                [dict create 0 2 2 [lindex $row 3]]
+            ::Oratcl::tableWizardImpl::run $logon \
+                "select to_char(D, 'YYYY-MM-DD') from $table order by ID" {} 1
+        }
+        -cleanup {stopTable}
+        -result {2026-02-15 2026-02-15}
+    }
+
+    test tablewizard-2.18 {full-precision snapshots work with a non-Gregorian calendar and linguistic comparisons} {
+        -constraints tablewizard_live
+        -setup {startTable}
+        -body {
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_calendar = 'JAPANESE IMPERIAL'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_comp = 'LINGUISTIC'} {}
+            ::Oratcl::tableWizardImpl::run $logon {alter session set nls_sort = 'BINARY_CI'} {}
+            ::Oratcl::tableWizardImpl::run $logon "insert into $table (ID, D, TS)
+                values (1, date '2026-03-15', timestamp '2026-03-15 12:34:56.123456')" {}
+            set meta [::Oratcl::tableWizardImpl::metadata $logon {} $table]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta update $row [dict create 1 edited]
+            set row [lindex [::Oratcl::tableWizardImpl::selectRows $logon $meta 0] 0]
+            ::Oratcl::tableWizardImpl::mutate $logon $meta delete $row {}
+            ::Oratcl::tableWizardImpl::selectRows $logon $meta 0
+        }
+        -cleanup {stopTable}
+        -result {}
     }
 
     if {[info exists ::tk_version]} {
