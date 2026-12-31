@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Behavior change (Story 29):** `::Oratcl::logonDialog` and the legacy `::Oratcl::utils::logonBox` now accept `--image path` instead of rejecting it. Tk-supported image files replace the default logo and are scaled down to fit its 90-by-87-pixel area; invalid or unsupported files raise an error. JPEG support depends on the installed Tk image handlers; PNG is a portable alternative.
 - **Behavior change (Story 29):** `package require Oratcl` now provides the embedded `::Oratcl::logonDialog`; Tk is loaded only when the dialog is invoked. The legacy `Oratcl::utils::logonBox` remains available, but now rejects invalid options and concurrent dialogs, handles window closure and repeated use, no longer truncates edited usernames and passwords to 30 characters, clears the password on exit, and passes credentials to `oralogon` as data. It no longer attempts the optional `topmost` command; the old internal `limitEntry` helper is removed and the logo image has a namespaced name.
 - **Behavior change (Story 29):** `Oratcl::utils::prettyDesc`, which printed a SQL*Plus-style description, is removed. Use `puts [oradesc $handle $table -format sqlplus]` instead; the new option returns the formatted description without printing it. The default `oradesc` result remains a structured list; its wrong-argument message now includes the new option.
 - **Internal refactor:** Moved column allocation, metadata, fetch conversion and `oracols` from `generic/oratcl.c` to `generic/oracols.c`. No intended behavior change.

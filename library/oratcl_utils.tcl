@@ -34,12 +34,49 @@ proc ::Oratcl::utils::runLogonDialog args {
 	set OraTcl(lhandle) {}
 	set OraTcl(error) {}
 	set window {}
+	set temporaryImages {}
 
 	try {
 		Oratcl::utils::parseArgs $args
-		if {! [info exists OraTcl(image)] || $OraTcl(image) ni [image names]} {
-			Oratcl::utils::makeImage
+		if {[info exists OraTcl(imageFile)]} {
+			if {$OraTcl(imageFile) eq {}} {
+				return -code error {--image requires a nonempty file path}
+			}
+			set displayImage [image create photo -file $OraTcl(imageFile)]
+			lappend temporaryImages $displayImage
+			set width [image width $displayImage]
+			set height [image height $displayImage]
+			if {$width > 90 || $height > 87} {
+				if {$width * 87 >= $height * 90} {
+					set zoom 90
+					set subsample $width
+				} else {
+					set zoom 87
+					set subsample $height
+				}
+				set scaledWidth [expr {($width * $zoom + $subsample - 1) / $subsample}]
+				set scaledHeight [expr {($height * $zoom + $subsample - 1) / $subsample}]
+				set scaledImage [image create photo -width $scaledWidth -height $scaledHeight]
+				lappend temporaryImages $scaledImage
+				# Tk subsamples before zooming, so sample each destination pixel directly.
+				for {set y 0} {$y < $scaledHeight} {incr y} {
+					set sourceY [expr {(2 * $y + 1) * $height / (2 * $scaledHeight)}]
+					for {set x 0} {$x < $scaledWidth} {incr x} {
+						set sourceX [expr {(2 * $x + 1) * $width / (2 * $scaledWidth)}]
+						$scaledImage copy $displayImage \
+							-from $sourceX $sourceY [expr {$sourceX + 1}] [expr {$sourceY + 1}] \
+							-to $x $y
+					}
+				}
+				set displayImage $scaledImage
+			}
+		} else {
+			if {! [info exists OraTcl(image)] || $OraTcl(image) ni [image names]} {
+				Oratcl::utils::makeImage
+			}
+			set displayImage $OraTcl(image)
 		}
+		set OraTcl(displayImage) $displayImage
 
 		set window [toplevel .oralogon]
 		set OraTcl(top) $window
@@ -75,6 +112,12 @@ proc ::Oratcl::utils::runLogonDialog args {
 		if {$window ne {} && [winfo exists $window]} {
 			destroy $window
 		}
+		foreach img $temporaryImages {
+			if {$img in [image names]} {
+				image delete $img
+			}
+		}
+		unset -nocomplain OraTcl(displayImage) OraTcl(imageFile)
 		set OraTcl(pswd) {}
 	}
 }
@@ -119,7 +162,7 @@ proc ::Oratcl::utils::ttk_display {} {
 
 	set OraTcl(win.pict_c) [
 		ttk::label $OraTcl(win).pict_c \
-			-image $OraTcl(image) \
+			-image $OraTcl(displayImage) \
 	]
 	set OraTcl(win.user_l) [ \
 		ttk::label $OraTcl(win).user_l \
@@ -277,7 +320,7 @@ proc ::Oratcl::utils::tk_display {} {
 
 	set OraTcl(win.pict_c) [
 		label $OraTcl(win).pict_c \
-			-image $OraTcl(image) \
+			-image $OraTcl(displayImage) \
 	]
 	set OraTcl(win.user_l) [ \
 		label $OraTcl(win).user_l \
@@ -493,6 +536,7 @@ proc ::Oratcl::utils::parseArgs args {
 	set OraTcl(theme) default
 	set OraTcl(option,url) false
 	set OraTcl(option,tns) true
+	unset -nocomplain OraTcl(imageFile)
 
 	if {[llength [lindex $args 0]] % 2 != 0} {
 		return -code error {options must be supplied as option-value pairs}
@@ -533,6 +577,9 @@ proc ::Oratcl::utils::parseArgs args {
 			}
 			-port {
 				set OraTcl(port) $arg
+			}
+			--image {
+				set OraTcl(imageFile) $arg
 			}
 			-ft -
 			-frametitle { }

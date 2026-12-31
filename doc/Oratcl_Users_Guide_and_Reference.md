@@ -84,6 +84,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 **Logon dialog.** `package require Oratcl` now supplies `::Oratcl::logonDialog`, so scripts can use `set lda [::Oratcl::logonDialog]` without requiring `Oratcl::utils`. The legacy `::Oratcl::utils::logonBox` remains available and shares the implementation. It now rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it no longer attempts an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
 
+The dialog now accepts `--image path` to replace its default logo; this option was previously rejected. Scripts may remove any workaround for that rejection. Use a format supported by the installed Tk image handlers (for example PNG); an unreadable or unsupported file raises an error.
+
 **Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a SQL*Plus-style table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table -format sqlplus]`. The new option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
 
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
@@ -3301,12 +3303,19 @@ Recognized options:
 | `-port` | Pre-fill the port, for `-type url` mode (defaults to 1521) |
 | `-type` | `tns` (default) or `url` (Easy Connect host:port/service) |
 | `-tilewidgets` / `-tw` *theme* | Use `ttk` themed widgets instead of classic `tk`, with the given theme |
+| `--image` *path* | Replace the default logo with an image file supported by the installed Tk image handlers |
 
 The dialog waits for a successful login or cancellation while processing Tk
 events. It returns the logon handle on success or an empty string on cancel
 or window close. Login errors are displayed in the dialog so the user can
 retry. Unknown options, incomplete pairs and unsupported `-type` values
 raise Tcl errors.
+
+Images larger than 90 by 87 pixels are scaled down to fit that area while
+preserving their aspect ratio; smaller images are not enlarged. The default
+logo is used when `--image` is omitted. Invalid paths and unsupported image
+formats raise Tcl errors. PNG is supported by modern Tk; JPEG requires an
+installed Tk image handler that supports it.
 
 ```tcl
 package require Oratcl

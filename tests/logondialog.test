@@ -290,6 +290,105 @@ namespace eval ::tcl::test::logondialog {
         -result 1
     }
 
+    test logondialog-2.8 {custom PNGs fit both dialog styles and are cleaned up} {
+        -constraints logondialog_gui
+        -setup {
+            set paths {}
+            foreach {width height} {200 100 100 200 40 20 200 1} {
+                set channel [file tempfile path]
+                close $channel
+                lappend paths $path
+                set img [image create photo -width $width -height $height]
+                $img put #ff0000 -to 0 0 [expr {$width / 2}] $height
+                $img put #0000ff -to [expr {$width / 2}] 0 $width $height
+                $img write $path -format png
+                image delete $img
+            }
+        }
+        -body {
+            set action {
+                set img [.oralogon.win.pict_c cget -image]
+                set width [image width $img]
+                set height [image height $img]
+                set ::tcl::test::logondialog::observed \
+                    [list $width $height $img \
+                        [$img get [expr {$width / 4}] [expr {$height / 2}]] \
+                        [$img get [expr {$width * 3 / 4}] [expr {$height / 2}]]]
+                .oralogon.btn.close invoke
+            }
+            runDialog $action
+            set defaultImage [lindex $observed 2]
+            set before [lsort [image names]]
+            set sizes {}
+            set deleted {}
+            set colors {}
+            foreach path $paths options {{} {-tw default} {} {}} {
+                runDialog $action --image $path {*}$options
+                lappend sizes [lrange $observed 0 1]
+                lappend deleted [expr {[lindex $observed 2] ni [image names]}]
+                lappend colors [lrange $observed 3 4]
+            }
+            runDialog $action
+            list $sizes $deleted $colors [expr {[lindex $observed 2] eq $defaultImage}] \
+                [expr {$before eq [lsort [image names]]}]
+        }
+        -cleanup {
+            foreach path $paths {
+                file delete $path
+            }
+        }
+        -result {{{90 45} {44 87} {40 20} {90 1}} {1 1 1 1} {{{255 0 0} {0 0 255}} {{255 0 0} {0 0 255}} {{255 0 0} {0 0 255}} {{255 0 0} {0 0 255}}} 1 1}
+    }
+
+    test logondialog-2.9 {bad image paths and data fail without leaking images or windows} {
+        -constraints logondialog_gui
+        -setup {
+            set channel [file tempfile path]
+            puts $channel {not an image}
+            close $channel
+            set missing "${path}-missing"
+        }
+        -body {
+            set before [lsort [image names]]
+            set emptyCode [catch {::Oratcl::logonDialog --image {}} emptyMessage]
+            set missingCode [catch {::Oratcl::logonDialog --image $missing} missingMessage]
+            set invalidCode [catch {::Oratcl::logonDialog --image $path} invalidMessage]
+            list $emptyCode $emptyMessage $missingCode [expr {$missingMessage ne {}}] \
+                $invalidCode [expr {$invalidMessage ne {}}] \
+                [expr {$before eq [lsort [image names]]}] [winfo exists .oralogon]
+        }
+        -cleanup {
+            file delete $path
+        }
+        -result {1 {--image requires a nonempty file path} 1 1 1 1 1 0}
+    }
+
+    test logondialog-2.10 {scaled PNG preserves transparency} {
+        -constraints logondialog_gui
+        -setup {
+            set channel [file tempfile path]
+            close $channel
+            set img [image create photo -width 200 -height 100]
+            $img put #ff0000 -to 0 0 200 100
+            $img transparency set 50 50 1
+            $img write $path -format png
+            image delete $img
+        }
+        -body {
+            runDialog {
+                set img [.oralogon.win.pict_c cget -image]
+                set ::tcl::test::logondialog::transparent \
+                    [list [$img transparency get 22 22] [$img transparency get 23 22]]
+                .oralogon.btn.close invoke
+            } --image $path
+            set transparent
+        }
+        -cleanup {
+            file delete $path
+        }
+        -result {1 0}
+    }
+
     test logondialog-3.0 {dialog establishes and returns a real Oracle connection} {
         -constraints {logondialog_gui logondialog_live}
         -body {

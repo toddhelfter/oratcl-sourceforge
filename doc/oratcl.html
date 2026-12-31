@@ -85,8 +85,14 @@
           Displays a modal Tk logon dialog. Returns the oralogon handle on
           success, or an empty string on cancel or window close. Login errors
           are displayed for retry. Options: -user (-u), -password (-p),
-          -service (-s), -host, -port, -type tns|url and -tilewidgets (-tw)
-          with a theme. Invalid options, incomplete pairs and concurrent
+          -service (-s), -host, -port, -type tns|url, -tilewidgets (-tw)
+          with a theme and --image with a file path. The image replaces the
+          default logo and is scaled down proportionally to fit 90 by 87
+          pixels; smaller images are not enlarged. The installed Tk must
+          support the format (for example PNG); JPEG requires a suitable
+          installed image handler. Unreadable or unsupported images raise
+          Tcl errors. Previously --image was rejected. Invalid options,
+          incomplete pairs and concurrent
           dialogs are errors.
           Tk loads only when invoked; missing Tk or display raises a Tcl error.
           The legacy ::Oratcl::utils::logonBox shares this implementation. It

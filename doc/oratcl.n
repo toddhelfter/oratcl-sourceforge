@@ -83,7 +83,12 @@ Display a modal Tk logon dialog and return the \fBoralogon\fR handle, or an
 empty string on cancellation or window close. Login errors are displayed for
 retry. Options are \fB\-user\fR (\fB\-u\fR), \fB\-password\fR (\fB\-p\fR),
 \fB\-service\fR (\fB\-s\fR), \fB\-host\fR, \fB\-port\fR,
-\fB\-type tns|url\fR and \fB\-tilewidgets\fR (\fB\-tw\fR) followed by a theme.
+\fB\-type tns|url\fR, \fB\-tilewidgets\fR (\fB\-tw\fR) followed by a theme,
+and \fB\-\-image\fR followed by an image file path. The image replaces the
+default logo and is scaled down proportionally to fit 90 by 87 pixels; smaller
+images are not enlarged. Tk must support the image format (for example PNG);
+JPEG requires a suitable installed image handler. An unreadable or unsupported
+image raises a Tcl error. Previously \fB\-\-image\fR was rejected.
 Invalid options, incomplete pairs and a second concurrent dialog are errors.
 Tk is loaded when the dialog
 is invoked, not by \fBpackage require Oratcl\fR; unavailable Tk or display
