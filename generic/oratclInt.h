@@ -101,6 +101,7 @@ typedef struct OratclLogs {
 	ub4		pending_mode;
 	Tcl_Obj		*pending_args;
 	Tcl_ObjCmdProc	*pending_proc;
+	Tcl_Obj		*trace_labels[3];
 	int		logid;		/* login handle id	*/
 	int		ora_rc;		/* oracle return code	*/
 	Tcl_DString	ora_err;	/* oracle error text	*/

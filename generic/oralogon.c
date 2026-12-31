@@ -123,6 +123,7 @@ Oratcl_Logon(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
     LogPtr->pending_mode = OCI_DEFAULT;
     LogPtr->pending_args = NULL;
     LogPtr->pending_proc = NULL;
+    memset(LogPtr->trace_labels, 0, sizeof(LogPtr->trace_labels));
     LogPtr->ora_rc = OCI_SUCCESS;
     LogPtr->failovercallback = NULL;
     LogPtr->interp = NULL;

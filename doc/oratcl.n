@@ -130,17 +130,15 @@ handles.
 \fBOraopen\fR raises a Tcl error if the logon handle specified is not open.
 .sp
 .TP
-.B oraconfig \fIstatement\-handle ?name ?value??\fR
+.B oraconfig \fIstatement\-handle|logon\-handle ?name ?value? ...?\fR
 .br
-Configure a \fIstatement\-handle\fR or retrieve configuration information
-about a \fIstatement\-handle\fR.  If no arguments are provided, 
-\fBoraconfig\fR returns a list of \fIname\-value\fR pairs.  If \fIname\fR
-is provided, the associated \fIvalue\fR will be returned.  If both 
-\fIname\fR and \fIvalue\fR are provided, \fBoraconfig\fR will configure
-the \fIstatement\-handle\fR as directed.  For numeric \fIvalue\fRs, 
+Configure or retrieve options for a statement or logon handle. With only
+the handle, \fBoraconfig\fR returns a list of \fIname\-value\fR pairs. With
+a \fIname\fR it returns the value; with \fIname\-value\fR pairs it sets them.
+For statement options with numeric \fIvalue\fRs,
 a \fIvalue\fR less than or equal to zero or greater than the stated 
 maximum will cause \fBOratcl\fR to raise a TCL error.  \fIName\fR may 
-be one of the following:
+be one of the following for a statement handle:
 .RS .5i
 .IP \fIlongsize\fR 1i
 Sets or returns the maximum amount of LONG, LONG RAW or JSON data returned
@@ -192,11 +190,21 @@ fetch buffers. A REF CURSOR is described at execution. An older client may
 describe BOOLEAN as another type, to which this option does not apply.
 .RE
 .sp
+With a logon handle, \fBoraconfig\fR sets or reads the connection tracing
+labels \fImodule\fR (maximum 48 UTF-8 bytes), \fIaction\fR (32 bytes), and
+\fIclientidentifier\fR (64 bytes). Empty strings clear labels. NUL characters,
+overlong values and client identifiers beginning with a colon are errors.
+All values are validated before any are set; if an OCI call fails, earlier
+successful settings remain. Changes reach Oracle on a subsequent round trip.
+Readback is the value set through Oratcl, initially empty, not necessarily
+the server's current value or default. Clear or replace labels when reusing
+a connection. They are for tracing, not authentication; do not include passwords.
+.sp
 .TP
 .B oraclient \fI?name ?value??\fR
 .br
 Sets or returns the settings of the Oracle client library.  Unlike the options
-of \fBoraconfig\fR, which belong to a statement handle, these apply to the whole
+of \fBoraconfig\fR, which belong to a statement or logon handle, these apply to the whole
 process: the Oracle client reads them once and applies them to every logon.
 Without arguments \fBoraclient\fR returns a list of the names and their values;
 with a \fIname\fR it returns that value; with a \fIname\fR and a \fIvalue\fR it sets

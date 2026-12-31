@@ -923,6 +923,40 @@ namespace eval ::tcl::test::oraping {
         -result {1 {orabreak: OCI cancellation failed (status -2); interrupted operation: simulated OCIPing diagnostic} 1 1 {ORATCL ASYNC_BUSY} 0}
     }
 
+    test oraping-3.22 {connection labels cannot overlap a pending async operation} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set blocked [catch {oraconfig $lda module test} message options]
+                set errorCode [dict get $options -errorcode]
+                orabreak $lda
+                oraconfig $lda module test
+                set configured [oraconfig $lda module]
+                oralogoff $lda
+                puts [list $first $blocked $errorCode $configured]
+            }
+        }
+        -result {-3123 1 {ORATCL ASYNC_BUSY} test}
+    }
+
+    test oraping-3.23 {connection label errors report the partial update and OCI diagnostic} {
+        -constraints ping_mock
+        -body {
+            mockRun trace_error {
+                set lda [oralogon $connection]
+                set failed [catch {
+                    oraconfig $lda module first action fail clientidentifier never
+                } message]
+                set result [list $failed $message [oramsg $lda rc] [oraconfig $lda]]
+                oralogoff $lda
+                puts $result
+            }
+        }
+        -result {1 {simulated OCIPing diagnostic} 3135 {module first action {} clientidentifier {}}}
+    }
+
     if {$mockLibrary ne {}} {
         file delete $mockLibrary
     }

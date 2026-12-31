@@ -184,6 +184,91 @@ namespace eval ::tcl::test::oraconfig {
 	-result {1 1 1 1 0 0}
     }
 
+    proc traceValues {stm} {
+        oraparse $stm {select sys_context('USERENV','MODULE'),
+            sys_context('USERENV','ACTION'),
+            sys_context('USERENV','CLIENT_IDENTIFIER') from dual}
+        oraexec $stm
+        orafetch $stm -datavariable row
+        return $row
+    }
+
+    test oraconfig-4.1 {connection labels reach Oracle, clear and remain connection-local} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set other [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+            set otherStm [oraopen $other]
+        }
+        -body {
+            set defaults [oraconfig $lda]
+            set otherBefore [traceValues $otherStm]
+            oraconfig $lda module OratclTest action Reading clientidentifier client123
+            set configured [oraconfig $lda]
+            set server [traceValues $stm]
+            set otherAfter [traceValues $otherStm]
+            oraconfig $lda module {} action {} clientidentifier {}
+            list $defaults $configured $server [traceValues $stm] \
+                 [expr {$otherBefore eq $otherAfter}] [oraconfig $other]
+        }
+        -cleanup {
+            oraclose $stm
+            oraclose $otherStm
+            oralogoff $lda
+            oralogoff $other
+        }
+        -result {{module {} action {} clientidentifier {}} {module OratclTest action Reading clientidentifier client123} {OratclTest Reading client123} {{} {} {}} 1 {module {} action {} clientidentifier {}}}
+    }
+
+    test oraconfig-4.2 {connection labels enforce byte limits and validate before setting} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            set module [string repeat \u00e9 24]
+            set action [string repeat a 32]
+            set client [string repeat c 64]
+            oraconfig $lda module $module action $action clientidentifier $client
+            set server [traceValues $stm]
+            set before [oraconfig $lda]
+            set failures {}
+            foreach {opt value} [list module [string repeat \u00e9 25] \
+                    action [string repeat a 33] clientidentifier [string repeat c 65] \
+                    clientidentifier :reserved module "abc\u0000def"] {
+                lappend failures [catch {oraconfig $lda action changed $opt $value}]
+            }
+            list [expr {$server eq [list $module $action $client]}] $failures \
+                 [expr {$before eq [oraconfig $lda]}] \
+                 [expr {$server eq [traceValues $stm]}]
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {1 {1 1 1 1 1} 1 1}
+    }
+
+    test oraconfig-4.3 {connection and statement option namespaces stay separate} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            oraconfig $lda module First module Second
+            list [oraconfig $lda module] \
+                 [catch {oraconfig $lda fetchrows}] \
+                 [catch {oraconfig $stm module}] \
+                 [catch {oraconfig $lda mod}] \
+                 [catch {oraconfig missing module}]
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+        }
+        -result {Second 1 1 1 1}
+    }
+
     cleanupTests
 }
 namespace delete ::tcl::test::oraconfig

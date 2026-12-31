@@ -221,7 +221,7 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 | `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
 | (none) | `OCIPing` (10g) | liveness check, one round trip | medium | `oraping` in 5.1 |
 | (none) | `OCI_ATTR_CALL_TIMEOUT` | per-connection round-trip timeout | medium | investigate |
-| (none) | `OCI_ATTR_MODULE`, `OCI_ATTR_ACTION`, `OCI_ATTR_CLIENT_IDENTIFIER` | application tracing labels | low | investigate |
+| `oraconfig` | `OCI_ATTR_MODULE`, `OCI_ATTR_ACTION`, `OCI_ATTR_CLIENT_IDENTIFIER` | application tracing labels | low | 5.1 |
 | (none) | `OCI_ATTR_TRANSACTION_IN_PROGRESS` | inspect transaction state | medium | investigate |
 | aggregate row count | `OCI_ATTR_DML_ROW_COUNT_ARRAY` | row counts per array DML iteration | medium | investigate |
 | first diagnostic record | `OCIErrorGet` additional records | expose multiple diagnostics | medium | investigate |
@@ -230,9 +230,12 @@ the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `O
 - [ ] Investigate an opt-in per-connection timeout with `OCI_ATTR_CALL_TIMEOUT` (Oracle client
   18c or newer). It limits individual round trips, not the whole operation; test ping, normal
   calls, async interaction and unsupported clients. See the [OCI attributes reference](https://docs.oracle.com/en/database/oracle/oracle-database/18/lnoci/handle-and-descriptor-attributes.html).
-- [ ] Investigate setting and clearing module, action and client identifier for Oracle
-  monitoring and tracing. Verify length limits, server/client compatibility and behavior
-  when sessions are reused. See [application tracing](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/performing-application-tracing.html).
+- [x] Add per-connection module, action and client identifier through `oraconfig` for Oracle
+  monitoring and tracing. Setting, clearing and length limits were tested on Linux with
+  Instant Client 18.5 and 23.26.4 against Oracle 26ai. Applications must clear or replace
+  labels when reusing sessions. See [application tracing](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/performing-application-tracing.html).
+- [ ] Validate tracing labels with other client/server versions, platforms and session reuse
+  mechanisms (including future connection pooling).
 - [ ] Investigate exposing `OCI_ATTR_TRANSACTION_IN_PROGRESS`, including its compatibility
   and limitations, so scripts can inspect transaction state before operations such as
   `oralogoff` (which commits pending work).

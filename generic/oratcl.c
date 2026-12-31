@@ -1113,6 +1113,15 @@ Oratcl_LogFree(OratclLogs *LogPtr)
         if (LogPtr->pending_args != NULL) {
             Tcl_DecrRefCount(LogPtr->pending_args);
         }
+        {
+            size_t i;
+
+            for (i = 0; i < sizeof(LogPtr->trace_labels) / sizeof(LogPtr->trace_labels[0]); i++) {
+                if (LogPtr->trace_labels[i] != NULL) {
+                    Tcl_DecrRefCount(LogPtr->trace_labels[i]);
+                }
+            }
+        }
 
         Tcl_DStringFree(&LogPtr->ora_err);
         ckfree((char *) LogPtr);

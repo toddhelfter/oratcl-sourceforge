@@ -7,6 +7,17 @@
 
 static int break_completed;
 static int operation_drained;
+static int (*real_attr_set)(void *, unsigned int, void *, unsigned int, unsigned int, void *);
+
+static int
+mock_attr_set(void *handle, unsigned int type, void *value, unsigned int length,
+              unsigned int attribute, void *err)
+{
+    if (attribute == 367) {
+        return -1;
+    }
+    return real_attr_set(handle, type, value, length, attribute, err);
+}
 
 static int
 mock_ping(void *svc, void *err, unsigned int mode)
@@ -158,9 +169,15 @@ dlsym(void *handle, const char *name)
          strcmp(test, "pending") == 0 || strcmp(test, "pending_stmt") == 0 ||
          strcmp(test, "stmt_drain_error") == 0 ||
          strcmp(test, "reset_error") == 0 || strcmp(test, "drain_error") == 0 ||
-         strcmp(test, "drain_reset_error") == 0 ||
+         strcmp(test, "drain_reset_error") == 0 || strcmp(test, "trace_error") == 0 ||
          strcmp(test, "release_pending") == 0 || strcmp(test, "release_error") == 0)) {
         return (void *) mock_error_get;
+    }
+    if (test != NULL && strcmp(test, "trace_error") == 0 && strcmp(name, "OCIAttrSet") == 0) {
+        real_attr_set =
+            (int (*)(void *, unsigned int, void *, unsigned int, unsigned int, void *))
+                real_dlsym(handle, name);
+        return (void *) mock_attr_set;
     }
     if (test != NULL && (strcmp(test, "release_pending") == 0 ||
                          strcmp(test, "release_error") == 0) &&

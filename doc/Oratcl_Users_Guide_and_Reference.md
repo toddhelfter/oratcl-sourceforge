@@ -82,6 +82,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
+**Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
+
 **Async operations must finish before the connection is reused.** Earlier versions could treat an incomplete async commit or rollback as an error, advance a composite command prematurely, or allow another operation onto the same connection. `oracommit`, `oraroll`, `oraping`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return `OCI_STILL_EXECUTING` (-3123). Repeat the same command with the same arguments until it completes, or cancel it with `orabreak`. A conflicting command now raises `{ORATCL ASYNC_BUSY}`, including in a variable trace while async fetch assigns its output; a changed retry raises `{ORATCL ASYNC_RETRY}`. `oramsg` and `orastmlist` remain available while waiting. `orabreak` can now take a logon handle for a pending operation as well as a statement handle. Cancellation and some internal metadata, LOB, LONG and logoff calls wait synchronously, even on an async connection, and can block without a built-in deadline. Scripts that relied on an incomplete commit being an error, changed arguments while polling, or overlapped commands must change accordingly.
 
 **Package version and native BOOLEAN.** This development version provides `Oratcl 5.1` and `Oratcl::utils 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
@@ -1821,11 +1823,22 @@ The test returned the Keycloak username and `tcps`. `SELECT role_name FROM v$end
 oraconfig statement-handle
 oraconfig statement-handle ?option-name?
 oraconfig statement-handle ?option-name ?option-value?
+oraconfig logon-handle ?option-name ?option-value? ...?
 ```
 
-The oraconfig command is used to get or set various behaviors of Oratcl at the statement-handle level. If no arguments are provided as shown in the first sample syntax, the oraconfig command creates a return value composed of a list of all option-name and option-value pairs. If only an option-name is specified such as in the second syntax line above, the associated option-value will be returned. When both option-name and option- value are provided, oraconfig will set the option-name to the provided option-value.
+The oraconfig command gets or sets statement options or connection tracing labels, depending on the handle. With just a handle it returns a list of option-name and option-value pairs; with a name it returns that value; with name/value pairs it sets them. Option names must be given in full.
 
-Before explaining each of these options individually, here are all the options and a brief description.
+On a logon handle the options are `module` (up to 48 UTF-8 bytes), `action` (32 bytes), and `clientidentifier` (64 bytes). An empty string clears a label. NUL characters, overlong values, and a client identifier beginning with `:` are rejected. All supplied values are checked before any are set; if a later OCI call fails, earlier successfully set options remain applied. Oracle receives the labels on a subsequent round trip. They are intended for monitoring, not authentication; do not put passwords in them.
+
+Readback reports the values set through Oratcl, initially empty, not the server's actual state. Oracle or another API can set different values; for example, Oracle may choose a default module. Applications that reuse a connection must clear or replace labels for the next user or request. Test coverage includes Linux Instant Client 18.5 and 23.26.4 with Oracle 26ai.
+
+```
+oraconfig $lda module OrderService action Checkout clientidentifier customer123
+set action [oraconfig $lda action]
+oraconfig $lda action {} clientidentifier {}
+```
+
+The following options apply to statement handles.
 
 Option Description
 
@@ -1861,7 +1874,7 @@ Error conditions. For numeric values, a value less than or equal to zero or grea
 
 ### oraclient
 
-The oraclient command gets or sets the settings of the Oracle client library. They belong to the whole process rather than to a statement handle, which is why they are not options of oraconfig: the Oracle client reads them once and applies them to every logon. With no arguments oraclient returns a list of the names and values, with a name it returns that value, and with a name and a value it sets it. Names must be given in full.
+The oraclient command gets or sets the settings of the Oracle client library. They belong to the whole process rather than to a statement or logon handle: the Oracle client reads them once and applies them to every logon. With no arguments oraclient returns a list of the names and values, with a name it returns that value, and with a name and a value it sets it. Names must be given in full.
 
 Option Description
 

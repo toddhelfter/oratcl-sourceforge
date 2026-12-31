@@ -130,17 +130,11 @@
           the logon handle specified is not open.
 
 
-     <B>oraconfig</B> <I>statement</I>-<I>handle</I> ?<I>name</I> ?<I>value</I>??
-          Configure a <I>statement</I>-<I>handle</I> or retrieve  configuration
-          information  about a <I>statement</I>-<I>handle</I>.  If no arguments
-          are provided, <B>oraconfig</B> returns a  list  of  <I>name</I>-<I>value</I>
-          pairs.   If <I>name</I> is provided, the associated <I>value</I> will
-          be returned.  If both  <I>name</I>  and  <I>value</I>  are  provided,
-          <B>oraconfig</B>   will   configure  the  <I>statement</I>-<I>handle</I>  as
-          directed.  For numeric <I>value</I>s, a  <I>value</I>  less  than  or
-          equal  to  zero or greater than the stated maximum will
-          cause <B>Oratcl</B> to raise a TCL error.  <I>Name</I> may be one  of
-          the following:
+     <B>oraconfig</B> <I>statement</I>-<I>handle</I>|<I>logon</I>-<I>handle</I> ?<I>name</I> ?<I>value</I>? ...?
+          Configure or retrieve options for a statement or logon handle.
+          With only the handle, <B>oraconfig</B> returns a list of name-value
+          pairs. With a name it returns its value; with name-value pairs
+          it sets them. The following options apply to statement handles:
 
           <I>longsize</I>  Sets or returns the maximum amount of LONG,
                     LONG  RAW  or JSON data  returned  by  <B>orafetch</B>.  The
@@ -210,10 +204,21 @@
                     may describe BOOLEAN as another type, to which this
                     option does not apply.
 
+          With a logon handle, <B>oraconfig</B> sets or reads connection tracing
+          labels <I>module</I> (48 UTF-8 bytes), <I>action</I> (32), and
+          <I>clientidentifier</I> (64). Empty strings clear labels. NUL characters,
+          overlong values and client identifiers starting with ':' are errors.
+          All values are checked before setting; if an OCI call fails, earlier
+          successful settings remain. Changes reach Oracle on a subsequent round
+          trip. Readback is what Oratcl set, initially empty, not necessarily
+          the server's current value or default. Clear or replace labels when
+          reusing a connection. These are tracing labels, not authentication;
+          do not include passwords.
+
      <B>oraclient</B> ?<I>name</I> ?<I>value</I>??
           Sets or returns the settings of the Oracle client library.
           Unlike the options of <B>oraconfig</B>, which belong to a statement
-          handle, these apply to the whole process: the Oracle client reads
+          or logon handle, these apply to the whole process: the Oracle client reads
           them once and applies them to every logon.  Without arguments
           <B>oraclient</B> returns a list of the names and their values; with
           a <I>name</I> it returns that value; with a <I>name</I> and a <I>value</I>
