@@ -259,8 +259,8 @@ goal is to make the utilities available with a single `package require Oratcl`.
 - [ ] Load Tk only when a GUI utility is invoked. `package require Oratcl` must continue to work without Tk; report
   a normal Tcl error if a GUI command needs Tk and it is unavailable.
 - [ ] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
-  has X available on a Raspberry Pi and an Intel-based Mac for testing. Also verify that loading Oratcl without Tk or
-  a display still works and that GUI commands report Tk initialization failures.
+  has X available on a Raspberry Pi, an Intel-based Mac and the database instance VM for testing. Also verify that
+  loading Oratcl without Tk or a display still works and that GUI commands report Tk initialization failures.
 - [ ] Explore new utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.
   Candidates include Table Wizard, a metadata-driven Oracle table CRUD utility, and Scan Wizard, a configurable
   search utility. Design them independently of the old toolbar and review SQL construction, error handling and
