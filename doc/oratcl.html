@@ -100,6 +100,8 @@
           incomplete pairs and concurrent
           dialogs are errors.
           Tk loads only when invoked; missing Tk or display raises a Tcl error.
+          The separate Oratcl::utils package is removed; replace
+          package require Oratcl::utils with package require Oratcl.
           The legacy ::Oratcl::utils::logonBox is removed; replace calls with
           ::Oratcl::logonDialog. The new dialog rejects invalid options,
           handles window closure, does not truncate edited usernames or

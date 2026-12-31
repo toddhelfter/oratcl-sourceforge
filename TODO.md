@@ -248,6 +248,7 @@ goal is to make the utilities available with a single `package require Oratcl`.
 - [x] Integrate the existing utilities in `library/oratcl_utils.tcl` into the Oratcl package, rather than requiring
   `Oratcl::utils` separately. The build generates the embedded Tcl from the maintained source. Embedded procedures
   do not retain the original source-file locations in tracebacks.
+- [x] Remove the separate `Oratcl::utils` package and its package-index and runtime-distribution entries.
 - [x] Expose the supported logon dialog under `::Oratcl`, with implementation helpers in a separate namespace.
   Observable changes are documented in the CHANGELOG, upgrading guide and command documentation.
 - [x] Remove the legacy public `::Oratcl::utils::logonBox` entry point; backward compatibility is not a goal.
@@ -512,7 +513,7 @@ change which file SourceForge serves as "Download Latest Version".
 
 1. **Version.** The version string lives in more places than `configure.in`; the 5.0.1 and 5.0.2 bumps
    (`9eebad1`, `c6ba89a`) touched `configure.in` (then regenerate `configure`), `COPYRIGHT`, `README.md`,
-   `doc/oratcl.n`, `doc/oratcl.html`, `doc/guide2pdf.py`, `library/oratcl_utils.tcl` (`package provide`),
+   `doc/oratcl.n`, `doc/oratcl.html`, `doc/guide2pdf.py`,
    `tests/defs.tcl`, `tests/fullrun.test`, `tests/orainfo.test`, `tests/oraclient.test` and `tests/slaveinterps.test`;
    `grep -rn 'OLD_VERSION'` before committing. Add the `CHANGELOG.md` entry, the Users Guide version list and its
    "Upgrading to ..." section (CLAUDE.md), and bump the copyright end-year in `license.terms` and `LICENSE` to the

@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- **Behavior change (Story 29):** The separate `Oratcl::utils` package is removed. Replace `package require Oratcl::utils` with `package require Oratcl`; the logon dialog is embedded in Oratcl. The runtime package index and binary distributions no longer need a separate Tcl utility file.
 - **Behavior change (Story 29):** `::Oratcl::logonDialog` now accepts `-async boolean`, previously an unknown option, and offers an asynchronous connection toggle. It defaults to off; when enabled, the dialog passes `-async` to `oralogon`.
 - **Behavior change (Story 29):** `::Oratcl::utils::logonBox` is removed. Replace calls with `::Oratcl::logonDialog`, supplied by `package require Oratcl`.
 - **Behavior change (Story 29):** `::Oratcl::logonDialog` accepts `--image path`, which the old `logonBox` rejected. Tk-supported image files replace the default logo and are scaled down to fit its 90-by-87-pixel area; invalid or unsupported files raise an error. JPEG support depends on the installed Tk image handlers; PNG is a portable alternative.

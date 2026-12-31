@@ -40,7 +40,6 @@ namespace eval ::tcl::test::logondialog {
     test logondialog-1.2 {embedded procedures match the maintained Tcl source} {
         set child [interp create]
         try {
-            $child eval {package provide Oratcl 5.1}
             $child eval [list source [file join [file dirname [info script]] .. library oratcl_utils.tcl]]
             set embedded [lsort [info procs ::Oratcl::utils::*]]
             set source [$child eval {lsort [info procs ::Oratcl::utils::*]}]
@@ -72,22 +71,23 @@ namespace eval ::tcl::test::logondialog {
         }
     } ::Oratcl::logonDialog
 
-    test logondialog-1.5 {the removed entry point is not restored by the utility package} {
+    test logondialog-1.5 {the package index registers only Oratcl} {
+        set extension [lindex [lsearch -inline -index 1 [info loaded] Oratcl] 0]
         set child [interp create]
         try {
-            set source [file join [file dirname [info script]] .. library oratcl_utils.tcl]
-            $child eval {package require Oratcl 5.1}
-            $child eval {set before [info commands ::Oratcl::utils::logonBox]}
-            $child eval [list source $source]
+            $child eval [list set dir [file dirname $extension]]
             $child eval {
-                package require Oratcl::utils 5.1
-                list $before [info commands ::Oratcl::utils::logonBox] \
+                package unknown {}
+                source [file join $dir pkgIndex.tcl]
+                set version [package require Oratcl 5.1]
+                list $version [package versions Oratcl::utils] \
+                    [catch {package require Oratcl::utils}] \
                     [info commands ::Oratcl::logonDialog] [package provide Tk]
             }
         } finally {
             interp delete $child
         }
-    } {{} {} ::Oratcl::logonDialog {}}
+    } {5.1 {} 1 ::Oratcl::logonDialog {}}
 
     set gui [expr {[info exists ::env(ORATCL_TEST_TK)] && $::env(ORATCL_TEST_TK) eq "1"}]
     set hadTk [expr {[package provide Tk] ne {}}]

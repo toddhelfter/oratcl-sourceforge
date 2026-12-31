@@ -98,7 +98,9 @@ ASYNCHRONOUS TRANSACTION PROCESSING.
 Invalid options, incomplete pairs and a second concurrent dialog are errors.
 Tk is loaded when the dialog
 is invoked, not by \fBpackage require Oratcl\fR; unavailable Tk or display
-raises a Tcl error. The legacy \fB::Oratcl::utils::logonBox\fR is removed;
+raises a Tcl error. The separate \fBOratcl::utils\fR package is removed;
+replace \fBpackage require Oratcl::utils\fR with \fBpackage require Oratcl\fR.
+The legacy \fB::Oratcl::utils::logonBox\fR is removed;
 replace calls to it with \fB::Oratcl::logonDialog\fR. The new dialog rejects
 invalid options, handles window closure, does not truncate edited usernames
 or passwords to 30 characters, clears its password variable on exit, and

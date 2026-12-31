@@ -84,6 +84,8 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 **Logon dialog.** `::Oratcl::utils::logonBox` is removed. Replace calls, including imported `logonBox` calls, with `::Oratcl::logonDialog`, which is supplied by `package require Oratcl` without requiring `Oratcl::utils`. The new dialog rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it does not attempt an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
 
+**Utility package.** The separate `Oratcl::utils` package is removed; `package require Oratcl::utils` no longer works with the 5.1 distribution. Replace it with `package require Oratcl`, which includes the logon dialog. Its Tcl source remains in the source distribution for building, not as a separate runtime package.
+
 The dialog now accepts `--image path` to replace its default logo; this option was previously rejected. Scripts may remove any workaround for that rejection. Use a format supported by the installed Tk image handlers (for example PNG); an unreadable or unsupported file raises an error.
 
 The dialog now accepts `-async boolean`, previously an unknown option, and has an asynchronous connection toggle. It defaults to off, preserving synchronous connections. Set `-async 1` or select the toggle to pass `-async` to `oralogon`; scripts using an async connection must handle pending operations as described under asynchronous transaction processing.
@@ -96,7 +98,7 @@ The dialog now accepts `-async boolean`, previously an unknown option, and has a
 
 **Async cancellation recovery.** Previously, if the interrupted call and reset both returned ORA-01013, `orabreak` reported the reset error and left the connection unavailable. It now makes one best-effort recovery ping and reset when `OCIPing` is available; interpreter cleanup does the same. The ping can flush queued OCI work, and cancellation cannot establish whether an interrupted transaction took effect. Recovery can block without a deadline and is not guaranteed. Scripts that relied on this particular error must handle a possible success; on failure, continue to retry `orabreak` before reusing the connection and reconcile transaction outcomes as needed.
 
-**Package version and native BOOLEAN.** This development version provides `Oratcl 5.1` and `Oratcl::utils 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
+**Package version and native BOOLEAN.** This development version provides `Oratcl 5.1`; change exact 5.0.2 package requirements to 5.1. Previously BOOLEAN columns were fetched as text, and binds were strings. That remains the default. To fetch native BOOLEAN as `1`/`0`, set `oraconfig $stm nativeboolean 1` before parsing the query. Use `orabind $stm -boolean :b true` for a native Boolean bind and `orabind $stm -boolean :b {}` for SQL NULL. Existing `nullvalue` handling applies to fetched NULLs. `oraconfig $stm` now includes `nativeboolean` in its option list; scripts comparing the entire list must allow the new pair. Native support depends on the Oracle client and server; an older client may describe a SQL BOOLEAN as another type, in which case this option does not change it.
 
 **Ordinary binds are incremental, and missing binds are checked before execution.** Previously a later `orabind` could only replace names bound by the first call; it can now add names, and values not rebound remain in use on the parsed statement. Bind every placeholder before `oraexec`, `orabindexec` or `oraplexec`. Previously Oracle normally reported ORA-01008, but a freshly described SELECT could execute without reporting an unbound placeholder. Oratcl now raises an error before execution for SELECT, DML and anonymous PL/SQL, sets `oramsg $stm rc` to 1008 itself (this is not an Oracle return code in this case), and sets Tcl's `-errorcode` to `{ORATCL MISSING_BIND}`. Scripts that match Oracle's error text should instead check that error code or `oramsg rc`. After this pre-execution error, bind the missing value and retry `oraexec` or `orabindexec`; `oraplexec` parses again, so supply all bindings when retrying it.
 
@@ -267,8 +269,8 @@ mkdir -p /tmp/fake-oracle/sdk/include
 make
 ```
 
-This produces `tcl9Oratcl501.dll` along with `pkgIndex.tcl` and `oratcl_utils.tcl`.
-`make package PLATFORM=Windows-x64` collects all three, with `license.terms` and `README.md`,
+This produces `tcl9Oratcl501.dll` along with `pkgIndex.tcl`.
+`make package PLATFORM=Windows-x64` collects both, with `license.terms` and `README.md`,
 into `Oratcl501-Windows-x64.zip` (the zip attached to each release; it needs `zip`). Copy
 the files to a directory on the target Windows machine, alongside a native Windows Tcl 9
 installation.
@@ -304,8 +306,8 @@ The Windows loader calls `LoadLibrary` for `OCI.DLL`; unlike the Unix/macOS load
 not use `ORACLE_LIBRARY` or `ORACLE_HOME` to select the DLL. Oracle itself may use
 `ORACLE_HOME` for client configuration.
 
-Until an installer/package exists, copy the built `tcl9Oratcl501.dll`, `pkgIndex.tcl` and
-`oratcl_utils.tcl` directly into your Tcl installation's `lib` directory (alongside the
+Until an installer/package exists, copy the built `tcl9Oratcl501.dll` and `pkgIndex.tcl`
+directly into your Tcl installation's `lib` directory (alongside the
 other packages Tcl auto-discovers) rather than relying on `package require` to find them
 in an arbitrary location.
 
@@ -344,11 +346,11 @@ The Instant Client is per architecture: Oracle ships 23.x for Apple Silicon and 
 (the final Intel release, as a `.dmg`) for Intel Macs. Both connect to current Oracle
 servers, including 26ai.
 
-`make install` puts the library, `pkgIndex.tcl` and `oratcl_utils.tcl` (the `Oratcl::utils`
-package) together in the package directory under Tcl's `lib` directory. To build a zip to
+`make install` puts the library and `pkgIndex.tcl` together in the package directory
+under Tcl's `lib` directory. To build a zip to
 copy to other Macs instead, run `make package PLATFORM=Darwin-arm64` (or `Darwin-x86_64`):
 it creates `Oratcl501-Darwin-arm64.zip` (or `Oratcl501-Darwin-x86_64.zip`) holding the
-library, `pkgIndex.tcl`, `oratcl_utils.tcl`, `license.terms` and `README.md`. Unpack it
+library, `pkgIndex.tcl`, `license.terms` and `README.md`. Unpack it
 into a directory that Tcl searches for packages, for example one listed in `TCLLIBPATH`.
 The release page offers both zips; the arm64 one is the default macOS download on
 SourceForge, so Intel users pick `Darwin-x86_64` from the file list.
@@ -3272,16 +3274,13 @@ set ENV(LD_LIBRARY_PATH) /usr/lib/oracle/10.2.0.3/client/lib
 package require Oratcl
 ```
 
-## The Oratcl::utils Package
+## Oratcl GUI utilities
 
-Alongside the core `Oratcl` extension, the source distribution ships a pure-Tcl
-companion package, `Oratcl::utils` (`library/oratcl_utils.tcl`), added in 2007.
-It provides a few optional conveniences for Tk-based applications and is not
-required to use Oratcl itself.
+The logon dialog is embedded in the Oratcl extension. Its maintained Tcl source
+is included in the source distribution, but no separate utility package is needed.
 
 ```tcl
 package require Oratcl
-package require Oratcl::utils
 ```
 
 ### logonDialog
@@ -3334,18 +3333,6 @@ if {$lda ne {}} {
 } else {
 	puts "connection cancelled"
 }
-```
-
-### getLogo
-
-`Oratcl::utils::getLogo` returns a Tk image (decoded from embedded GIF data)
-of the "Oratcl Powered" logo, for use in the title bar or about-box of a Tk
-application built on Oratcl:
-
-```tcl
-package require Oratcl::utils
-label .logo -image [Oratcl::utils::getLogo]
-pack .logo
 ```
 
 ## Biography

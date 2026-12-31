@@ -341,13 +341,10 @@ $(CURDIR)/oratcl_utils_embedded.h: $(srcdir)/library/oratcl_utils.tcl $(srcdir)/
 pkgIndex.tcl-auto:
 	( echo pkg_mkIndex . $(PKG_LIB_FILE) \; exit; ) | $(TCLSH)
 
-pkgIndex.tcl:
+pkgIndex.tcl: Makefile
 	(echo 'package ifneeded $(PACKAGE_NAME) $(PACKAGE_VERSION) \
 	    [list load [file join $$dir $(PKG_LIB_FILE)]]'\
 	) > pkgIndex.tcl
-	( echo 'package ifneeded Oratcl::utils $(PACKAGE_VERSION) \
-	    [list source [file join $$dir oratcl_utils.tcl]]'\
-	) >> pkgIndex.tcl
 
 #========================================================================
 # Distribution creation
@@ -396,9 +393,8 @@ dist: dist-clean
 #========================================================================
 # Prebuilt binary package: "make package" builds the zip that is attached to
 # a release, for the platform it runs on (or the one it cross-builds for).
-# It stages the library, pkgIndex.tcl and everything in PKG_TCL_SOURCES
-# (oratcl_utils.tcl, the Oratcl::utils package), so a file cannot be left out
-# of the zip by a manual copy. PLATFORM names the zip, for example
+# It stages the library, pkgIndex.tcl and any runtime Tcl sources, so a file
+# cannot be left out of the zip by a manual copy. PLATFORM names the zip, for example
 #   make package PLATFORM=Windows-x64     (Oratcl501-Windows-x64.zip)
 # It defaults to the output of "uname -s" and "uname -m".
 #========================================================================
@@ -510,6 +506,9 @@ install-bin-binaries: binaries
 Makefile: $(srcdir)/Makefile.in  $(top_builddir)/config.status
 	cd $(top_builddir) \
 	  && CONFIG_FILES=$@ CONFIG_HEADERS= $(SHELL) ./config.status
+
+$(top_builddir)/config.status: $(srcdir)/configure
+	cd $(top_builddir) && $(SHELL) ./config.status --recheck
 
 uninstall-binaries:
 	list='$(lib_BINARIES)'; for p in $$list; do \

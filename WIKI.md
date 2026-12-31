@@ -69,9 +69,7 @@ implementation stashed away, not yet incorporated here.)
 
 ## Logos and merchandise
 
-The codebase itself has carried an embedded "OraTcl POWERED" logo for years, exposed via
-`::Oratcl::utils::getLogo` (`library/oratcl_utils.tcl`), stored as hex-encoded GIF data.
-It's extracted here as an actual image asset:
+The repository includes an "OraTcl POWERED" logo as an image asset:
 
 ![OraTcl POWERED logo](doc/images/oratcl-powered-logo.gif)
 

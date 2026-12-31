@@ -11,13 +11,8 @@ try {
     close $input
 }
 
-if {[lindex $lines 0] ne {package require Oratcl} ||
-    ![string match {package provide Oratcl::utils *} [lindex $lines 1]]} {
-    error "unexpected Oratcl::utils package declarations"
-}
-
 puts "static const char *const oratclUtilsScript\[\] = {"
-foreach line [lrange $lines 2 end] {
+foreach line $lines {
     set escaped [string map [list "\\" "\\\\" "\"" "\\\"" "\t" "\\t" "\r" "\\r"] $line]
     puts "    \"$escaped\\n\","
 }

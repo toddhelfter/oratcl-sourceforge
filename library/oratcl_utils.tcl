@@ -1,6 +1,3 @@
-package require Oratcl
-package provide Oratcl::utils 5.1
-
 #
 # create a namespace
 #
