@@ -2,6 +2,10 @@
 
 **Current test status** (Oratcl 5.0.2; against a live Oracle 26ai Free database): Linux (WSL2, client 23.26) 310 tests, 308 passed, 2 skipped, 0 failed (the other platforms below ran 300 tests, before the four `orafetch` tests added in 5.0.2 and the six tests of `sql26.test`); Oracle Linux 8.10 (GCC 8.5) 292 passed, 2 skipped, 0 failed; macOS Apple Silicon 292 passed, 2 skipped, 0 failed; macOS Intel (Instant Client 19.16) 286 passed, 14 skipped, 0 failed; Windows 11 (native Tcl 9.1, client 23.26) 289 passed, 11 skipped, 0 failed. The skips are the tests that need a RAC (`taf.test`), a Unix child process (`load_unix`, `client_unix`), a 23ai or later client (`types26`, `helpurl`) or the `Thread` package.
 
+**OCI compatibility for new work:** When adopting a newer OCI call, retain the older call
+as a fallback while older clients are supported, add tests and a CHANGELOG entry. Add new
+OCI attributes only when a feature needs them.
+
 ## Story 8: Seamless/inline LOB handling (replace the PL/SQL-wrapper mindset) — deferred to 5.1 (Story 26)
 
 `oralob` (original) wraps `DBMS_LOB` PL/SQL procedures via `oraplexec`, and `oralob2`
@@ -27,9 +31,12 @@ continuing to add parallel LOB commands.
   for explicit/manual control, with inline fetching as the new default/opt-in behavior
 - [ ] This is a research/design story before implementation — scope out a concrete plan
   once the above is understood
+- [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
+  calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
+  `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
 
 **Moved here from the 5.0.1 code clean-up** (findings made while converting `orafetch`, `oralob` and `oralong`).
-The unrelated ones were split out: Story 28 (`oralob2 -table`/`-column`) and Story 29 (`Oratcl::utils`).
+The unrelated `Oratcl::utils` hardening was split out as Story 29.
 
 ## Story 13: Decide the fate of legacy Unix platform support (HP-UX, Solaris/SPARC, AIX)
 
@@ -135,250 +142,6 @@ and substantially overlaps with two of our open stories:
   known *user* of our codebase, so it may deserve its own section rather than living in
   ADOPTERS.md)
 
-## Story 22: Adopt newer OCI functions and Oracle 26ai features (5.0.2 items done; the rest is later)
-
-Oratcl still calls the OCI functions it was written against. Oracle has since added newer
-versions of several of them, and the 26ai database adds column types and login methods that
-need driver support. Raised by the maintainer while reviewing `orainfo.c` for 5.0.1, where
-`OCIServerRelease` reported `23.0.0.0.0` on 26ai and `OCIServerRelease2` reports the full
-`23.26.3.0.0` (that one is done). **Sequencing:** start this after the UTF-8 client character set
-(done, see the CHANGELOG; it changes how text lengths are counted).
-
-### Part A: newer versions of OCI calls
-
-What `generic/oratcl.c` loads today (via `DLSYM`): `OCIAttrGet`, `OCIAttrSet`,
-`OCIBindByName`, `OCIBindDynamic`, `OCIBreak`, `OCIClientVersion`, `OCIDefineByPos`,
-`OCIDescribeAny`, `OCIDescriptorAlloc`, `OCIDescriptorFree`, `OCIEnvCreate`, `OCIEnvInit`,
-`OCIErrorGet`, `OCIHandleAlloc`, `OCIHandleFree`, `OCIInitialize`, `OCILobGetLength`,
-`OCILobGetLength2`, `OCILobRead`, `OCILobRead2`, `OCINlsGetInfo`, `OCINlsNumericInfoGet`,
-`OCIParamGet`, `OCIParamSet`, `OCIReset`, `OCIServerAttach`, `OCIServerDetach`,
-`OCIServerRelease`, `OCIServerRelease2`, `OCIServerVersion`, `OCISessionBegin`,
-`OCISessionEnd`, `OCIStmtExecute`, `OCIStmtFetch`, `OCIStmtGetPieceInfo`, `OCIStmtPrepare`,
-`OCIStmtSetPieceInfo`, `OCITerminate`, `OCITransCommit`, `OCITransRollback`. Already
-adopted: `OCILobRead2`, `OCILobGetLength2`, `OCIServerRelease2`. Candidates (all present in
-the 23.26 SDK):
-
-- [ ] `OCIBindByName2` and `OCIDefineByPos2`: `sb8` buffer-size parameters instead of `sb4`,
-  and `ub4` actual-length entries instead of `ub2`. `orabind` casts buffer sizes to `sb4`;
-  fetch return lengths and `OratclDesc.size` use `ub2`. Audit and test the complete length
-  path before changing it, including array fetches, types, and fallback to older clients.
-  Oracle documents `ORA-24452` when `value_sz` exceeds `SB4MAXVAL`, despite its `sb8`
-  type ([Oracle error reference](https://docs.oracle.com/en/error-help/db/ora-24452/)), so
-  do not assume the newer calls remove the 2 GB limit
-- [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): optional client-side statement caching can
-  reuse a statement after its Oratcl handle is closed, unlike the current parse-once approach
-  that keeps a handle open for each reusable statement. Consider extending `oraconfig` to
-  accept a login handle for connection-level cache settings and size, disabled by default;
-  today its settings are per statement. Decide when changes take effect and how already-open
-  statements interact with them. Alternatively, consider parallel `oraopen2`/`oraparse2`
-  commands. The OCI handle lifetime changes, so examine `oraopen`, `oraparse`, `oraclose`,
-  asynchronous operations and REF CURSOR handling. Benchmark cache hits and add regression
-  tests for the existing behavior with caching disabled and the new path when enabled,
-  including re-parsing, REF CURSORs and cleanup
-- [ ] `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2`: the 64-bit LOB
-  calls. `oralob2` only reads today and the old `oralob` writes through the PL/SQL
-  `DBMS_LOB` package; these are what an inline LOB write path (Story 8) would use
-- [x] Add `oraping logon-handle` using `OCIPing` to check connection liveness in 5.1.
-  Returns 0 on success and raises a Tcl error on failure; `oramsg` holds warnings and
-  Oracle diagnostics. `OCIPing` is optional at load time. Live and simulated tests cover
-  success, compatibility, invalid handles and failure reporting. A successful ping only
-  confirms liveness at that moment, and the call can block.
-  - [ ] Investigate other cancellation failure modes, including the observed ORA-00604,
-    and add regression coverage where reproducible; do not suppress unrelated errors.
-    A standalone OCI probe reproduced ORA-01013 on both drain and reset with Linux clients
-    18.5 and 23.26.4. Oratcl attempts one recovery ping and reset for that case; simulated
-    failures and live recovery followed by a query were tested. Recovery remains best-effort:
-    a round trip after a failed reset is not established as safe on every client, may flush
-    queued OCI work, and cannot determine the outcome of an interrupted transaction.
-  - [ ] Expand compatibility testing of asynchronous operations and cancellation beyond
-    Linux Instant Client 18.5 and 23.26.4: test other client versions and platforms,
-    including Windows, and RAC/TAF. Run the full database suite where suitable.
-- [x] `OCIEnvCreate` to `OCIEnvNlsCreate`: done in 5.0.2 (the UTF-8 client, see the CHANGELOG)
-- [x] `orainfo server` using the version text of `OCIServerRelease2` instead of a separate `OCIServerVersion` call:
-  **not done, on purpose (2026-12-01).** The two texts differ: on 26ai `OCIServerVersion` gives `Oracle AI Database 26ai Free Release
-  23.26.3.0.0 - Develop, Learn, and Run for Free` and `OCIServerRelease2` adds a second line, `Version 23.26.3.0.0`, so the
-  change would alter the output of `orainfo server` for no gain (both are one call to the server)
-- [ ] Session pools (`OCISessionPoolCreate`) instead of one `OCIServerAttach` +
-  `OCISessionBegin` per logon: a different kind of change (it affects `oralogon`,
-  `oralogoff`, and the threading rules in the Users Guide), so decide whether it belongs here
-- [ ] For every call adopted: keep the older call as a fallback while a client older than the
-  call is supported (`orainfo release` does this: `OCIServerRelease2` is used when the
-  symbol loads, `OCIServerRelease` otherwise), add a test, and add a CHANGELOG entry
-
-
-**Survey of what Oratcl calls (2026-11-29, 23.26 SDK headers).** 41 OCI entry points are loaded (`generic/oratclTypes.h`,
-the `DLSYM` table in `generic/oratcl.c`). `OCIServerRelease2`, `OCILobRead2`, `OCILobGetLength2` and, since 5.0.2,
-`OCIEnvNlsCreate` are already used. The rest of the candidates, by risk:
-
-| Now | Newer | Effect | Risk | Verdict |
-|---|---|---|---|---|
-| `OCIServerVersion` / `OCIServerRelease` | `OCIServerRelease2` (18c) | full version text; adopted in `orainfo release`, `orainfo server` could reuse it | low | 5.0.2 |
-| `OCIBindByName`, `OCIDefineByPos` | `...2` (11g): wider length parameters | `ub4` actual lengths; `sb8` buffer size, subject to Oracle's `SB4MAXVAL` limit | high | later, redesign lengths first |
-| `OCIStmtPrepare` | `OCIStmtPrepare2` + `OCIStmtRelease` (10gR2) | client statement cache; changes handle lifetime in close, parse and REF CURSOR paths | high | later, opt-in |
-| `OCISessionBegin` + `OCIServerAttach` | `OCISessionGet` / `OCISessionRelease` (9i) | session pools and caching; changes the logon model | high | later |
-| PL/SQL `DBMS_LOB` writes in `oralob` | `OCILobWrite2`, `OCILobTrim2`, `OCILobErase2`, `OCILobWriteAppend2` | native LOB writes with 64-bit offsets | high | with Story 8 |
-| `OCIAttrGet` / `OCIAttrSet` | no replacement; new attributes only | add only what a feature needs | medium | keep |
-| (none) | `OCIPing` (10g) | liveness check, one round trip | medium | `oraping` in 5.1 |
-| (none) | `OCI_ATTR_CALL_TIMEOUT` | per-connection round-trip timeout | medium | investigate |
-| `oraconfig` | `OCI_ATTR_MODULE`, `OCI_ATTR_ACTION`, `OCI_ATTR_CLIENT_IDENTIFIER` | application tracing labels | low | 5.1 |
-| (none) | `OCI_ATTR_TRANSACTION_IN_PROGRESS` | inspect transaction state | medium | investigate |
-| aggregate row count | `OCI_ATTR_DML_ROW_COUNT_ARRAY` | row counts per array DML iteration | medium | investigate |
-| first diagnostic record | `OCIErrorGet` additional records | expose multiple diagnostics | medium | investigate |
-| (none) | `OCITypeByFullName` | object types | high | investigate in Story 34 |
-
-- [ ] Investigate an opt-in per-connection timeout with `OCI_ATTR_CALL_TIMEOUT` (Oracle client
-  18c or newer). It limits individual round trips, not the whole operation; test ping, normal
-  calls, async interaction and unsupported clients. See the [OCI attributes reference](https://docs.oracle.com/en/database/oracle/oracle-database/18/lnoci/handle-and-descriptor-attributes.html).
-- [x] Add per-connection module, action and client identifier through `oraconfig` for Oracle
-  monitoring and tracing. Setting, clearing and length limits were tested on Linux with
-  Instant Client 18.5 and 23.26.4 against Oracle 26ai. Applications must clear or replace
-  labels when reusing sessions. See [application tracing](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/performing-application-tracing.html).
-- [ ] Validate tracing labels with other client/server versions, platforms and session reuse
-  mechanisms (including future connection pooling).
-- [ ] Investigate exposing `OCI_ATTR_TRANSACTION_IN_PROGRESS`, including its compatibility
-  and limitations, so scripts can inspect transaction state before operations such as
-  `oralogoff` (which commits pending work).
-- [ ] Investigate exposing per-iteration array DML row counts with
-  `OCI_RETURN_ROW_COUNT_ARRAY` and `OCI_ATTR_DML_ROW_COUNT_ARRAY`, including batch errors,
-  compatibility and unchanged existing results. See [OCI statement functions](https://docs.oracle.com/en/database/oracle/oracle-database/23/lnoci/statement-functions.html).
-- [ ] Investigate collecting multiple `OCIErrorGet` diagnostic records before they are
-  overwritten and exposing them through an opt-in interface without changing existing
-  `oramsg` results; test warnings, errors and clients that return only one record.
-
-**Length probes (2026-12-19, Oratcl 5.0.2, Oracle 26ai Free and Instant Client 23.26.3).**
-Read-only queries used ASCII data and `longsize 80000` / `bindsize 70000`; no tables were
-created. A JSON array built by `JSON_ARRAYAGG(... RETURNING JSON)` fetched intact at 32766
-and 32767 bytes, but `orafetch` raised `ORA-40478` / `JZN-00018` at 32768, 65534, 65535
-and 65536. A separate `JSON_SERIALIZE(... RETURNING CLOB)` / `DBMS_LOB.GETLENGTH` query
-confirmed that the server produced each full value. For `SELECT length(:v) FROM dual`,
-`orabind` accepted the inputs, but execution returned 32767 for a 32767-byte value and
-raised `ORA-01460` for 32768, 65534, 65535 and 65536. These results identify limits for
-these particular SQL and JSON conversion paths, not a general 16-bit boundary or proof
-that `...2` will fix them. Compare the newer OCI calls and CLOB/piecewise alternatives
-against the same controls before deciding on an implementation.
-
-**5.0.2 outcome:** `oradesc` and `oracols` name and describe `BOOLEAN`, `VECTOR` and
-`JSON` columns (`SQLT_BOL` 252, `SQLT_VEC` 127, `SQLT_JSON` 119), retaining text fetches.
-`tests/sql26.test` covers supported 26ai SQL and skips when the required types or
-`USERS` tablespace are unavailable. Reusing the `OCIServerRelease2` text in
-`orainfo server` was deliberately dropped (see above). Native BOOLEAN support was
-subsequently implemented in 5.1, including the per-statement `oraconfig nativeboolean`
-fetch option and `orabind -boolean`. The Keycloak token-file login was also verified
-without driver changes. Native VECTOR and JSON representations, application-supplied
-token APIs, statement caching and 64-bit binds still need their own designs.
-
-### Part B: Oracle 26ai database features
-
-**Probed 2026-11-29** (Oracle 26ai `FREE`, Instant Client 23.26): a table with `BOOLEAN`,
-`VECTOR(3, FLOAT32)` and `JSON` columns fetches without any change to Oratcl, as text:
-`orafetch` returned `1 T {[1.5E+000,2.5E+000,3.5E+000]} {{"a":1,"b":[2,3]}}`. At the
-time, `oradesc` reported the type of all three as `UNKNOWN` (no entry for
-type codes 252 `SQLT_BOL`, 127 `SQLT_VEC` and 119 `SQLT_JSON` in `Oratcl_Attributes`,
-`generic/oratcl.c`), and for `VECTOR` and `JSON` it reported a size of `8200` and, for
-`VECTOR`, a meaningless precision and scale. Test notes: a vector column cannot be created
-in the `SYSTEM` tablespace (`ORA-43853`), so the test table needs `TABLESPACE USERS`; and a
-`BOOLEAN` bind needs a boolean expression (`where :b = true`, not `where :b`).
-
-Features that need driver work:
-
-- [x] Type names and sizes in `oradesc`/`oracols` for `BOOLEAN`, `VECTOR` and `JSON`
-  (`Oratcl_Attributes`), with tests — **done in 5.0.2**, and it also fixed a silent cut-off of a `VECTOR` or `JSON` value
-  longer than 8200 bytes (see the CHANGELOG)
-- [ ] Add an opt-in, per-statement `oraconfig nativevector` to fetch `VECTOR` values as
-  Tcl lists of numbers, preserving text fetches by default. Investigate
-  `OCI_ATTR_VECTOR_*` and client-version support; binding from a Tcl list needs a
-  separate design.
-- [ ] Add an opt-in, per-statement `oraconfig nativejson` for fetching JSON directly as
-  Tcl values: dictionaries for objects, lists for arrays, and appropriate scalars.
-  Preserve the existing text representation by default.
-  - [ ] Design nested conversion, JSON `null` versus SQL NULL, empty values, numeric
-    precision and type fidelity, including what can round-trip without ambiguity.
-  - [ ] Investigate Oracle JSON/OSON APIs and client-version support, and decide whether
-    native binding needs a separate explicit option.
-  - [ ] Test and document native and default behavior, including older clients and errors.
-- [x] Native `BOOLEAN` (`SQLT_BOL`) in 5.1:
-  - [x] Add a per-statement `oraconfig` opt-in for native fetches returning Tcl `1`/`0`,
-    preserving legacy text fetches by default and honoring `nullvalue`.
-  - [x] Add explicitly typed Boolean binds, define NULL and rebind behavior, and avoid
-    changing the meaning of ordinary values such as `1`.
-  - [x] Test legacy and native behavior, true/false/NULL round trips, rebinding and multirow
-    fetches. Oracle client 23.26 with 26ai was tested, as was PL/SQL binding with client
-    18.5; the older client describes SQL BOOLEAN as NUMBER, even with the opt-in. An older
-    database server has not yet been tested.
-- [ ] Token-based login (Keycloak, Microsoft Entra ID / Azure AD, and OCI IAM):
-  - [x] Verify existing external-credentials login with an Oracle Net token file: on
-    2026-12-29, `oralogon /@alias` succeeded with a Keycloak-issued access token,
-    Instant Client 23.26.4 and Oracle 26ai Free 23.26.4. **No Oratcl code change is
-    needed for this tested file-based OAuth2 path.** Oracle Net reads the token;
-    acquisition and refresh remain external.
-  - [x] Test Keycloak login over certificate-verified TLS and confirm unchanged password
-    login over TCP and TCPS. Verify the end-user identity and mapped role.
-  - [x] Document the tested Keycloak configuration, including identity-provider trust,
-    identity mapping, TLS and client configuration, in the Users Guide.
-  - [ ] Test expired and invalid tokens and older client/server combinations; never log
-    tokens or private keys.
-  - [ ] Test Entra ID and OCI IAM login and document their provider-specific
-    requirements. A third-party token works only when the Oracle client and configured
-    database support it.
-  - [ ] Confirm licensing/entitlement for the tested OAuth2 configuration in Oracle Free.
-  - [ ] Investigate the OCI C token and private-key APIs and supported client versions;
-    design an explicit application-supplied token login, without acquiring or refreshing
-    tokens in Oratcl initially.
-- [x] Keycloak test stack (a self-hosted OAuth2 provider, so no AD or Entra ID tenant is
-  needed). It does not test Entra ID or OCI IAM specifics.
-
-  On 2026-12-29, a cloned Oracle Linux 8 VM running Oracle 26ai Free 23.26.4 and
-  rootless Keycloak 26.8.4 was tested from Instant Client 23.26.4. Oracle lists the
-  configurable `OAUTH2` provider, with Keycloak as the first supported one, as new in
-  [23.26.4](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/changes-this-release-oracle-deep-data-security.html).
-  The feature worked technically in Free; licensing/entitlement still needs confirmation.
-  The Users Guide documents the lab and its security limitations.
-
-  - [x] Instant Client 23.26.4 installed beside 23.26.3, in `~/instantclient_23_26_4` (its
-    zips unpack to `instantclient_23_26`, the old directory's name). A build against it
-    passed the test suite against the 23.26.3 database (2026-12-29; the two `taf.test`
-    tests were skipped).
-  - [x] Install a 23.26.4 database on a cloned VM, leaving the original 23.26.3 database
-    alone. The 23.26.4 client/database combination passed 323 tests, with 2 skipped.
-  - [x] Run Keycloak under Podman: a test realm, a public client using the authorization
-    code grant with PKCE, a test user, realm roles, and the database audience and claims.
-  - [x] Configure TLS: TCPS on the database, and HTTPS for Keycloak with a certificate
-    that both the database and the token-fetching client trust.
-  - [x] In the test PDB, set `IDENTITY_PROVIDER_TYPE=OAUTH2` and
-    `IDENTITY_PROVIDER_CONFIG` (issuer, `jwks_uri`, audience, claim mappings) and map the
-    roles
-    ([database setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-database-iam-integration.html)).
-  - [x] Obtain an access token into a file outside the repository, set `TOKEN_AUTH=OAUTH`
-    and `TOKEN_LOCATION`
-    ([client setup](https://docs.oracle.com/en/database/oracle/oracle-database/26/ddscg/configure-sql-client-end-user-direct-logon.html)),
-    and log in with `/@alias` from SQL*Plus first (the control).
-  - [x] Log in the same way with `oralogon /@alias` and verify the end-user identity and
-    enabled data role. The session was schema-less (`XS$NULL`). Password login still
-    worked over TCP and TCPS. Invalid and expired tokens, Entra ID, OCI IAM, and older
-    database/client combinations were not tested.
-  - [x] Document the tested lab, its limitations, and an example token-acquisition flow
-    in the Users Guide; prepare a LinkedIn post about the result.
-- [x] Unicode 15 text: covered by the UTF-8 client character set (done in 5.0.2, see the CHANGELOG)
-
-Features that need no driver work (SQL or server side, they already work through `orasql`,
-`oraparse` and `oraexec`), so only the documentation and a few tests are worth doing:
-JSON Relational Duality views, operational property graphs (SQL/PGQ), lock-free
-reservations, priority transactions, data use case domains, schema privileges, the
-`DB_DEVELOPER_ROLE` role, SQL Firewall, in-database machine learning, sharding with Raft
-replication, microservice (cross-service transaction) support, JavaScript stored procedures,
-and the SQL enhancements (direct joins for `UPDATE`/`DELETE`, `SELECT` without `FROM`,
-`GROUP BY` alias or position).
-
-Not Oratcl's concern (they use their own client protocols): Kafka APIs for Transactional
-Event Queues, and Oracle as a Redis server.
-
-- [x] A short "Oracle 23ai and 26ai" section in the Users Guide listing which of the above work
-  today (with a one-line example each) and which are not supported yet (done in 5.0.2)
-- [x] Tests that exercise 26ai-only SQL through Oratcl: `tests/sql26.test` (6 tests: `SELECT` without `FROM`, `GROUP BY` a
-  column alias, a direct join in `UPDATE` and in `DELETE`, a `BOOLEAN` bind compared with `TRUE`, a property graph query),
-  skipped on a database older than 23 and, for the graph, without the `CREATE PROPERTY GRAPH` privilege; the `BOOLEAN`,
-  `VECTOR` and `JSON` columns are in `tests/types26.test`. `GROUP BY` a column position is not accepted by 26ai Free
-
 ## Story 23: Contribute fixes to Tcl? (a decision; not part of 5.0.2 or 5.1)
 
 The Oratcl side is done: the ThreadSanitizer runs of Story 20 (Tcl 9.0.3 and 9.1.0, with `Thread`), the thread tests, and
@@ -414,22 +177,21 @@ The release after 5.0.2. It focuses on improvements and carries what was deferre
 more work is identified or deferred. Follow the
 [Release checklist](#release-checklist). It carries:
 
-- **Story 8** (seamless/inline LOB handling), deferred from 5.0.2 on 2026-12-01; **Story 11** (learning from
-  bagnongithub/oratcl) is its prior-art review and goes with it, and the `DBMS_LOB`/`OCILobWrite2` rows of Story 22's
-  survey table are the write path it would use
-- **Story 28** (the `oralob2 -table`/`-column` name checks) and **Story 29** (`Oratcl::utils` hardening), both split out
-  of Story 8 on 2026-12-01
-- **Story 27** (TAF, only if someone has a RAC) and **Story 13** (legacy Unix platforms) when they are decided
+- **Story 8** (seamless/inline LOB handling and native LOB writes), deferred from 5.0.2 on 2026-12-01
+- **Story 29** (`Oratcl::utils` hardening), split out of Story 8 on 2026-12-01
 - **Story 34** (Oracle object and collection type support, including the OCI type interface)
 - **Story 35** (OCI locale and character-set utilities)
 - **Story 36** (Oracle XMLType and OCI XML DB handling)
+- **Story 37** (async cancellation and compatibility follow-up for 5.1)
+- **Stories 41–43** contain 5.1 feature follow-ups and investigations whose remaining release timing is undecided;
+  statement caching, larger bind/fetch lengths and pooling are later work in Stories 38–40
 - the items below
 
 - [x] **Connection-level `oraconfig` options.** `oraconfig` accepts a logon handle for
   querying and changing the connection's `module`, `action` and `clientidentifier`
   tracing labels after `oralogon`; existing statement-handle behavior is preserved.
   - [ ] Consider additional connection-level options, including the statement-cache
-    settings in Story 22. For each option, define and test whether it can be changed
+    settings in Story 38. For each option, define and test whether it can be changed
     after login, when changes take effect, and how they interact with existing statements.
     Keep applicable `oralogon` parameters as an initial configuration path.
 - [x] **Retain `orabindexec` support.** The 5.0.2 deprecation and planned removal are
@@ -477,14 +239,6 @@ feature, and none of this can be verified without a RAC database.
   which live above Oratcl's one-session-per-handle model. So this waits for someone who has a RAC: run
   `tests/taf.test` with `ORA_TEST_TAF_CONNECT` (see the top of the file; the test user needs `ALTER SYSTEM`) and
   `ORA_TEST_TAF_COMPLETE=1`; `taf-1.1` expects `OCI_FO_END` and the fetch to reach row 500000. Not a 5.0.2 task
-
-## Story 28: `oralob2 -table` and `-column` name checks (5.1)
-
-Split out of Story 8, where it did not belong (it has nothing to do with inline LOBs).
-
-- [ ] Decide whether `-table`/`-column` should keep refusing anything but plain and
-  double-quoted names (`oralob2`, 5.0.1). It rejects table aliases, expressions, and database
-  links (`table@link`); a view or synonym is the workaround. Revisit if users ask
 
 ## Story 29: `Oratcl::utils` hardening (5.1)
 
@@ -609,6 +363,129 @@ and [OCI support for XML](https://docs.oracle.com/en/database/oracle/oracle-data
 - [ ] Test XMLType binds and fetches, NULL, empty and large documents, Unicode, malformed XML,
   repeated operations, resource cleanup and unsupported clients; test binary XML and metadata
   contexts if implemented, alongside existing LOB and object behavior.
+
+## Story 37: Async cancellation and compatibility (5.1 follow-up)
+
+`oraping` and asynchronous polling, overlap protection and cancellation are implemented in
+5.1. The following failure-mode investigation and broader compatibility testing remain open;
+the timing of validation on other platforms and RAC/TAF is not yet fixed.
+
+- [ ] Investigate other cancellation failure modes, including the observed ORA-00604,
+  and add regression coverage where reproducible; do not suppress unrelated errors.
+  A standalone OCI probe reproduced ORA-01013 on both drain and reset with Linux clients
+  18.5 and 23.26.4. Oratcl attempts one recovery ping and reset for that case; simulated
+  failures and live recovery followed by a query were tested. Recovery remains best-effort:
+  a round trip after a failed reset is not established as safe on every client, may flush
+  queued OCI work, and cannot determine the outcome of an interrupted transaction.
+- [ ] Expand compatibility testing of asynchronous operations and cancellation beyond
+  Linux Instant Client 18.5 and 23.26.4: test other client versions and platforms,
+  including Windows, and RAC/TAF. Run the full database suite where suitable.
+
+## Story 38: Client-side statement caching (later, opt-in)
+
+- [ ] `OCIStmtPrepare2` (with `OCIStmtRelease`): optional client-side statement caching can
+  reuse a statement after its Oratcl handle is closed, unlike the current parse-once approach
+  that keeps a handle open for each reusable statement. Consider adding connection-level cache
+  settings and size to `oraconfig` on a logon handle, with caching disabled by default.
+  Decide when changes take effect and how already-open
+  statements interact with them. Alternatively, consider parallel `oraopen2`/`oraparse2`
+  commands. The OCI handle lifetime changes, so examine `oraopen`, `oraparse`, `oraclose`,
+  asynchronous operations and REF CURSOR handling. Benchmark cache hits and add regression
+  tests for the existing behavior with caching disabled and the new path when enabled,
+  including re-parsing, REF CURSORs and cleanup
+
+## Story 39: Larger bind and fetch lengths (later)
+
+- [ ] `OCIBindByName2` and `OCIDefineByPos2`: `sb8` buffer-size parameters instead of `sb4`,
+  and `ub4` actual-length entries instead of `ub2`. `orabind` casts buffer sizes to `sb4`;
+  fetch return lengths and `OratclDesc.size` use `ub2`. Audit and test the complete length
+  path before changing it, including array fetches, types, and fallback to older clients.
+  Oracle documents `ORA-24452` when `value_sz` exceeds `SB4MAXVAL`, despite its `sb8`
+  type ([Oracle error reference](https://docs.oracle.com/en/error-help/db/ora-24452/)), so
+  do not assume the newer calls remove the 2 GB limit
+
+**Length probes (2026-12-19, Oratcl 5.0.2, Oracle 26ai Free and Instant Client 23.26.3).**
+Read-only queries used ASCII data and `longsize 80000` / `bindsize 70000`; no tables were
+created. A JSON array built by `JSON_ARRAYAGG(... RETURNING JSON)` fetched intact at 32766
+and 32767 bytes, but `orafetch` raised `ORA-40478` / `JZN-00018` at 32768, 65534, 65535
+and 65536. A separate `JSON_SERIALIZE(... RETURNING CLOB)` / `DBMS_LOB.GETLENGTH` query
+confirmed that the server produced each full value. For `SELECT length(:v) FROM dual`,
+`orabind` accepted the inputs, but execution returned 32767 for a 32767-byte value and
+raised `ORA-01460` for 32768, 65534, 65535 and 65536. These results identify limits for
+these particular SQL and JSON conversion paths, not a general 16-bit boundary or proof
+that `...2` will fix them. Compare the newer OCI calls and CLOB/piecewise alternatives
+against the same controls before deciding on an implementation.
+
+## Story 40: Session pooling (later; design decision)
+
+- [ ] Decide whether to support session pools (`OCISessionPoolCreate`) instead of one
+  `OCIServerAttach` + `OCISessionBegin` per logon. Investigate `OCISessionGet`/
+  `OCISessionRelease` and their interaction with pooling and caching; this affects
+  `oralogon`, `oralogoff` and the threading rules in the Users Guide. Preserve the current
+  one-session-per-handle behavior unless a new API is agreed.
+
+## Story 41: Native VECTOR and JSON (release timing undecided)
+
+`oradesc` and `oracols` identify BOOLEAN, VECTOR and JSON as of 5.0.2; by default
+VECTOR and JSON are fetched as text. Native BOOLEAN is opt-in in 5.1. On Oracle 26ai Free
+with Instant Client 23.26, VECTOR and JSON fetched as text; VECTOR tables required the
+`USERS` tablespace rather than `SYSTEM` (`ORA-43853`).
+
+- [ ] Add an opt-in, per-statement `oraconfig nativevector` to fetch `VECTOR` values as
+  Tcl lists of numbers, preserving text fetches by default. Investigate
+  `OCI_ATTR_VECTOR_*` and client-version support; binding from a Tcl list needs a
+  separate design.
+- [ ] Add an opt-in, per-statement `oraconfig nativejson` for fetching JSON directly as
+  Tcl values: dictionaries for objects, lists for arrays, and appropriate scalars.
+  Preserve the existing text representation by default.
+  - [ ] Design nested conversion, JSON `null` versus SQL NULL, empty values, numeric
+    precision and type fidelity, including what can round-trip without ambiguity.
+  - [ ] Investigate Oracle JSON/OSON APIs and client-version support, and decide whether
+    native binding needs a separate explicit option.
+  - [ ] Test and document native and default behavior, including older clients and errors.
+
+- [ ] Test the existing opt-in native BOOLEAN support against an older database server.
+  Oracle client 23.26 with 26ai and PL/SQL binding with client 18.5 were tested; the
+  older client describes SQL BOOLEAN as NUMBER even with the opt-in.
+
+## Story 42: Token-based login (5.1 verified path; follow-up timing undecided)
+
+Existing `oralogon /@alias` external-credentials login worked with an Oracle Net token
+file and a Keycloak-issued access token on Oracle 26ai Free and Instant Client 23.26.4.
+No driver change was needed for that tested path. The Users Guide documents the isolated
+Keycloak lab, TLS, identity mapping and its limitations; token acquisition and refresh
+remain external.
+
+- [ ] Test expired and invalid tokens and older client/server combinations; never log
+  tokens or private keys.
+- [ ] Test Entra ID and OCI IAM login and document their provider-specific
+  requirements. A third-party token works only when the Oracle client and configured
+  database support it.
+- [ ] Confirm licensing/entitlement for the tested OAuth2 configuration in Oracle Free.
+- [ ] Investigate the OCI C token and private-key APIs and supported client versions;
+  design an explicit application-supplied token login, without acquiring or refreshing
+  tokens in Oratcl initially.
+
+## Story 43: OCI connection attributes and diagnostics (release timing undecided)
+
+Connection tracing labels are implemented in 5.1 and were tested with Linux Instant Client
+18.5 and 23.26.4 against Oracle 26ai. Applications must clear or replace labels on reuse.
+
+- [ ] Investigate an opt-in per-connection timeout with `OCI_ATTR_CALL_TIMEOUT` (Oracle client
+  18c or newer). It limits individual round trips, not the whole operation; test ping, normal
+  calls, async interaction and unsupported clients. See the [OCI attributes reference](https://docs.oracle.com/en/database/oracle/oracle-database/18/lnoci/handle-and-descriptor-attributes.html).
+
+- [ ] Validate tracing labels with other client/server versions, platforms and session reuse
+  mechanisms (including future connection pooling).
+- [ ] Investigate exposing `OCI_ATTR_TRANSACTION_IN_PROGRESS`, including its compatibility
+  and limitations, so scripts can inspect transaction state before operations such as
+  `oralogoff` (which commits pending work).
+- [ ] Investigate exposing per-iteration array DML row counts with
+  `OCI_RETURN_ROW_COUNT_ARRAY` and `OCI_ATTR_DML_ROW_COUNT_ARRAY`, including batch errors,
+  compatibility and unchanged existing results. See [OCI statement functions](https://docs.oracle.com/en/database/oracle/oracle-database/23/lnoci/statement-functions.html).
+- [ ] Investigate collecting multiple `OCIErrorGet` diagnostic records before they are
+  overwritten and exposing them through an opt-in interface without changing existing
+  `oramsg` results; test warnings, errors and clients that return only one record.
 
 ## Release checklist
 
