@@ -42,10 +42,8 @@ namespace eval ::tcl::test::logondialog {
         try {
             $child eval {package provide Oratcl 5.1}
             $child eval [list source [file join [file dirname [info script]] .. library oratcl_utils.tcl]]
-            set embedded [lsort [lsearch -all -inline -not -exact \
-                [info procs ::Oratcl::utils::*] ::Oratcl::utils::logonBox]]
-            set source [$child eval {lsort [lsearch -all -inline -not -exact \
-                [info procs ::Oratcl::utils::*] ::Oratcl::utils::logonBox]}]
+            set embedded [lsort [info procs ::Oratcl::utils::*]]
+            set source [$child eval {lsort [info procs ::Oratcl::utils::*]}]
             set same [expr {$embedded eq $source}]
             foreach name [linsert $embedded 0 ::Oratcl::logonDialog] {
                 if {[info args $name] ne [$child eval [list info args $name]] ||
@@ -73,6 +71,23 @@ namespace eval ::tcl::test::logondialog {
             interp delete $child
         }
     } ::Oratcl::logonDialog
+
+    test logondialog-1.5 {the removed entry point is not restored by the utility package} {
+        set child [interp create]
+        try {
+            set source [file join [file dirname [info script]] .. library oratcl_utils.tcl]
+            $child eval {package require Oratcl 5.1}
+            $child eval {set before [info commands ::Oratcl::utils::logonBox]}
+            $child eval [list source $source]
+            $child eval {
+                package require Oratcl::utils 5.1
+                list $before [info commands ::Oratcl::utils::logonBox] \
+                    [info commands ::Oratcl::logonDialog] [package provide Tk]
+            }
+        } finally {
+            interp delete $child
+        }
+    } {{} {} ::Oratcl::logonDialog {}}
 
     set gui [expr {[info exists ::env(ORATCL_TEST_TK)] && $::env(ORATCL_TEST_TK) eq "1"}]
     set hadTk [expr {[package provide Tk] ne {}}]
@@ -226,9 +241,10 @@ namespace eval ::tcl::test::logondialog {
             list [catch {::Oratcl::logonDialog -type invalid} typeError] $typeError \
                  [catch {::Oratcl::logonDialog -unknown value} optionError] $optionError \
                  [catch {::Oratcl::logonDialog -user} pairError] $pairError \
+                 [catch {::Oratcl::logonDialog -async invalid} asyncError] $asyncError \
                  [winfo exists .oralogon]
         }
-        -result {1 {bad -type: must be tns or url} 1 {unknown logon dialog option "-unknown"} 1 {options must be supplied as option-value pairs} 0}
+        -result {1 {bad -type: must be tns or url} 1 {unknown logon dialog option "-unknown"} 1 {options must be supplied as option-value pairs} 1 {bad -async: must be a boolean} 0}
     }
 
     test logondialog-2.5 {editing a long password does not truncate it} {
@@ -389,10 +405,74 @@ namespace eval ::tcl::test::logondialog {
         -result {1 0}
     }
 
+    test logondialog-2.11 {async toggle and initial option control oralogon in both styles} {
+        -constraints logondialog_gui
+        -setup {
+            rename ::oralogon ::tcl::test::logondialog::saved_oralogon
+            proc ::oralogon {args} {
+                lappend ::tcl::test::logondialog::received $args
+                return oratcl_test
+            }
+            set received {}
+            set initial {}
+            set visible {}
+        }
+        -body {
+            runDialog {
+                lappend ::tcl::test::logondialog::initial $::Oratcl::utils::OraTcl(async)
+                lappend ::tcl::test::logondialog::visible [winfo viewable .oralogon.win.async_c]
+                .oralogon.win.async_c invoke
+                set ::Oratcl::utils::OraTcl(cnas) SYSDBA
+                .oralogon.btn.login invoke
+            } -user test
+            runDialog {
+                lappend ::tcl::test::logondialog::initial $::Oratcl::utils::OraTcl(async)
+                lappend ::tcl::test::logondialog::visible [winfo viewable .oralogon.win.async_c]
+                .oralogon.win.async_c invoke
+                .oralogon.btn.login invoke
+            } -tw default -user test -async yes
+            runDialog {
+                lappend ::tcl::test::logondialog::initial $::Oratcl::utils::OraTcl(async)
+                .oralogon.btn.login invoke
+            } -tw default -user test -async 1
+            runDialog {
+                lappend ::tcl::test::logondialog::initial $::Oratcl::utils::OraTcl(async)
+                .oralogon.btn.login invoke
+            } -user test
+            list $initial $visible $received
+        }
+        -cleanup {
+            rename ::oralogon {}
+            rename ::tcl::test::logondialog::saved_oralogon ::oralogon
+        }
+        -result {{0 1 1 0} {1 1} {{test/ -sysdba -async} test/ {test/ -async} test/}}
+    }
+
     test logondialog-3.0 {dialog establishes and returns a real Oracle connection} {
         -constraints {logondialog_gui logondialog_live}
         -body {
             set lda [runDialog {.oralogon.btn.login invoke} \
+                -user $::env(ORA_TEST_USER) -password $::env(ORA_TEST_PW) \
+                -service $::env(ORA_TEST_SERVER)]
+            if {$lda eq {}} {
+                error {the dialog did not establish a connection}
+            }
+            try {
+                expr {[lsearch -exact [oraldalist] $lda] >= 0}
+            } finally {
+                oralogoff $lda
+            }
+        }
+        -result 1
+    }
+
+    test logondialog-3.1 {dialog establishes a real async Oracle connection} {
+        -constraints {logondialog_gui logondialog_live}
+        -body {
+            set lda [runDialog {
+                .oralogon.win.async_c invoke
+                .oralogon.btn.login invoke
+            } \
                 -user $::env(ORA_TEST_USER) -password $::env(ORA_TEST_PW) \
                 -service $::env(ORA_TEST_SERVER)]
             if {$lda eq {}} {

@@ -85,20 +85,26 @@
           Displays a modal Tk logon dialog. Returns the oralogon handle on
           success, or an empty string on cancel or window close. Login errors
           are displayed for retry. Options: -user (-u), -password (-p),
-          -service (-s), -host, -port, -type tns|url, -tilewidgets (-tw)
+          -service (-s), -host, -port, -async boolean, -type tns|url, -tilewidgets (-tw)
           with a theme and --image with a file path. The image replaces the
           default logo and is scaled down proportionally to fit 90 by 87
           pixels; smaller images are not enlarged. The installed Tk must
           support the format (for example PNG); JPEG requires a suitable
           installed image handler. Unreadable or unsupported images raise
-          Tcl errors. Previously --image was rejected. Invalid options,
+          Tcl errors. Previously --image was rejected.
+          The asynchronous connection toggle defaults to off; -async sets its
+          initial state and was previously rejected. When enabled, the dialog
+          passes -async to oralogon. Some operations return
+          OCI_STILL_EXECUTING (-3123) and must be retried; others can still
+          block. See ASYNCHRONOUS TRANSACTION PROCESSING. Invalid options,
           incomplete pairs and concurrent
           dialogs are errors.
           Tk loads only when invoked; missing Tk or display raises a Tcl error.
-          The legacy ::Oratcl::utils::logonBox shares this implementation. It
-          now rejects invalid options, handles window closure, no longer
-          truncates edited usernames or passwords to 30 characters, clears its
-          password variable on exit and no longer attempts optional topmost.
+          The legacy ::Oratcl::utils::logonBox is removed; replace calls with
+          ::Oratcl::logonDialog. The new dialog rejects invalid options,
+          handles window closure, does not truncate edited usernames or
+          passwords to 30 characters, clears its password variable on exit
+          and does not attempt optional topmost.
           The internal limitEntry helper is removed and the logo image now
           has a namespaced name.
 
@@ -890,7 +896,7 @@
           <I>statement</I>-<I>handle</I>  specified  is  not open.  The <B>oracols</B>
           command raises a Tcl error if the <I>option</I> is not valid.
 
-     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I> ?<B>-format sqlplus</B>?
+     <B>oradesc</B> <I>logon</I>-<I>handle</I> <I>table</I>-<I>name</I> ?<B>--format table</B>?
           On an async connection this command waits synchronously and can block.
           Describes the columns of <I>table</I>-<I>name</I>.   Returns  a  list
           containing  lists  in the format {name size type preci-
@@ -905,11 +911,13 @@
           are BOOLEAN, VECTOR (its precision is the number of
           dimensions, or 0 for a flexible vector) and JSON.  They
           are fetched as text.
-          <B>-format sqlplus</B> returns a SQL*Plus-style formatted description
-          instead of the list, without printing it. Unsupported formats are
-          errors. The former <B>Oratcl::utils::prettyDesc</B> printed the
+          <B>--format table</B> (or <B>-format table</B>) returns a tabular
+          description instead of the list, without printing it. Unsupported
+          formats are errors. Earlier 5.1 development builds used
+          <B>-format sqlplus</B>; replace it with <B>--format table</B>.
+          The former <B>Oratcl::utils::prettyDesc</B> printed the
           description and is removed; use
-          <B>puts [oradesc $handle $table -format sqlplus]</B> instead.
+          <B>puts [oradesc $handle $table --format table]</B> instead.
           The returned format omits the old leading blank lines and trailing
           padding. The wrong-argument message now includes the option.
 

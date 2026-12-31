@@ -245,23 +245,23 @@ feature, and none of this can be verified without a RAC database.
 Split out of Story 8, where it did not belong. The existing separate-file packaging has worked since 5.0.1, but the
 goal is to make the utilities available with a single `package require Oratcl`.
 
-- [ ] Integrate the existing utilities in `library/oratcl_utils.tcl` into the Oratcl package, rather than requiring
-  `Oratcl::utils` separately. Prefer embedding Tcl in the C library, as `oralob` and `oralong` do, over rewriting the
-  GUI in C. If embedding, keep the source and embedded copy in sync and account for the loss of source-file traceback
-  locations. A C rewrite is an alternative, not a requirement.
-- [ ] Expose public utilities under `::Oratcl`, with implementation helpers in a
-  separate namespace. Backward compatibility with `::Oratcl::utils` is not a goal. Document observable changes in the
-  CHANGELOG, upgrading guide and command documentation.
+- [x] Integrate the existing utilities in `library/oratcl_utils.tcl` into the Oratcl package, rather than requiring
+  `Oratcl::utils` separately. The build generates the embedded Tcl from the maintained source. Embedded procedures
+  do not retain the original source-file locations in tracebacks.
+- [x] Expose the supported logon dialog under `::Oratcl`, with implementation helpers in a separate namespace.
+  Observable changes are documented in the CHANGELOG, upgrading guide and command documentation.
+- [x] Remove the legacy public `::Oratcl::utils::logonBox` entry point; backward compatibility is not a goal.
 - [x] Add `::Oratcl::logonDialog` to the main package as embedded Tcl; the build generates its embedded source from
-  `library/oratcl_utils.tcl`. The legacy `::Oratcl::utils::logonBox` remains available. The dialog tests pass on
+  `library/oratcl_utils.tcl`. The dialog tests pass on
   WSL with Tk 9.1 and a real Oracle login; the Tk interaction tests also pass on the Raspberry Pi with a mock login.
 - [x] Replace `prettyDesc` with an `oradesc` format option, for example
-  `oradesc $handle $table -format sqlplus`. Return the SQL*Plus-style description as a string instead of printing it;
+  `oradesc $handle $table --format table`. Return the formatted description as a string instead of printing it;
   preserve the existing structured result when no format is requested. Leave room for future formats such as JSON,
   without requiring their implementation in this story.
-- [ ] Load Tk only when a GUI utility is invoked. `package require Oratcl` must continue to work without Tk; report
+- [x] Add `--image path` to the logon dialog, with proportional downscaling and the embedded logo as the default.
+- [x] Load Tk only when a GUI utility is invoked. `package require Oratcl` must continue to work without Tk; report
   a normal Tcl error if a GUI command needs Tk and it is unavailable.
-- [ ] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
+- [x] Test GUI utilities on a system with a working graphical display (an X display on X11 systems). The maintainer
   has X available on a Raspberry Pi, an Intel-based Mac and the database instance VM for testing. Also verify that
   loading Oratcl without Tk or a display still works and that GUI commands report Tk initialization failures.
 - [ ] Explore new utilities using the maintainer's Purdue-era toolbar code as source material, not as code to copy.

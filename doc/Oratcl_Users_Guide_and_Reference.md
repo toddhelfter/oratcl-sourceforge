@@ -82,11 +82,13 @@ Version 1.0, July, 1993 Version 2.0, November, 1993 Version 2.1, February, 1994 
 
 ## Upgrading to Oratcl 5.1
 
-**Logon dialog.** `package require Oratcl` now supplies `::Oratcl::logonDialog`, so scripts can use `set lda [::Oratcl::logonDialog]` without requiring `Oratcl::utils`. The legacy `::Oratcl::utils::logonBox` remains available and shares the implementation. It now rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it no longer attempts an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
+**Logon dialog.** `::Oratcl::utils::logonBox` is removed. Replace calls, including imported `logonBox` calls, with `::Oratcl::logonDialog`, which is supplied by `package require Oratcl` without requiring `Oratcl::utils`. The new dialog rejects unknown options, incomplete option-value pairs, invalid `-type` values and a second concurrent dialog instead of printing, ignoring or replacing them; update callers accordingly. Closing the window cancels the modal dialog, edited usernames and passwords are no longer truncated to 30 characters, credentials are passed as data rather than evaluated as Tcl, passwords are cleared from its internal variable on exit, and it does not attempt an optional `topmost` command. The internal `limitEntry` helper is removed, and the logo uses a namespaced image name; scripts relying on either must change. Tk is still required only when the dialog is invoked.
 
 The dialog now accepts `--image path` to replace its default logo; this option was previously rejected. Scripts may remove any workaround for that rejection. Use a format supported by the installed Tk image handlers (for example PNG); an unreadable or unsupported file raises an error.
 
-**Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a SQL*Plus-style table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table -format sqlplus]`. The new option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
+The dialog now accepts `-async boolean`, previously an unknown option, and has an asynchronous connection toggle. It defaults to off, preserving synchronous connections. Set `-async 1` or select the toggle to pass `-async` to `oralogon`; scripts using an async connection must handle pending operations as described under asynchronous transaction processing.
+
+**Formatted table descriptions.** `Oratcl::utils::prettyDesc` previously printed a formatted table description and has been removed. Replace `Oratcl::utils::prettyDesc $handle $table` with `puts [oradesc $handle $table --format table]`. Earlier 5.1 development builds accepted `-format sqlplus`; use `--format table` or `-format table` instead. The option returns a formatted string without printing it and omits the old leading blank lines and trailing padding; `oradesc` without the option still returns the structured list. Its wrong-argument message now includes the option, so scripts matching that text must allow for the change.
 
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
 
@@ -2502,7 +2504,7 @@ oramsg: handle oratc0.0 not valid
 ### oradesc
 
 ```
-oradesc logon-handle table-name ?-format sqlplus?
+oradesc logon-handle table-name ?--format table?
 ```
 
 Describes the columns of table-name. Returns a list containing lists in the format {name size type precision scale nullok} for each column of the table. Oradesc will also describe the columns of a table refer enced by a private or public synonym when given the name of a synonym as the table-name argument. Oradesc will describe an object in the connecting schema before describing a public synonym when the names are the same.
@@ -2541,12 +2543,12 @@ oratcll0
 {DEPTNO 22 NUMBER 2 0 0} {DNAME 14 VARCHAR2 0 0 1} {LOC 13 VARCHAR2 0 0 1}
 ```
 
-For a SQL*Plus-style description, `-format sqlplus` returns a formatted string
-with column names, nullability and types. It does not print the string; use
-`puts` to display it. Unsupported formats are errors.
+For a tabular description, `--format table` returns a formatted string with
+column names, nullability and types. `-format table` is also accepted. It does
+not print the string; use `puts` to display it. Unsupported formats are errors.
 
 ```tcl
-puts [oradesc $lh dept -format sqlplus]
+puts [oradesc $lh dept --format table]
 ```
 
 ### oraldalist
@@ -3290,7 +3292,8 @@ dialog (username/password/service, with TNS-name or host/port/service
 the user clicks "Login". It supports both classic Tk widgets and themed `ttk`
 widgets. It is included in `package require Oratcl`; Tk is loaded only when the
 dialog is invoked, and a missing Tk or display produces a Tcl error.
-`::Oratcl::utils::logonBox` remains available as a legacy entry point.
+The former `::Oratcl::utils::logonBox` entry point is removed; use
+`::Oratcl::logonDialog` instead.
 
 Recognized options:
 
@@ -3301,6 +3304,7 @@ Recognized options:
 | `-service` / `-s` | Pre-fill the TNS service/database name |
 | `-host` | Pre-fill the host, for `-type url` (Easy Connect) mode |
 | `-port` | Pre-fill the port, for `-type url` mode (defaults to 1521) |
+| `-async` *boolean* | Set the initial state of the asynchronous connection toggle (default false) |
 | `-type` | `tns` (default) or `url` (Easy Connect host:port/service) |
 | `-tilewidgets` / `-tw` *theme* | Use `ttk` themed widgets instead of classic `tk`, with the given theme |
 | `--image` *path* | Replace the default logo with an image file supported by the installed Tk image handlers |
@@ -3310,6 +3314,10 @@ events. It returns the logon handle on success or an empty string on cancel
 or window close. Login errors are displayed in the dialog so the user can
 retry. Unknown options, incomplete pairs and unsupported `-type` values
 raise Tcl errors.
+
+Selecting **Asynchronous connection** passes `-async` to `oralogon`. Certain
+operations may then return OCI_STILL_EXECUTING (-3123) and must be retried;
+other operations may still block. See asynchronous transaction processing.
 
 Images larger than 90 by 87 pixels are scaled down to fit that area while
 preserving their aspect ratio; smaller images are not enlarged. The default

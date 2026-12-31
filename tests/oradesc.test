@@ -327,7 +327,7 @@ namespace eval ::tcl::test::oradesc {
 			oradesc $desc_lda
 		}
 		-returnCodes {1}
-		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?--format table?"}
 	}
 
 	test oradesc-7.1 {oradesc: too many arguments} {
@@ -335,7 +335,7 @@ namespace eval ::tcl::test::oradesc {
 			oradesc $desc_lda oratcl_desc_tbl_1 extra
 		}
 		-returnCodes {1}
-		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?--format table?"}
 	}
 
 	test oradesc-7.2 {oradesc: lda_handle that is not open} {
@@ -347,7 +347,7 @@ namespace eval ::tcl::test::oradesc {
 		-result {*lda_handle oratcl_no_such_lda not valid*}
 	}
 
-	test oradesc-8.0 {oradesc: SQL*Plus format returns a formatted description} {
+	test oradesc-8.0 {oradesc: table format returns a formatted description} {
 		-constraints oratcl_desc_format
 		-body {
 			set lines [list \
@@ -356,36 +356,36 @@ namespace eval ::tcl::test::oradesc {
 				[format " %-41s %-8s %s" REQUIRED_COL {NOT NULL} VARCHAR2(10)] \
 				[format " %-41s %-8s %s" PLAIN_NUM {} NUMBER] \
 				[format " %-41s %-8s %s" SCALED_NUM {} NUMBER(5,-2)]]
-			expr {[oradesc $desc_lda oratcl_desc_format -format sqlplus] eq [join $lines \n]}
+			expr {[oradesc $desc_lda oratcl_desc_format --format table] eq [join $lines \n]}
 		}
 		-result 1
 	}
 
 	test oradesc-8.1 {oradesc: unsupported format} {
-		-body {oradesc $desc_lda oratcl_desc_tbl_1 -format json}
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 --format json}
 		-returnCodes {1}
 		-match glob
-		-result {bad format "json": must be sqlplus*}
+		-result {bad format "json": must be table*}
 	}
 
 	test oradesc-8.2 {oradesc: unknown option} {
-		-body {oradesc $desc_lda oratcl_desc_tbl_1 -unknown sqlplus}
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 -unknown table}
 		-returnCodes {1}
 		-match glob
-		-result {bad option "-unknown": must be -format*}
+		-result {bad option "-unknown": must be --format or -format*}
 	}
 
 	test oradesc-8.3 {oradesc: missing format} {
-		-body {oradesc $desc_lda oratcl_desc_tbl_1 -format}
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 --format}
 		-returnCodes {1}
-		-result {wrong # args: should be "oradesc lda_handle table_name ?-format sqlplus?"}
+		-result {wrong # args: should be "oradesc lda_handle table_name ?--format table?"}
 	}
 
 	test oradesc-8.4 {oradesc: formatted synonym matches its table} {
 		-constraints {oratcl_desc_tbl_1 oratcl_desc_syn_1}
 		-body {
-			expr {[oradesc $desc_lda oratcl_desc_syn_1 -format sqlplus] eq
-			      [oradesc $desc_lda oratcl_desc_tbl_1 -format sqlplus]}
+			expr {[oradesc $desc_lda oratcl_desc_syn_1 --format table] eq
+			      [oradesc $desc_lda oratcl_desc_tbl_1 --format table]}
 		}
 		-result 1
 	}
@@ -393,18 +393,34 @@ namespace eval ::tcl::test::oradesc {
 	test oradesc-8.5 {oradesc: long column names are not truncated} {
 		-constraints oratcl_desc_long_name
 		-body {
-			set lines [split [oradesc $desc_lda oratcl_desc_long_name -format sqlplus] \n]
+			set lines [split [oradesc $desc_lda oratcl_desc_long_name --format table] \n]
 			expr {[lindex $lines 2] eq [format " %-41s %-8s %s" \
 				long_column_name_123456789012345678901234567890 {} CHAR(2)]}
 		}
 		-result 1
 	}
 
-	test oradesc-8.6 {oradesc: SQL*Plus format preserves describe errors} {
-		-body {oradesc $desc_lda ORATCL_NOEXIST_TBL_1 -format sqlplus}
+	test oradesc-8.6 {oradesc: table format preserves describe errors} {
+		-body {oradesc $desc_lda ORATCL_NOEXIST_TBL_1 --format table}
 		-returnCodes {1}
 		-match glob
 		-result {ORA-04043: Object ORATCL_NOEXIST_TBL_1 does not exist*}
+	}
+
+	test oradesc-8.7 {oradesc: single-dash format option is equivalent} {
+		-constraints oratcl_desc_tbl_1
+		-body {
+			expr {[oradesc $desc_lda oratcl_desc_tbl_1 -format table] eq
+			      [oradesc $desc_lda oratcl_desc_tbl_1 --format table]}
+		}
+		-result 1
+	}
+
+	test oradesc-8.8 {oradesc: old format name is rejected} {
+		-body {oradesc $desc_lda oratcl_desc_tbl_1 -format sqlplus}
+		-returnCodes {1}
+		-match glob
+		-result {bad format "sqlplus": must be table*}
 	}
 
 	# cleanup.

@@ -5,7 +5,6 @@ package provide Oratcl::utils 5.1
 # create a namespace
 #
 namespace eval ::Oratcl::utils {
-	namespace export logonBox
 	variable OraTcl 
 }
 
@@ -14,10 +13,6 @@ namespace eval ::Oratcl::utils {
 # logon dialog : display a GUI database connection window
 #
 proc ::Oratcl::logonDialog args {
-	tailcall ::Oratcl::utils::runLogonDialog {*}$args
-}
-
-proc ::Oratcl::utils::logonBox args {
 	tailcall ::Oratcl::utils::runLogonDialog {*}$args
 }
 
@@ -123,7 +118,7 @@ proc ::Oratcl::utils::runLogonDialog args {
 }
 
 #
-# create logonBox using tile (ttk) widgets
+# create the dialog using tile (ttk) widgets
 #
 proc ::Oratcl::utils::ttk_display {} {
 
@@ -268,6 +263,13 @@ proc ::Oratcl::utils::ttk_display {} {
 	grid $OraTcl(win.cnas_l) -row 3 -column 1 -sticky e -padx [list 20 0]
 	grid $OraTcl(win.cnas_e) -row 3 -column 2 -sticky w -padx 0
 
+	set OraTcl(win.async_c) [ \
+		ttk::checkbutton $OraTcl(win).async_c \
+			-text {Asynchronous connection} \
+			-variable [namespace current]::OraTcl(async) \
+	]
+	grid $OraTcl(win.async_c) -row 4 -column 2 -sticky w -pady 6
+
 	set OraTcl(btn.login) [ \
 		ttk::button $OraTcl(btn).login \
 			-text Login \
@@ -288,7 +290,7 @@ proc ::Oratcl::utils::ttk_display {} {
 
 
 #
-# create logonBox using normal (tk) widgets
+# create the dialog using normal (tk) widgets
 #
 proc ::Oratcl::utils::tk_display {} {
 	variable OraTcl
@@ -427,6 +429,13 @@ proc ::Oratcl::utils::tk_display {} {
 	grid $OraTcl(win.cnas_f).r3 -row 3 -column 1 -sticky w
 	grid $OraTcl(win.cnas_f).r4 -row 4 -column 1 -sticky w
 
+	set OraTcl(win.async_c) [ \
+		checkbutton $OraTcl(win).async_c \
+			-text {Asynchronous connection} \
+			-variable [namespace current]::OraTcl(async) \
+	]
+	grid $OraTcl(win.async_c) -row 4 -column 2 -sticky w -padx 5 -pady 6
+
 
 	# create command buttons
 	set OraTcl(btn.login) [ \
@@ -484,6 +493,9 @@ proc ::Oratcl::utils::signon {} {
 		SYSOPER  {lappend logonCmd -sysoper}
 		SYSASM  {lappend logonCmd -sysasm}
 	}
+	if {$OraTcl(async)} {
+		lappend logonCmd -async
+	}
 
 	set tcl_rc [catch {set lda [{*}$logonCmd]} tcl_res]
 
@@ -532,6 +544,7 @@ proc ::Oratcl::utils::parseArgs args {
 	set OraTcl(port) 1521
 	set OraTcl(srvc) service
 	set OraTcl(cnas) Normal
+	set OraTcl(async) 0
 	set OraTcl(usetile) false
 	set OraTcl(theme) default
 	set OraTcl(option,url) false
@@ -577,6 +590,12 @@ proc ::Oratcl::utils::parseArgs args {
 			}
 			-port {
 				set OraTcl(port) $arg
+			}
+			-async {
+				if {![string is boolean -strict $arg]} {
+					return -code error {bad -async: must be a boolean}
+				}
+				set OraTcl(async) [expr {!!$arg}]
 			}
 			--image {
 				set OraTcl(imageFile) $arg
