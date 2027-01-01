@@ -182,7 +182,7 @@ more work is identified or deferred. Follow the
 - **Story 35** (OCI locale and character-set utilities)
 - **Story 36** (Oracle XMLType and OCI XML DB handling)
 - **Story 37** (async cancellation and compatibility follow-up for 5.1)
-- **Stories 41–43** contain 5.1 feature follow-ups and investigations whose remaining release timing is undecided;
+- **Stories 41–44** contain 5.1 feature follow-ups and investigations whose remaining release timing is undecided;
   statement caching, larger bind/fetch lengths and pooling are later work in Stories 38–40
 - the items below
 
@@ -478,6 +478,27 @@ Connection tracing labels are implemented in 5.1 and were tested with Linux Inst
 - [ ] Investigate collecting multiple `OCIErrorGet` diagnostic records before they are
   overwritten and exposing them through an opt-in interface without changing existing
   `oramsg` results; test warnings, errors and clients that return only one record.
+
+## Story 44: Inspect and configure autocommit (release timing undecided)
+
+`oraautocom` sets a per-logon autocommit mode, but scripts cannot query it. Table Wizard
+warns that edits may commit immediately without knowing the current mode.
+
+- [ ] Add `oraconfig $logon autocommit` to read the mode and
+  `oraconfig $logon autocommit $boolean` to change it. Include it in the logon-handle
+  options listing, preserve the default of off, and validate inputs consistently with
+  the other options. Changing the mode must not itself commit or roll back work.
+- [ ] Retain `oraautocom` for compatibility; both commands must operate on the same
+  per-logon setting and report consistent values.
+- [ ] Show the current autocommit mode in Table Wizard, including changes made while it
+  is open. Keep Commit and Rollback available: enabling autocommit does not itself
+  resolve work already pending on the shared connection. Continue to explain that
+  transaction controls affect all pending work on that connection.
+- [ ] Test defaults, valid and invalid values, logon isolation, interoperability with
+  `oraautocom`, existing statements, pending work, and mode changes while one or more
+  wizards are open. Check asynchronous connections as well.
+- [ ] Document the new option and any observable changes in the changelog, upgrade
+  guide, man page and HTML copies.
 
 ## Release checklist
 
