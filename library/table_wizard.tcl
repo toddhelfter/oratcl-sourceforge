@@ -365,8 +365,8 @@ proc ::Oratcl::tableWizardImpl::open {logon table owner} {
         set created 1
         wm title $window "Table Wizard: [dict get $meta owner].[dict get $meta table]"
         bind $window <Destroy> [list ::Oratcl::tableWizardImpl::destroyed $id %W]
-        ttk::label $window.warning -wraplength 900 -justify left -text \
-            {Commit and Rollback affect ALL pending work on this connection. Autocommit may commit edits immediately.}
+        ttk::label $window.warning -wraplength 900 -justify left \
+            -textvariable ::Oratcl::tableWizardImpl::state($id,warning)
         ttk::label $window.status -textvariable ::Oratcl::tableWizardImpl::state($id,status)
         ttk::frame $window.table
         set headings {}
@@ -429,6 +429,7 @@ proc ::Oratcl::tableWizardImpl::open {logon table owner} {
         grid $window.actions -row 3 -column 0 -sticky ew -padx 6
         grid rowconfigure $window 2 -weight 1
         grid columnconfigure $window 0 -weight 1
+        updateAutocommit $id
         refresh $id
         update idletasks
         if {![info exists state($id,logon)] || ![winfo exists $window]} {
@@ -450,12 +451,30 @@ proc ::Oratcl::tableWizardImpl::destroyed {id window} {
     if {$window ne ".oratclTableWizard$id"} {
         return
     }
+    if {[info exists state($id,autocommitTimer)]} {
+        after cancel $state($id,autocommitTimer)
+    }
     foreach name [array names state "$id,*"] {
         unset state($name)
     }
     foreach name [array names form "$id,*"] {
         unset form($name)
     }
+}
+
+proc ::Oratcl::tableWizardImpl::updateAutocommit {id} {
+    variable state
+    set warning {Commit and Rollback affect ALL pending work on this connection.}
+    if {[catch {oraconfig $state($id,logon) autocommit} mode]} {
+        append warning " Autocommit status unavailable: $mode"
+    } elseif {$mode} {
+        append warning { Autocommit: ON. Executions may commit pending work immediately.}
+    } else {
+        append warning { Autocommit: OFF.}
+    }
+    set state($id,warning) $warning
+    set state($id,autocommitTimer) \
+        [after 500 [list ::Oratcl::tableWizardImpl::updateAutocommit $id]]
 }
 
 proc ::Oratcl::tableWizardImpl::safe {id script} {

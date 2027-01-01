@@ -148,7 +148,11 @@ supported original values. Changes to unsupported columns or changes later
 reversed are not detected.
 .sp
 Commit and Rollback confirm and affect all pending work on the shared connection.
-Autocommit can commit edits immediately; it is not changed or inspected. Closing
+The wizard displays autocommit, refreshing every 500 ms while the event loop runs;
+if readback fails, it displays the error and retries. With autocommit on, statement
+executions may commit pending work immediately, but enabling it does not resolve
+pending work. The wizard does not
+change it and keeps both transaction controls available. Closing
 the window does not commit, roll back or close the connection. The wizard closes
 its own statements. Calls, including async retries, run synchronously and may
 block the GUI.
@@ -278,6 +282,14 @@ successful settings remain. Changes reach Oracle on a subsequent round trip.
 Readback is the value set through Oratcl, initially empty, not necessarily
 the server's current value or default. Clear or replace labels when reusing
 a connection. They are for tracing, not authentication; do not include passwords.
+.sp
+The logon option \fIautocommit\fR reads or sets a Tcl Boolean, initially false,
+shared with \fBoraautocom\fR. It applies to subsequent executions on all statement
+handles of the connection, including existing ones. Setting it does not itself
+commit or roll back pending work. It appears in the logon option list; scripts
+comparing the complete list must allow the new pair. All supplied values are
+validated before applying any; an OCI failure leaves earlier settings applied.
+It cannot be read or changed while an asynchronous operation is pending.
 .sp
 .TP
 .B oraclient \fI?name ?value??\fR
@@ -1026,6 +1038,9 @@ After setting the automatic commit status, \fBoraautocom\fR returns
 the new commit status (1 for on, 0 for off) for validation purposes.
 The automatic commit feature defaults to "off".  \fBOraautocom\fR raises a
 Tcl error if the \fIlogon-handle\fR specified is not open.
+Use \fBoraconfig \fIlogon-handle autocommit\fR to read the same setting, or
+\fBoraconfig \fIlogon-handle autocommit boolean\fR to set it. Neither setter
+itself commits or rolls back pending work.
 .sp
 .TP 
 .B oraldalist
