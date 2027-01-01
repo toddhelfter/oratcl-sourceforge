@@ -217,7 +217,7 @@ namespace eval ::tcl::test::oraconfig {
             oralogoff $lda
             oralogoff $other
         }
-        -result {{module {} action {} clientidentifier {}} {module OratclTest action Reading clientidentifier client123} {OratclTest Reading client123} {{} {} {}} 1 {module {} action {} clientidentifier {}}}
+        -result {{module {} action {} clientidentifier {} autocommit 0} {module OratclTest action Reading clientidentifier client123 autocommit 0} {OratclTest Reading client123} {{} {} {}} 1 {module {} action {} clientidentifier {} autocommit 0}}
     }
 
     test oraconfig-4.2 {connection labels enforce byte limits and validate before setting} {
@@ -267,6 +267,141 @@ namespace eval ::tcl::test::oraconfig {
             oralogoff $lda
         }
         -result {Second 1 1 1 1}
+    }
+
+    test oraconfig-5.1 {autocommit defaults off, is connection-local and shares oraautocom state} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set other [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+        }
+        -body {
+            set result [list [oraconfig $lda autocommit] [dict get [oraconfig $lda] autocommit]]
+            lappend result [oraautocom $lda on] [oraconfig $lda autocommit] \
+                [oraconfig $other autocommit]
+            oraconfig $lda autocommit false
+            lappend result [oraconfig $lda autocommit] [oraautocom $lda true]
+            oraconfig $lda autocommit 0
+            lappend result [oraconfig $lda autocommit] [catch {oraconfig $stm autocommit}]
+            set result
+        }
+        -cleanup {
+            oraclose $stm
+            oralogoff $lda
+            oralogoff $other
+        }
+        -result {0 0 1 1 0 0 1 0 1}
+    }
+
+    test oraconfig-5.2 {mixed options validate all values before applying any} {
+        -setup {set lda [oralogon $::ora_constr]}
+        -body {
+            set invalid [catch {oraconfig $lda module changed autocommit invalid} message]
+            set unchanged [oraconfig $lda]
+            oraconfig $lda module first autocommit on action reading autocommit off
+            set mixed [oraconfig $lda]
+            set invalidLabel [catch {oraconfig $lda autocommit on module [string repeat x 49]}]
+            list $invalid $message $unchanged $mixed $invalidLabel [oraconfig $lda]
+        }
+        -cleanup {oralogoff $lda}
+        -result {1 {oraconfig: option autocommit: expected boolean value but got "invalid"} {module {} action {} clientidentifier {} autocommit 0} {module first action reading clientidentifier {} autocommit 0} 1 {module first action reading clientidentifier {} autocommit 0}}
+    }
+
+    proc waitAsync {args} {
+        for {set i 0} {$i < 1000} {incr i} {
+            set rc [uplevel 1 $args]
+            if {$rc == 0} {return}
+            if {$rc != -3123} {error "unexpected Oracle status $rc"}
+            after 10
+        }
+        error {asynchronous operation did not complete}
+    }
+
+    test oraconfig-5.3 {changing mode does not resolve pending work and affects existing statements} {
+        -setup {
+            set lda [oralogon $::ora_constr]
+            set other [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+            set observer [oraopen $other]
+            set table [format "OTC%X%X" [pid] [expr {[clock clicks] & 0xFFFFFFFFFFFF}]]
+            set created 0
+            oraparse $stm "create table $table (id number primary key, val varchar2(36))"
+            oraexec $stm
+            set created 1
+            oraparse $stm "insert into $table values (0, 'original')"
+            oraexec $stm
+            oracommit $lda
+            oraparse $stm "update $table set val = 'story44' where id = 0"
+            oraparse $observer "select val from $table where id = 0"
+            oraexec $observer
+            orafetch $observer -datavariable baseline
+        }
+        -body {
+            oraexec $stm
+            oraconfig $lda autocommit on
+            oraexec $observer
+            orafetch $observer -datavariable beforeRollback
+            oraroll $lda
+            oraexec $observer
+            orafetch $observer -datavariable afterRollback
+            oraconfig $lda autocommit on
+            oraexec $stm
+            oraexec $observer
+            orafetch $observer -datavariable committed
+            list [expr {$beforeRollback eq $baseline}] [expr {$afterRollback eq $baseline}] $committed
+        }
+        -cleanup {
+            oraconfig $lda autocommit off
+            oraroll $lda
+            if {$created} {
+                oraparse $stm "drop table $table purge"
+                oraexec $stm
+            }
+            oraclose $stm
+            oraclose $observer
+            oralogoff $lda
+            oralogoff $other
+        }
+        -result {1 1 story44}
+    }
+
+    test oraconfig-5.4 {autocommit applies to existing statements on asynchronous logons} {
+        -setup {
+            set lda [oralogon $::ora_constr -async]
+            set other [oralogon $::ora_constr]
+            set stm [oraopen $lda]
+            set observer [oraopen $other]
+            set table [format "OTC%X%X" [pid] [expr {[clock clicks] & 0xFFFFFFFFFFFF}]]
+            set created 0
+            oraparse $observer "create table $table (id number primary key, val varchar2(36))"
+            oraexec $observer
+            set created 1
+            oraparse $observer "insert into $table values (1, 'original')"
+            oraexec $observer
+            oracommit $other
+            waitAsync oraparse $stm "update $table set val = 'async44' where id = 1"
+            oraparse $observer "select val from $table where id = 1"
+        }
+        -body {
+            set initial [oraconfig $lda autocommit]
+            oraconfig $lda autocommit on
+            waitAsync oraexec $stm
+            oraexec $observer
+            orafetch $observer -datavariable committed
+            list $initial [oraconfig $lda autocommit] $committed
+        }
+        -cleanup {
+            oraconfig $lda autocommit off
+            oraclose $stm
+            oralogoff $lda
+            if {$created} {
+                oraparse $observer "drop table $table purge"
+                oraexec $observer
+            }
+            oraclose $observer
+            oralogoff $other
+        }
+        -result {0 1 async44}
     }
 
     cleanupTests

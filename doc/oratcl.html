@@ -152,8 +152,12 @@
           reversed are not detected.
 
           Commit and Rollback confirm and affect all pending work on the
-          shared connection. Autocommit can commit edits immediately; it is
-          not changed or inspected. Closing does not commit, roll back or
+          shared connection. Autocommit can commit pending work on statement
+          execution; its mode is
+          displayed and refreshed every 500 ms while the event loop runs.
+          Read errors are displayed and retried. The wizard does not change
+          the mode; both controls remain available because enabling it does
+          not resolve pending work. Closing does not commit, roll back or
           close the connection. The wizard closes its own statements. Calls,
           including async retries, run synchronously and may block the GUI.
 
@@ -293,6 +297,16 @@
           the server's current value or default. Clear or replace labels when
           reusing a connection. These are tracing labels, not authentication;
           do not include passwords.
+
+          The logon option <I>autocommit</I> reads or sets a Tcl Boolean,
+          initially false, shared with <B>oraautocom</B>. It applies to
+          subsequent executions on all statement handles of the connection,
+          including existing ones. Setting it does not itself commit or roll
+          back pending work. It appears in the logon option list; scripts
+          comparing the complete list must allow the new pair. All supplied
+          values are checked before setting; an OCI failure leaves earlier
+          settings applied. It cannot be read or changed while an asynchronous
+          operation is pending.
 
      <B>oraclient</B> ?<I>name</I> ?<I>value</I>??
           Sets or returns the settings of the Oracle client library.
@@ -1004,6 +1018,9 @@
           poses.  The automatic commit feature defaults to "off".
           <B>Oraautocom</B> raises  a  Tcl  error  if  the  <I>logon</I>-<I>handle</I>
           specified is not open.
+          Use <B>oraconfig</B> <I>logon-handle autocommit</I> to read the same
+          setting, or add a Boolean to set it. Neither setter itself commits
+          or rolls back pending work.
 
 
      <B>oraldalist</B>

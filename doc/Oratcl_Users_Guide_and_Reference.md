@@ -108,6 +108,8 @@ The dialog now accepts `-async boolean`, previously an unknown option, and has a
 
 **Connection tracing labels.** Previously `oraconfig` rejected a logon handle; it now accepts one for `module`, `action` and `clientidentifier`. Existing statement-handle options and scripts need no changes, except scripts that relied on a logon handle being rejected. Labels are opt-in and can be set or cleared as shown below.
 
+**Connection autocommit.** Earlier 5.1 development builds rejected `oraconfig $lda autocommit` and did not show the mode in Table Wizard. The option now reads or sets the same per-logon mode as `oraautocom`, and `oraconfig $lda` includes an `autocommit` pair. Scripts comparing the complete option list must allow the additional pair; scripts relying on this option being rejected must change. The wizard displays the mode and periodically refreshes it. Setting the mode does not itself commit or roll back pending work; Commit and Rollback remain available.
+
 **Async operations must finish before the connection is reused.** Earlier versions could treat an incomplete async commit or rollback as an error, advance a composite command prematurely, or allow another operation onto the same connection. `oracommit`, `oraroll`, `oraping`, `oraparse`, `oraexec`, `orafetch`, `orasql`, `orabindexec` and `oraplexec` can return `OCI_STILL_EXECUTING` (-3123). Repeat the same command with the same arguments until it completes, or cancel it with `orabreak`. A conflicting command now raises `{ORATCL ASYNC_BUSY}`, including in a variable trace while async fetch assigns its output; a changed retry raises `{ORATCL ASYNC_RETRY}`. `oramsg` and `orastmlist` remain available while waiting. `orabreak` can now take a logon handle for a pending operation as well as a statement handle. Cancellation and some internal metadata, LOB, LONG and logoff calls wait synchronously, even on an async connection, and can block without a built-in deadline. Scripts that relied on an incomplete commit being an error, changed arguments while polling, or overlapped commands must change accordingly.
 
 **Async cancellation recovery.** Previously, if the interrupted call and reset both returned ORA-01013, `orabreak` reported the reset error and left the connection unavailable. It now makes one best-effort recovery ping and reset when `OCIPing` is available; interpreter cleanup does the same. The ping can flush queued OCI work, and cancellation cannot establish whether an interrupted transaction took effect. Recovery can block without a deadline and is not guaranteed. Scripts that relied on this particular error must handle a possible success; on failure, continue to retry `orabreak` before reusing the connection and reconcile transaction outcomes as needed.
@@ -1031,6 +1033,8 @@ oraautocom $lh false
 
 In function, all this command does is set or unset a flag that is used by the oraexec command. This flag sets an OCI level value that instructs the oracle database to perform a commit for the session after executing the command passed.
 
+Use `oraconfig $lh autocommit` to read the same setting, or `oraconfig $lh autocommit boolean` to set it. Neither setter itself commits or rolls back pending work.
+
 ## Performing SQL Queries and DML Statements
 
 Now that we have the basic fundamentals of package loading and establishing database connections out of the way, its now time to get to where the real action is, running those SQL queries and DML statements is what we are here for. Programmers of PL/Sql packages might notice some similarities between the procedures used here and those used in PL/Sql.
@@ -1862,9 +1866,9 @@ oraconfig statement-handle ?option-name ?option-value?
 oraconfig logon-handle ?option-name ?option-value? ...?
 ```
 
-The oraconfig command gets or sets statement options or connection tracing labels, depending on the handle. With just a handle it returns a list of option-name and option-value pairs; with a name it returns that value; with name/value pairs it sets them. Option names must be given in full.
+The oraconfig command gets or sets statement or connection options, depending on the handle. With just a handle it returns a list of option-name and option-value pairs; with a name it returns that value; with name/value pairs it sets them. Option names must be given in full.
 
-On a logon handle the options are `module` (up to 48 UTF-8 bytes), `action` (32 bytes), and `clientidentifier` (64 bytes). An empty string clears a label. NUL characters, overlong values, and a client identifier beginning with `:` are rejected. All supplied values are checked before any are set; if a later OCI call fails, earlier successfully set options remain applied. Oracle receives the labels on a subsequent round trip. They are intended for monitoring, not authentication; do not put passwords in them.
+On a logon handle the options include `module` (up to 48 UTF-8 bytes), `action` (32 bytes), and `clientidentifier` (64 bytes). An empty string clears a label. NUL characters, overlong values, and a client identifier beginning with `:` are rejected. All supplied values, including `autocommit`, are checked before any are set; if a later OCI call fails, earlier successfully set options remain applied. Oracle receives the labels on a subsequent round trip. They are intended for monitoring, not authentication; do not put passwords in them.
 
 Readback reports the values set through Oratcl, initially empty, not the server's actual state. Oracle or another API can set different values; for example, Oracle may choose a default module. Applications that reuse a connection must clear or replace labels for the next user or request. Test coverage includes Linux Instant Client 18.5 and 23.26.4 with Oracle 26ai.
 
@@ -1873,6 +1877,8 @@ oraconfig $lda module OrderService action Checkout clientidentifier customer123
 set action [oraconfig $lda action]
 oraconfig $lda action {} clientidentifier {}
 ```
+
+The logon option `autocommit` reads or sets a Tcl Boolean, initially false, shared with `oraautocom`. It applies to subsequent executions on all statement handles of that connection, including existing handles. Setting it does not itself commit or roll back pending work. Like other connection options, it cannot be read or changed while an asynchronous operation is pending.
 
 The following options apply to statement handles.
 
@@ -3398,8 +3404,11 @@ These checks do not detect changes to unsupported columns or changes that are la
 reversed. Refresh and retry if a row has changed or disappeared.
 
 **Transactions are shared.** Commit and Rollback ask for confirmation and apply to
-all pending work on the logon handle, including work outside the wizard. Autocommit
-may commit edits immediately; the wizard does not change or inspect it. Closing the
+all pending work on the logon handle, including work outside the wizard. The wizard
+displays autocommit and refreshes its status every 500 ms while the event loop runs;
+if it cannot read the mode, it displays the error and retries. With autocommit on,
+statement executions may commit pending work immediately. The wizard does not change the mode, and its transaction controls
+remain available even when it is on, since enabling it does not resolve pending work. Closing the
 window neither commits nor rolls back nor closes the caller's connection. The wizard
 uses its own statement handles. Operations, including retries on an async connection,
 run synchronously and may block the GUI.

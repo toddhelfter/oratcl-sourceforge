@@ -950,14 +950,38 @@ namespace eval ::tcl::test::oraping {
             mockRun trace_error {
                 set lda [oralogon $connection]
                 set failed [catch {
-                    oraconfig $lda module first action fail clientidentifier never
+                    oraconfig $lda module first autocommit on action fail clientidentifier never
                 } message]
                 set result [list $failed $message [oramsg $lda rc] [oraconfig $lda]]
                 oralogoff $lda
                 puts $result
             }
         }
-        -result {1 {simulated OCIPing diagnostic} 3135 {module first action {} clientidentifier {}}}
+        -result {1 {simulated OCIPing diagnostic} 3135 {module first action {} clientidentifier {} autocommit 1}}
+    }
+
+    test oraping-3.23a {autocommit reads and writes are blocked during a pending operation} {
+        -constraints ping_mock
+        -body {
+            mockRun pending {
+                set lda [oralogon $connection -async]
+                set first [oraping $lda]
+                set blocked {}
+                foreach script [list [list oraconfig $lda autocommit] \
+                        [list oraconfig $lda autocommit on] [list oraautocom $lda on]] {
+                    set failed [catch $script message options]
+                    lappend blocked $failed [dict get $options -errorcode]
+                }
+                set ::env(ORATCL_PING_MOCK) success
+                set done [oraping $lda]
+                set unchanged [oraconfig $lda autocommit]
+                oraconfig $lda autocommit on
+                set configured [oraconfig $lda autocommit]
+                oralogoff $lda
+                puts [list $first $blocked $done $unchanged $configured]
+            }
+        }
+        -result {-3123 {1 {ORATCL ASYNC_BUSY} 1 {ORATCL ASYNC_BUSY} 1 {ORATCL ASYNC_BUSY}} 0 0 1}
     }
 
     test oraping-3.24 {ORA-01013 drain and reset trigger one recovery round trip} {

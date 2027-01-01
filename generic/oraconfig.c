@@ -56,6 +56,7 @@ typedef struct {
 static const TraceOpt traceOpts[] = {{"module", OCI_ATTR_MODULE, 48},
                                      {"action", OCI_ATTR_ACTION, 32},
                                      {"clientidentifier", OCI_ATTR_CLIENT_IDENTIFIER, 64},
+                                     {"autocommit", 0, 0},
                                      {NULL, 0, 0}};
 
 #define TRACE_OPT_COUNT ((int) (sizeof(traceOpts) / sizeof(traceOpts[0])) - 1)
@@ -72,7 +73,11 @@ Oratcl_ConfigTrace(Tcl_Interp *interp, OratclLogs *log, int objc, Tcl_Obj *const
 
         for (i = 0; i < TRACE_OPT_COUNT; i++) {
             items[count++] = Tcl_NewStringObj(traceOpts[i].name, -1);
-            items[count++] = log->trace_labels[i] != NULL ? log->trace_labels[i] : Tcl_NewObj();
+            if (traceOpts[i].attribute == 0) {
+                items[count++] = Tcl_NewBooleanObj(log->autocom);
+            } else {
+                items[count++] = log->trace_labels[i] != NULL ? log->trace_labels[i] : Tcl_NewObj();
+            }
         }
         Tcl_SetObjResult(interp, Tcl_NewListObj(count, items));
         return TCL_OK;
@@ -82,8 +87,12 @@ Oratcl_ConfigTrace(Tcl_Interp *interp, OratclLogs *log, int objc, Tcl_Obj *const
                                       TCL_EXACT, &index) != TCL_OK) {
             return TCL_ERROR;
         }
-        Tcl_SetObjResult(interp, log->trace_labels[index] != NULL ? log->trace_labels[index]
-                                                                  : Tcl_NewObj());
+        if (traceOpts[index].attribute == 0) {
+            Tcl_SetObjResult(interp, Tcl_NewBooleanObj(log->autocom));
+        } else {
+            Tcl_SetObjResult(interp, log->trace_labels[index] != NULL ? log->trace_labels[index]
+                                                                      : Tcl_NewObj());
+        }
         return TCL_OK;
     }
 
@@ -95,6 +104,18 @@ Oratcl_ConfigTrace(Tcl_Interp *interp, OratclLogs *log, int objc, Tcl_Obj *const
         if (Tcl_GetIndexFromObjStruct(interp, objv[i - 1], traceOpts, sizeof(TraceOpt),
                                       "optionName", TCL_EXACT, &index) != TCL_OK) {
             return TCL_ERROR;
+        }
+        if (traceOpts[index].attribute == 0) {
+            int boolValue;
+
+            if (Tcl_GetBooleanFromObj(NULL, objv[i], &boolValue) != TCL_OK) {
+                Tcl_SetObjResult(interp,
+                                 Tcl_ObjPrintf("%s: option autocommit: expected boolean value "
+                                               "but got \"%s\"",
+                                               Tcl_GetString(objv[0]), Tcl_GetString(objv[i])));
+                return TCL_ERROR;
+            }
+            continue;
         }
         unicode = Tcl_GetUnicodeFromObj(objv[i], &chars);
         for (j = 0; j < chars; j++) {
@@ -129,6 +150,15 @@ Oratcl_ConfigTrace(Tcl_Interp *interp, OratclLogs *log, int objc, Tcl_Obj *const
 
         (void) Tcl_GetIndexFromObjStruct(interp, objv[i - 1], traceOpts, sizeof(TraceOpt),
                                          "optionName", TCL_EXACT, &index);
+        if (traceOpts[index].attribute == 0) {
+            int boolValue;
+
+            if (Tcl_GetBooleanFromObj(interp, objv[i], &boolValue) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            log->autocom = boolValue;
+            continue;
+        }
         value = Tcl_GetStringFromObj(objv[i], &length);
         ORATCL_OCI_WAIT(log, rc,
                         OCI_AttrSet(log->usrhp, OCI_HTYPE_SESSION,

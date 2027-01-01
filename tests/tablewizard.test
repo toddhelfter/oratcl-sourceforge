@@ -70,6 +70,16 @@ namespace eval ::tcl::test::tablewizard {
         set hadTk [expr {[package provide Tk] ne {}}]
         package require Tk
         if {!$hadTk} {wm withdraw .}
+        set mockAutocommit 0
+        proc ::Oratcl::tableWizardImpl::oraconfig {handle args} {
+            if {$handle eq "connection"} {
+                if {$::tcl::test::tablewizard::mockAutocommit eq "error"} {
+                    error {connection unavailable}
+                }
+                return $::tcl::test::tablewizard::mockAutocommit
+            }
+            tailcall ::oraconfig $handle {*}$args
+        }
     }
     testConstraint tablewizard_live $live
     testConstraint tablewizard_gui $gui
@@ -290,6 +300,58 @@ namespace eval ::tcl::test::tablewizard {
             }
         }
         -result {1 {the table wizard was closed while opening} 1 {Replacement window} {}}
+    }
+
+    test tablewizard-1.9 {multiple windows refresh autocommit and cancel their timers} {
+        -constraints tablewizard_gui
+        -setup {
+            rename ::Oratcl::tableWizardImpl::metadata ::Oratcl::tableWizardImpl::savedMetadata
+            rename ::Oratcl::tableWizardImpl::sessionLocale ::Oratcl::tableWizardImpl::savedLocale
+            rename ::Oratcl::tableWizardImpl::selectRows ::Oratcl::tableWizardImpl::savedRows
+            proc ::Oratcl::tableWizardImpl::metadata args {
+                return {owner TEST table T columns {{name ID type NUMBER kind scalar virtual NO nullable N writable 1}} keys 0}
+            }
+            proc ::Oratcl::tableWizardImpl::sessionLocale args {return {}}
+            proc ::Oratcl::tableWizardImpl::selectRows args {return {}}
+            set mockAutocommit 0
+        }
+        -body {
+            set first [::Oratcl::tableWizard connection T]
+            set second [::Oratcl::tableWizard connection T]
+            set firstId [string range $first [string length .oratclTableWizard] end]
+            set secondId [string range $second [string length .oratclTableWizard] end]
+            set off [string match {*Autocommit: OFF.*} [$first.warning cget -text]]
+            set mockAutocommit 1
+            after 650 [list set ::tcl::test::tablewizard::tick 1]
+            vwait ::tcl::test::tablewizard::tick
+            set bothOn [expr {[string match {*Autocommit: ON.*} [$first.warning cget -text]] &&
+                              [string match {*Autocommit: ON.*} [$second.warning cget -text]]}]
+            set controls [list [$first.actions.commit instate !disabled] \
+                [$first.actions.rollback instate !disabled]]
+            set mockAutocommit error
+            after 650 [list set ::tcl::test::tablewizard::tick 2]
+            vwait ::tcl::test::tablewizard::tick
+            set unavailable [string match {*Autocommit status unavailable: connection unavailable} \
+                [$first.warning cget -text]]
+            set timers [list $::Oratcl::tableWizardImpl::state($firstId,autocommitTimer) \
+                $::Oratcl::tableWizardImpl::state($secondId,autocommitTimer)]
+            destroy $first $second
+            set cancelled {}
+            foreach timer $timers {lappend cancelled [catch {after info $timer}]}
+            list $off $bothOn $controls $unavailable $cancelled
+        }
+        -cleanup {
+            foreach name {first second} {
+                if {[info exists $name] && [winfo exists [set $name]]} {destroy [set $name]}
+            }
+            foreach {name saved} {metadata savedMetadata sessionLocale savedLocale selectRows savedRows} {
+                rename ::Oratcl::tableWizardImpl::$name {}
+                rename ::Oratcl::tableWizardImpl::$saved ::Oratcl::tableWizardImpl::$name
+            }
+            unset -nocomplain tick
+            set mockAutocommit 0
+        }
+        -result {1 1 {1 1} 1 {1 1}}
     }
 
     proc startTable {} {
@@ -775,6 +837,43 @@ namespace eval ::tcl::test::tablewizard {
         -result {}
     }
 
+    test tablewizard-2.19 {live async windows track both autocommit commands} {
+        -constraints tablewizard_live
+        -setup {
+            startTable
+            set async [oralogon "$::env(ORA_TEST_USER)/$::env(ORA_TEST_PW)@$::env(ORA_TEST_SERVER)" -async]
+        }
+        -body {
+            set first [::Oratcl::tableWizard $async $table]
+            set second [::Oratcl::tableWizard $async $table]
+            set initial [string match {*Autocommit: OFF.*} [$first.warning cget -text]]
+            oraconfig $async autocommit on
+            after 650 [list set ::tcl::test::tablewizard::tick 1]
+            vwait ::tcl::test::tablewizard::tick
+            set on [expr {[string match {*Autocommit: ON.*} [$first.warning cget -text]] &&
+                          [string match {*Autocommit: ON.*} [$second.warning cget -text]]}]
+            oraautocom $async off
+            after 650 [list set ::tcl::test::tablewizard::tick 2]
+            vwait ::tcl::test::tablewizard::tick
+            set off [expr {[string match {*Autocommit: OFF.*} [$first.warning cget -text]] &&
+                           [string match {*Autocommit: OFF.*} [$second.warning cget -text]]}]
+            list $initial $on $off [$first.actions.commit instate !disabled] \
+                [$second.actions.rollback instate !disabled]
+        }
+        -cleanup {
+            foreach name {first second} {
+                if {[info exists $name] && [winfo exists [set $name]]} {destroy [set $name]}
+            }
+            unset -nocomplain tick
+            oralogoff $async
+            stopTable
+        }
+        -result {1 1 1 1 1}
+    }
+
+    if {$gui} {
+        rename ::Oratcl::tableWizardImpl::oraconfig {}
+    }
     if {[info exists ::tk_version]} {
         set wasInteractive [testConstraint interactive]
         testConstraint interactive 1
