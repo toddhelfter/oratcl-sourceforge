@@ -28,7 +28,7 @@ Tom Poindexter : Tom is the creator and first advocate of Oratcl. He was involve
 
 Purdue University : In the mid 90’s, I became involved with a project at Purdue University called ACmaint 3.0. This project used embedded Tcl interpreters and was designed to be database agnostic. As a database developer with a track record, I was added to the development team to work on migration methods from an older version and Oracle integration and performance tuning. The original design used a pseudo- tty running Sql*Plus and a series of pipelines to allow Tcl (version 7.2) to pattern match the output into success or failure results. The addition of Oratcl to this process allowed for a 60% performance increase. The University as a whole benefited from Oratcl, but personally I must thank a few individuals: John Steele, Scott Ksander and Rob Stanfield for creating a work environment where personal IT interests could be pursued. Go Boilers
 
-DataPipe : My former employer DataPipe, later merged into Rackspace, supported my efforts to write this book with donated hardware and personal encouragement.
+Datapipe : My former employer Datapipe, later merged into Rackspace, supported my efforts to write this book with donated hardware and personal encouragement.
 
 My wife Anne : For always suggesting I can do things a little bit better, and for unfailingly showing interest in my computer hobbies.
 
@@ -3410,7 +3410,7 @@ Todd M. Helfter received the B.S. degree in computer science from Purdue Univers
 
 In 1996 Mr. Helfter became active in the open source movement specifically in the area of the Tcl/Tk scripting language and in 1999 took over the role of primary developer for the Oratcl open source project which provides the glue between Tcl and Oracle. In the intervening years, he coordinated the addition of new features and re-implemented the project to use the newer OCI version 8 for Oracle 8i and newer.
 
-In 2005, Mr. Helfter joined DataPipe Inc., where he was responsible for supporting highly available Oracle database services in a managed hosting environment utilizing Oracle RAC and other methods of HA computing. In 2006 he was promoted to Senior Oracle DBA and was responsible for managing the Oracle database group.
+In 2005, Mr. Helfter joined Datapipe Inc., where he was responsible for supporting highly available Oracle database services in a managed hosting environment utilizing Oracle RAC and other methods of HA computing. In 2006 he was promoted to Senior Oracle DBA and was responsible for managing the Oracle database group.
 
 Mr. Helfter's certifications include:
 
